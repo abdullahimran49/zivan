@@ -91,7 +91,7 @@ export const products: SampleProduct[] = [
   },
   {
     slug: "ayla-solitaire-ring", name: "Ayla Solitaire Ring", line: "silver", category: "rings", material: "925 Sterling Silver, zircon",
-    priceMinor: rupees(7450), shape: "ring", stock: 7, sizes: ringSizes(["6", "9"]), weightMg: 2900, age: 3, rating: 4.6, reviewCount: 12,
+    priceMinor: rupees(7450), shape: "ring", stock: 9, sizes: ringSizes(["6", "9"]), weightMg: 2900, age: 3, rating: 4.6, reviewCount: 12,
     description: "A round zircon in a four-claw setting on a fine band. Classic, quiet, and made to be noticed.",
   },
   {
@@ -121,7 +121,7 @@ export const products: SampleProduct[] = [
   },
   {
     slug: "laila-stack-rings", name: "Laila Stack Rings, set of 3", line: "fashion", category: "rings", material: "Gold-plated stainless steel",
-    priceMinor: rupees(1650), badge: "Bestseller", shape: "ring", stock: 25, sizes: ringSizes(["6"]), age: 7, rating: 4.8, reviewCount: 64,
+    priceMinor: rupees(1650), badge: "Bestseller", shape: "ring", stock: 12, sizes: ringSizes(["6"]), age: 7, rating: 4.8, reviewCount: 64,
     description: "Three slim rings in plain, twisted and beaded finishes. Water resistant and tarnish resistant.",
   },
   {

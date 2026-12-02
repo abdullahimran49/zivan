@@ -36,5 +36,8 @@ Read the matching guide in `node_modules/next/dist/docs/` before using a Next.js
 - `npm run dev` — local dev server
 - `npm run build` — production build
 - `npm run lint` — ESLint
-- `npx tsc --noEmit` — type check
+- `npm run typecheck` — type check
+- `npm test` — unit tests (Vitest, `src/**/*.test.ts`)
+- `npm run test:e2e` — end-to-end and accessibility tests (Playwright + axe) at 375 px and 1440 px; builds first. Full-page screenshots are attached to `playwright-report/`
+- CI (`.github/workflows/ci.yml`) runs all of the above on every pull request and push to `main`. Work on a branch, one pull request per feature
 - `npx prisma validate` / `npx prisma migrate dev` — database schema

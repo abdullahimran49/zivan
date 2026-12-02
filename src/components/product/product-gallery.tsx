@@ -18,7 +18,7 @@ export function ProductGallery({ name, shape, line }: { name: string; shape: Jew
     { worn: true, label: `${name}, close up on model` },
   ];
   const [index, setIndex] = useState(0);
-  const track = useRef<HTMLUListElement>(null);
+  const track = useRef<HTMLDivElement>(null);
 
   const goTo = (i: number) => {
     const el = track.current;
@@ -29,24 +29,29 @@ export function ProductGallery({ name, shape, line }: { name: string; shape: Jew
 
   return (
     <div className="relative">
-      <ul
+      {/* Focusable so keyboard users can scroll the photos with the arrow keys on phones. */}
+      <div
         ref={track}
+        role="region"
         aria-label={`${name} photos`}
+        tabIndex={0}
         onScroll={(e) => setIndex(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}
-        className="flex snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] lg:grid lg:grid-cols-2 lg:gap-2 lg:overflow-visible"
+        className="snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] lg:overflow-visible"
       >
-        {shots.map((s, i) => (
-          <li key={s.label} className="w-full shrink-0 snap-start lg:w-auto">
-            <JewelPlaceholder
-              shape={shape}
-              line={line}
-              worn={s.worn}
-              label={`${s.label}, photo ${i + 1} of ${shots.length}`}
-              className="aspect-square lg:aspect-[4/5]"
-            />
-          </li>
-        ))}
-      </ul>
+        <ul className="flex lg:grid lg:grid-cols-2 lg:gap-2">
+          {shots.map((s, i) => (
+            <li key={s.label} className="w-full shrink-0 snap-start lg:w-auto">
+              <JewelPlaceholder
+                shape={shape}
+                line={line}
+                worn={s.worn}
+                label={`${s.label}, photo ${i + 1} of ${shots.length}`}
+                className="aspect-square lg:aspect-[4/5]"
+              />
+            </li>
+          ))}
+        </ul>
+      </div>
       <div className="absolute inset-x-0 bottom-3 flex justify-center lg:hidden">
         {shots.map((s, i) => (
           <button

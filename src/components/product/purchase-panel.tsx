@@ -62,11 +62,9 @@ export function PurchasePanel({ name, priceMinor, stock, sizes }: Props) {
   return (
     <div className="mt-8 space-y-6">
       {sizes && (
-        <fieldset aria-describedby={error ? "size-error" : undefined}>
-          <div className="mb-3 flex items-center justify-between">
-            <legend className="label text-ink">Ring size{size && <span className="text-stone">: {size}</span>}</legend>
-            <Link href="/size-guide" className="text-xs text-stone underline underline-offset-4 hover:text-ink">Size guide</Link>
-          </div>
+        <fieldset aria-describedby={error ? "size-error" : undefined} className="relative">
+          <legend className="label mb-3 text-ink">Ring size{size && <span className="text-stone">: {size}</span>}</legend>
+          <Link href="/size-guide" className="absolute right-0 top-0 text-xs text-stone underline underline-offset-4 hover:text-ink">Size guide</Link>
           <div id="size-options" tabIndex={-1} className="flex flex-wrap gap-2 focus:outline-none">
             {sizes.map((s) => {
               const out = s.stock === 0;
@@ -87,14 +85,14 @@ export function PurchasePanel({ name, priceMinor, stock, sizes }: Props) {
                     value={s.label}
                     disabled={out}
                     checked={size === s.label}
+                    aria-label={out ? `${s.label}, sold out` : s.label}
                     onChange={() => {
                       setSize(s.label);
                       setError(false);
                     }}
                     className="sr-only"
                   />
-                  {s.label}
-                  {out && <span className="sr-only">, sold out</span>}
+                  <span aria-hidden>{s.label}</span>
                 </label>
               );
             })}
