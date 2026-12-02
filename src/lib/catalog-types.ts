@@ -82,8 +82,11 @@ export const priceBands = [
 
 export const productHref = (p: Pick<CatalogProduct, "line" | "category" | "slug">) => `/${p.line}/${p.category}/${p.slug}`;
 
-/** Pieces at or below this many units show "Low stock". */
+/** Pieces at or below this many units show "Low stock" (client question S9). */
 export const LOW_STOCK = 3;
+
+/** Stars and reviews stay hidden until a piece has this many approved reviews (client question D11). */
+export const MIN_REVIEWS_TO_SHOW = 3;
 
 /** New and Bestseller come from the merchandised collections; Low stock from what is left to buy. */
 export function badgeFor({ isNew, isBestseller, stock }: { isNew: boolean; isBestseller: boolean; stock: number }): Badge | undefined {
@@ -98,6 +101,12 @@ export function badgeFor({ isNew, isBestseller, stock }: { isNew: boolean; isBes
 export function relatedFrom<T extends Pick<CatalogProduct, "slug" | "line" | "category">>(product: T, pool: T[], count = 4) {
   const others = pool.filter((p) => p.line === product.line && p.slug !== product.slug);
   return [...others.filter((p) => p.category === product.category), ...others.filter((p) => p.category !== product.category)].slice(0, count);
+}
+
+/** Rating shown to shoppers: average to one decimal and count, or nothing below the review threshold. */
+export function visibleRating(average: number | null | undefined, count: number) {
+  if (count < MIN_REVIEWS_TO_SHOW || average == null) return { rating: undefined, reviewCount: undefined };
+  return { rating: Math.round(average * 10) / 10, reviewCount: count };
 }
 
 /** Average star rating to one decimal place, or nothing when there are no approved reviews. */

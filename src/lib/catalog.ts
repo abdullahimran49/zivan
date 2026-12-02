@@ -7,6 +7,7 @@ import {
   materialLine,
   relatedFrom,
   shapeFor,
+  visibleRating,
   type CatalogCategory,
   type CatalogProduct,
   type CatalogReview,
@@ -62,7 +63,6 @@ function toCatalogProduct(row: ProductRow, rating?: RatingRow): CatalogProduct {
   const stock = variants.reduce((total, v) => total + v.stock, 0);
   const collections = new Set(row.collections.map((c) => c.collection.slug));
   const sized = variants.filter((v) => v.label);
-  const count = rating?._count._all ?? 0;
 
   return {
     id: row.id,
@@ -80,8 +80,7 @@ function toCatalogProduct(row: ProductRow, rating?: RatingRow): CatalogProduct {
     sizes: sized.length > 1 ? sized.map((v) => ({ label: v.label!, stock: v.stock })) : undefined,
     weightMg: row.line === "SILVER" ? (main?.weightMg ?? undefined) : undefined,
     description: row.description,
-    rating: count > 0 ? Math.round((rating!._avg.rating ?? 0) * 10) / 10 : undefined,
-    reviewCount: count > 0 ? count : undefined,
+    ...visibleRating(rating?._avg.rating, rating?._count._all ?? 0),
     newness: (row.publishAt ?? row.createdAt).getTime(),
   };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { averageRating, badgeFor, materialLine, productHref, relatedFrom, shapeFor } from "./catalog-types";
+import { averageRating, badgeFor, materialLine, productHref, relatedFrom, shapeFor, visibleRating } from "./catalog-types";
 
 describe("materialLine", () => {
   it("reads plated pieces naturally", () => {
@@ -36,6 +36,13 @@ describe("relatedFrom", () => {
   });
   it("caps the count", () => {
     expect(relatedFrom(pool[0], pool, 1)).toHaveLength(1);
+  });
+});
+
+describe("visibleRating", () => {
+  it("hides stars until a piece has three approved reviews", () => {
+    expect(visibleRating(5, 2)).toEqual({ rating: undefined, reviewCount: undefined });
+    expect(visibleRating(4.666, 3)).toEqual({ rating: 4.7, reviewCount: 3 });
   });
 });
 
