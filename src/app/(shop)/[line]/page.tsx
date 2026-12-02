@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ListingPage } from "@/components/listing/listing-page";
 import { ListingSkeleton } from "@/components/ui/skeletons";
-import { isLine, lines } from "@/lib/catalog-sample";
+import { isLine, lines } from "@/lib/catalog-types";
 
 export function generateStaticParams() {
   return [{ line: "silver" }, { line: "fashion" }];
@@ -12,7 +12,7 @@ export function generateStaticParams() {
 export async function generateMetadata({ params }: PageProps<"/[line]">): Promise<Metadata> {
   const { line } = await params;
   if (!isLine(line)) return {};
-  return { title: lines[line].name, description: lines[line].tagline };
+  return { title: lines[line].name, description: `${lines[line].tagline}. Cash on delivery across Pakistan.`, alternates: { canonical: lines[line].href } };
 }
 
 export default function LinePage({ params }: PageProps<"/[line]">) {

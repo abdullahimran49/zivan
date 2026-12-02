@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Heart, Menu, Search, ShoppingBag, User, X } from "lucide-react";
 import { Wordmark } from "@/components/brand/logo";
 import { JewelPlaceholder } from "@/components/ui/jewel-placeholder";
-import type { JewelShape, Line } from "@/lib/catalog-sample";
+import type { JewelShape, Line } from "@/lib/catalog-types";
 
 type MenuLine = {
   key: Line;

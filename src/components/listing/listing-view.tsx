@@ -4,7 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { SlidersHorizontal, X } from "lucide-react";
 import { ProductCard } from "@/components/product/product-card";
 import { rupees } from "@/lib/money";
-import type { SampleProduct } from "@/lib/catalog-sample";
+import type { CatalogProduct } from "@/lib/catalog-types";
 
 const sorts = [
   { value: "featured", label: "Featured" },
@@ -26,7 +26,7 @@ type Price = (typeof prices)[number]["value"];
  * Filters and sort for a listing. Mockup state is local; when the catalog moves to the database
  * these move into the URL (?price=&sort=) so filtered views can be shared and indexed.
  */
-export function ListingView({ products }: { products: SampleProduct[] }) {
+export function ListingView({ products }: { products: CatalogProduct[] }) {
   const [sort, setSort] = useState<Sort>("featured");
   const [price, setPrice] = useState<Price>("any");
   const [inStock, setInStock] = useState(false);
@@ -35,7 +35,7 @@ export function ListingView({ products }: { products: SampleProduct[] }) {
   const shown = useMemo(() => {
     const max = prices.find((p) => p.value === price)!.max;
     const list = products.filter((p) => p.priceMinor < max && (!inStock || p.stock > 0));
-    if (sort === "new") return [...list].sort((a, b) => a.age - b.age);
+    if (sort === "new") return [...list].sort((a, b) => b.newness - a.newness);
     if (sort === "price-asc") return [...list].sort((a, b) => a.priceMinor - b.priceMinor);
     if (sort === "price-desc") return [...list].sort((a, b) => b.priceMinor - a.priceMinor);
     // Featured: in-stock pieces first, keeping the merchandised order.

@@ -1,0 +1,178 @@
+import "server-only";
+import { cacheLife, cacheTag } from "next/cache";
+import type { Prisma, ProductLine } from "@/generated/prisma/client";
+import { db } from "./db";
+import {
+  badgeFor,
+  materialLine,
+  relatedFrom,
+  shapeFor,
+  type CatalogCategory,
+  type CatalogProduct,
+  type CatalogReview,
+  type Line,
+} from "./catalog-types";
+
+/**
+ * Storefront catalog reads. Every read is cached ('use cache') and tagged, so pages are served from
+ * the cache and an admin edit refreshes them at once: after any write to products, variants, stock,
+ * categories, collections or reviews, call `updateTag(CATALOG_TAG)` (Server Action) or
+ * `revalidateTag(CATALOG_TAG, "max")` (route handler, cron). The hourly lifetime is only a safety net.
+ */
+export const CATALOG_TAG = "catalog";
+
+const LINE: Record<Line, ProductLine> = { silver: "SILVER", fashion: "FASHION" };
+const fromLine = (line: ProductLine): Line => (line === "SILVER" ? "silver" : "fashion");
+
+/** Only live products are ever shown. Scheduled ones are switched to LIVE by the publishing job. */
+const visible = { status: "LIVE" } satisfies Prisma.ProductWhereInput;
+
+const productInclude = {
+  category: { select: { slug: true } },
+  variants: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
+  collections: { select: { collection: { select: { slug: true } } } },
+} satisfies Prisma.ProductInclude;
+
+type ProductRow = Prisma.ProductGetPayload<{ include: typeof productInclude }>;
+type RatingRow = { productId: string; _avg: { rating: number | null }; _count: { _all: number } };
+
+async function ratingsFor(productIds: string[]) {
+  if (productIds.length === 0) return new Map<string, RatingRow>();
+  const rows = await db.review.groupBy({
+    by: ["productId"],
+    where: { productId: { in: productIds }, isApproved: true },
+    _avg: { rating: true },
+    _count: { _all: true },
+  });
+  return new Map(rows.map((r) => [r.productId, r]));
+}
+
+function toCatalogProduct(row: ProductRow, rating?: RatingRow): CatalogProduct {
+  const variants = row.variants.map((v) => ({
+    id: v.id,
+    sku: v.sku,
+    label: v.size,
+    stock: Math.max(0, v.stock - v.reserved),
+    priceMinor: v.priceMinor,
+    compareAtMinor: v.compareAtMinor,
+    weightMg: v.weightMg,
+    isDefault: v.isDefault,
+  }));
+  const main = variants.find((v) => v.isDefault) ?? variants[0];
+  const stock = variants.reduce((total, v) => total + v.stock, 0);
+  const collections = new Set(row.collections.map((c) => c.collection.slug));
+  const sized = variants.filter((v) => v.label);
+  const count = rating?._count._all ?? 0;
+
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    line: fromLine(row.line),
+    category: row.category.slug,
+    material: materialLine(row),
+    priceMinor: main?.priceMinor ?? 0,
+    compareAtMinor: main?.compareAtMinor && main.compareAtMinor > main.priceMinor ? main.compareAtMinor : undefined,
+    badge: badgeFor({ isNew: collections.has("new-in"), isBestseller: collections.has("bestsellers"), stock }),
+    shape: shapeFor(row.category.slug),
+    stock,
+    variants: variants.map(({ id, sku, label, stock }) => ({ id, sku, label, stock })),
+    sizes: sized.length > 1 ? sized.map((v) => ({ label: v.label!, stock: v.stock })) : undefined,
+    weightMg: row.line === "SILVER" ? (main?.weightMg ?? undefined) : undefined,
+    description: row.description,
+    rating: count > 0 ? Math.round((rating!._avg.rating ?? 0) * 10) / 10 : undefined,
+    reviewCount: count > 0 ? count : undefined,
+    newness: (row.publishAt ?? row.createdAt).getTime(),
+  };
+}
+
+async function load(where: Prisma.ProductWhereInput, orderBy: Prisma.ProductOrderByWithRelationInput[] = [{ sortOrder: "asc" }]) {
+  const rows = await db.product.findMany({ where: { ...where, ...visible }, include: productInclude, orderBy });
+  const ratings = await ratingsFor(rows.map((r) => r.id));
+  return rows.map((r) => toCatalogProduct(r, ratings.get(r.id)));
+}
+
+/** Products in a line, or in one category of it, in merchandised order. */
+export async function getProducts(line: Line, category?: string) {
+  "use cache";
+  cacheTag(CATALOG_TAG);
+  cacheLife("hours");
+  return load({ line: LINE[line], ...(category ? { category: { slug: category } } : {}) });
+}
+
+/** One product, only under its own line and category (so old or mistyped links 404). */
+export async function getProduct(line: string, category: string, slug: string) {
+  "use cache";
+  cacheTag(CATALOG_TAG);
+  cacheLife("hours");
+  const product = (await load({ slug }))[0];
+  return product && product.line === line && product.category === category ? product : null;
+}
+
+/** Products in a merchandised collection (e.g. "new-in", "bestsellers"), in its order. */
+export async function getCollection(slug: string, take = 4) {
+  "use cache";
+  cacheTag(CATALOG_TAG);
+  cacheLife("hours");
+  const links = await db.collectionProduct.findMany({
+    where: { collection: { slug }, product: visible },
+    orderBy: { sortOrder: "asc" },
+    select: { productId: true },
+  });
+  const ids = links.map((l) => l.productId);
+  const products = await load({ id: { in: ids } });
+  return ids
+    .map((id) => products.find((p) => p.id === id))
+    .filter((p): p is CatalogProduct => Boolean(p))
+    .slice(0, take);
+}
+
+/** "You may also like": same line, same category first. */
+export async function getRelated(product: Pick<CatalogProduct, "slug" | "line" | "category">, count = 4) {
+  "use cache";
+  cacheTag(CATALOG_TAG);
+  cacheLife("hours");
+  return relatedFrom(product, await load({ line: LINE[product.line] }), count) as CatalogProduct[];
+}
+
+/** Categories of a line, in menu order. */
+export async function getCategories(line: Line): Promise<CatalogCategory[]> {
+  "use cache";
+  cacheTag(CATALOG_TAG);
+  cacheLife("hours");
+  const rows = await db.category.findMany({ where: { line: LINE[line] }, orderBy: { sortOrder: "asc" } });
+  return rows.map((c) => ({ name: c.name, slug: c.slug, description: c.description, shape: shapeFor(c.slug) }));
+}
+
+export async function getCategory(line: Line, slug: string) {
+  return (await getCategories(line)).find((c) => c.slug === slug) ?? null;
+}
+
+/** Latest approved reviews for a product, with the reviewer's first name and city. */
+export async function getReviews(productId: string, take = 3): Promise<CatalogReview[]> {
+  "use cache";
+  cacheTag(CATALOG_TAG);
+  cacheLife("hours");
+  const rows = await db.review.findMany({
+    where: { productId, isApproved: true },
+    orderBy: { createdAt: "desc" },
+    take,
+    include: { customer: { select: { name: true, addresses: { where: { isDefault: true }, select: { city: true }, take: 1 } } } },
+  });
+  return rows.map((r) => ({
+    id: r.id,
+    rating: r.rating,
+    body: r.body,
+    author: r.customer?.name ?? "Verified buyer",
+    city: r.customer?.addresses[0]?.city,
+  }));
+}
+
+/** Every live product's URL parts, for prerendering product pages at build time. */
+export async function getProductParams() {
+  "use cache";
+  cacheTag(CATALOG_TAG);
+  cacheLife("hours");
+  const rows = await db.product.findMany({ where: visible, select: { line: true, slug: true, category: { select: { slug: true } } } });
+  return rows.map((r) => ({ line: fromLine(r.line), category: r.category.slug, slug: r.slug }));
+}

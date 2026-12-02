@@ -1,9 +1,10 @@
 import { ProductCard } from "@/components/product/product-card";
 import { SectionHeading } from "@/components/ui/section-heading";
-import type { SampleProduct } from "@/lib/catalog-sample";
+import type { CatalogProduct } from "@/lib/catalog-types";
 
-/** Four products: a swipeable row on mobile, a four-column grid from md up. */
-export function ProductRow({ eyebrow, title, href, items }: { eyebrow: string; title: string; href?: string; items: SampleProduct[] }) {
+/** Four products: a swipeable row on mobile, a four-column grid from md up. Renders nothing when empty. */
+export function ProductRow({ eyebrow, title, href, items }: { eyebrow: string; title: string; href?: string; items: CatalogProduct[] }) {
+  if (items.length === 0) return null;
   return (
     <section className="mx-auto max-w-[1440px] px-4 pt-16 md:px-10 md:pt-24">
       <SectionHeading eyebrow={eyebrow} title={title} href={href} />
