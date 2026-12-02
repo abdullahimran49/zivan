@@ -1,0 +1,300 @@
+import "server-only";
+import { createHmac, timingSafeEqual } from "node:crypto";
+import type { Prisma } from "@/generated/prisma/client";
+import { deliveryFor, MAX_PER_LINE } from "./bag";
+import { productHref, shapeFor, type JewelShape, type Line } from "./catalog-types";
+import { db } from "./db";
+import { getStoreSettings } from "./settings";
+
+/**
+ * Checkout on the server: pricing a bag from the database, holding stock while the shopper checks
+ * out, and placing cash-on-delivery orders. Every stock change happens inside a transaction with a
+ * conditional UPDATE, so two shoppers can never buy the same last piece.
+ */
+
+export type LineInput = { variantId: string; quantity: number };
+
+export type PricedLine = {
+  variantId: string;
+  productId: string;
+  sku: string;
+  name: string;
+  href: string;
+  line: Line;
+  shape: JewelShape;
+  variantLabel: string | null;
+  priceMinor: number;
+  quantity: number;
+  /** Units this shopper can buy now: free stock plus what their own checkout already holds. */
+  available: number;
+};
+
+type Tx = Prisma.TransactionClient;
+
+/** Checkout transactions touch a handful of rows; allow for a slow network to the database. */
+const TX_OPTIONS = { maxWait: 10_000, timeout: 15_000 };
+
+/** Drops malformed lines, merges duplicates and caps quantities. Never trust the browser's bag. */
+export function cleanLines(input: unknown): LineInput[] {
+  if (!Array.isArray(input)) return [];
+  const merged = new Map<string, number>();
+  for (const l of input.slice(0, 30)) {
+    if (typeof l !== "object" || l === null) continue;
+    const { variantId, quantity } = l as Record<string, unknown>;
+    if (typeof variantId !== "string" || variantId.length > 64 || !Number.isInteger(quantity) || (quantity as number) < 1) continue;
+    merged.set(variantId, Math.min((merged.get(variantId) ?? 0) + (quantity as number), MAX_PER_LINE));
+  }
+  return [...merged].map(([variantId, quantity]) => ({ variantId, quantity }));
+}
+
+/** Current prices and availability for a bag. Lines whose product is gone or not live are left out. */
+export async function priceLines(lines: LineInput[], cartId?: string, tx: Tx | typeof db = db): Promise<PricedLine[]> {
+  if (lines.length === 0) return [];
+  const variants = await tx.variant.findMany({
+    where: { id: { in: lines.map((l) => l.variantId) }, product: { status: "LIVE" } },
+    include: { product: { include: { category: { select: { slug: true } } } } },
+  });
+  const held = cartId
+    ? await tx.stockReservation.groupBy({ by: ["variantId"], where: { cartId, expiresAt: { gt: new Date() } }, _sum: { quantity: true } })
+    : [];
+  const ownHeld = new Map(held.map((h) => [h.variantId, h._sum.quantity ?? 0]));
+  const sizedProducts = new Set(
+    (await tx.variant.groupBy({ by: ["productId"], where: { productId: { in: variants.map((v) => v.productId) }, size: { not: null } }, _count: { _all: true } }))
+      .filter((g) => g._count._all > 1)
+      .map((g) => g.productId),
+  );
+
+  return lines.flatMap((l) => {
+    const v = variants.find((x) => x.id === l.variantId);
+    if (!v) return [];
+    const line: Line = v.product.line === "SILVER" ? "silver" : "fashion";
+    return [
+      {
+        variantId: v.id,
+        productId: v.productId,
+        sku: v.sku,
+        name: v.product.name,
+        href: productHref({ line, category: v.product.category.slug, slug: v.product.slug }),
+        line,
+        shape: shapeFor(v.product.category.slug),
+        variantLabel: sizedProducts.has(v.productId) && v.size ? `Size ${v.size}` : null,
+        priceMinor: v.priceMinor,
+        quantity: l.quantity,
+        available: Math.max(0, v.stock - v.reserved + (ownHeld.get(v.id) ?? 0)),
+      },
+    ];
+  });
+}
+
+export function totalsFor(lines: Pick<PricedLine, "priceMinor" | "quantity">[], settings: { deliveryFeeMinor: number; freeShippingThresholdMinor: number }) {
+  const subtotalMinor = lines.reduce((sum, l) => sum + l.priceMinor * l.quantity, 0);
+  const shippingMinor = deliveryFor(subtotalMinor, settings);
+  return { subtotalMinor, shippingMinor, totalMinor: subtotalMinor + shippingMinor };
+}
+
+/** Returns expired holds to stock. Runs inside checkout transactions and from the cron job. */
+export async function releaseExpiredHolds(tx: Tx | typeof db = db) {
+  return tx.$executeRaw`
+    WITH gone AS (DELETE FROM "StockReservation" WHERE "expiresAt" <= now() RETURNING "variantId", quantity),
+         sums AS (SELECT "variantId", SUM(quantity)::int AS q FROM gone GROUP BY "variantId")
+    UPDATE "Variant" v SET reserved = v.reserved - sums.q FROM sums WHERE v.id = sums."variantId"`;
+}
+
+async function releaseCartHolds(tx: Tx, cartId: string) {
+  await tx.$executeRaw`
+    WITH gone AS (DELETE FROM "StockReservation" WHERE "cartId" = ${cartId} RETURNING "variantId", quantity),
+         sums AS (SELECT "variantId", SUM(quantity)::int AS q FROM gone GROUP BY "variantId")
+    UPDATE "Variant" v SET reserved = v.reserved - sums.q FROM sums WHERE v.id = sums."variantId"`;
+}
+
+/**
+ * Holds stock for a checkout for the store's reservation window (15 minutes by default). Replaces
+ * any earlier hold for the same cart. Lines that cannot be held in full are held as far as possible
+ * and reported, so the shopper can adjust before paying.
+ */
+export async function holdStock(cartId: string, lines: LineInput[]) {
+  const settings = await getStoreSettings();
+  const expiresAt = new Date(Date.now() + settings.reservationMinutes * 60_000);
+
+  return db.$transaction(async (tx) => {
+    await releaseExpiredHolds(tx);
+    await releaseCartHolds(tx, cartId);
+    const short: { variantId: string; held: number }[] = [];
+    for (const l of lines) {
+      // Hold the full quantity if free stock allows, otherwise as much as is left.
+      const [{ held }] = await tx.$queryRaw<{ held: number }[]>`
+        WITH v AS (SELECT id, LEAST(${l.quantity}::int, stock - reserved) AS q FROM "Variant" WHERE id = ${l.variantId} FOR UPDATE)
+        UPDATE "Variant" t SET reserved = t.reserved + v.q FROM v WHERE t.id = v.id AND v.q > 0
+        RETURNING v.q AS held`.then((rows) => (rows.length ? rows : [{ held: 0 }]));
+      if (held > 0) await tx.stockReservation.create({ data: { cartId, variantId: l.variantId, quantity: held, expiresAt } });
+      if (held < l.quantity) short.push({ variantId: l.variantId, held });
+    }
+    return { expiresAt, short };
+  }, TX_OPTIONS);
+}
+
+export class CheckoutError extends Error {
+  constructor(
+    message: string,
+    readonly code: "empty" | "unavailable" | "price-changed" | "cod-blocked",
+  ) {
+    super(message);
+  }
+}
+
+export type ShopperDetails = {
+  name: string;
+  phone: string; // E.164
+  city: string;
+  line1: string;
+  line2?: string;
+  area?: string;
+  note?: string;
+  giftWrap: boolean;
+  giftNote?: string;
+};
+
+/**
+ * Places a cash-on-delivery order in one transaction: returns this checkout's holds, takes the stock
+ * (refusing if any piece sold out meanwhile), and saves the order with a frozen copy of every name
+ * and price. `expectedTotalMinor` is what the shopper saw; if prices changed, nothing is saved.
+ */
+export async function placeCodOrder(input: { cartId: string; lines: LineInput[]; expectedTotalMinor: number; shopper: ShopperDetails }) {
+  const settings = await getStoreSettings();
+  if (input.lines.length === 0) throw new CheckoutError("Your bag is empty.", "empty");
+
+  return db.$transaction(async (tx) => {
+    await releaseExpiredHolds(tx);
+    await releaseCartHolds(tx, input.cartId);
+
+    const priced = await priceLines(input.lines, undefined, tx);
+    if (priced.length !== input.lines.length) {
+      throw new CheckoutError("A piece in your bag is no longer available. Please review your bag.", "unavailable");
+    }
+    const totals = totalsFor(priced, settings);
+    if (totals.totalMinor !== input.expectedTotalMinor) {
+      throw new CheckoutError("A price changed while you were checking out. Please check the new total.", "price-changed");
+    }
+
+    for (const l of priced) {
+      const taken = await tx.$executeRaw`
+        UPDATE "Variant" SET stock = stock - ${l.quantity}::int WHERE id = ${l.variantId} AND stock - reserved >= ${l.quantity}::int`;
+      if (taken !== 1) {
+        throw new CheckoutError(`${l.name}${l.variantLabel ? `, ${l.variantLabel.toLowerCase()},` : ""} sold out while you were checking out.`, "unavailable");
+      }
+    }
+
+    const { shopper } = input;
+    const customer = await tx.customer.upsert({
+      where: { phone: shopper.phone },
+      update: {},
+      create: { phone: shopper.phone, name: shopper.name },
+    });
+    if (customer.codBlocked) {
+      throw new CheckoutError("Cash on delivery is not available for this number. Please message us on WhatsApp to order.", "cod-blocked");
+    }
+    if (!customer.name) await tx.customer.update({ where: { id: customer.id }, data: { name: shopper.name } });
+    if ((await tx.address.count({ where: { customerId: customer.id } })) === 0) {
+      await tx.address.create({
+        data: {
+          customerId: customer.id,
+          name: shopper.name,
+          phone: shopper.phone,
+          line1: shopper.line1,
+          line2: shopper.line2,
+          area: shopper.area,
+          city: shopper.city,
+          isDefault: true,
+        },
+      });
+    }
+
+    const costs = new Map(
+      (await tx.variant.findMany({ where: { id: { in: priced.map((l) => l.variantId) } }, select: { id: true, costMinor: true } })).map((v) => [v.id, v.costMinor]),
+    );
+
+    const order = await tx.order.create({
+      data: {
+        customerId: customer.id,
+        shipName: shopper.name,
+        shipPhone: shopper.phone,
+        shipLine1: shopper.line1,
+        shipLine2: shopper.line2,
+        shipArea: shopper.area,
+        shipCity: shopper.city,
+        subtotalMinor: totals.subtotalMinor,
+        shippingMinor: totals.shippingMinor,
+        totalMinor: totals.totalMinor,
+        giftWrap: shopper.giftWrap,
+        giftNote: shopper.giftWrap ? shopper.giftNote : null,
+        customerNote: shopper.note,
+        items: {
+          create: priced.map((l) => ({
+            productId: l.productId,
+            variantId: l.variantId,
+            sku: l.sku,
+            name: l.name,
+            variantLabel: l.variantLabel,
+            line: l.line === "silver" ? "SILVER" : "FASHION",
+            unitPriceMinor: l.priceMinor,
+            unitCostMinor: costs.get(l.variantId) ?? null,
+            quantity: l.quantity,
+            lineTotalMinor: l.priceMinor * l.quantity,
+          })),
+        },
+        payments: { create: { method: "COD", status: "PENDING", amountMinor: totals.totalMinor } },
+        history: { create: { to: "NEW", actor: "customer", note: "Placed online, cash on delivery" } },
+      },
+      select: { id: true, number: true },
+    });
+    return order;
+  }, TX_OPTIONS);
+}
+
+// ─── Private order links ─────────────────────────────────────────────────────
+
+function secret() {
+  const value = process.env.ORDER_LINK_SECRET;
+  if (!value || value.length < 32) throw new Error("ORDER_LINK_SECRET must be set to at least 32 characters");
+  return value;
+}
+
+/** An unguessable link token for an order's confirmation page: "<orderId>.<signature>". */
+export function orderToken(orderId: string) {
+  const sig = createHmac("sha256", secret()).update(`order:${orderId}`).digest("base64url");
+  return `${orderId}.${sig}`;
+}
+
+/** The order id inside a valid token, or null. */
+export function verifyOrderToken(token: string) {
+  const dot = token.lastIndexOf(".");
+  if (dot <= 0) return null;
+  const orderId = token.slice(0, dot);
+  const expected = Buffer.from(orderToken(orderId));
+  const given = Buffer.from(token);
+  return expected.length === given.length && timingSafeEqual(expected, given) ? orderId : null;
+}
+
+/** What the shopper sees on their confirmation page. */
+export async function getOrderForShopper(orderId: string) {
+  return db.order.findUnique({
+    where: { id: orderId },
+    select: {
+      number: true,
+      status: true,
+      createdAt: true,
+      shipName: true,
+      shipPhone: true,
+      shipLine1: true,
+      shipLine2: true,
+      shipArea: true,
+      shipCity: true,
+      subtotalMinor: true,
+      shippingMinor: true,
+      discountMinor: true,
+      totalMinor: true,
+      giftWrap: true,
+      items: { select: { id: true, name: true, variantLabel: true, quantity: true, unitPriceMinor: true, lineTotalMinor: true } },
+    },
+  });
+}

@@ -104,6 +104,8 @@ async function main() {
       ? p.sizes.map((s) => ({ sku: `${code}-${s.label}`, size: s.label, stock: s.stock }))
       : [{ sku: code, size: null, stock: p.stock }];
 
+    // Stock is reset below, so drop any checkout holds on it first (holds and `reserved` must agree).
+    await db.stockReservation.deleteMany({ where: { variant: { productId: product.id } } });
     for (const [j, v] of variants.entries()) {
       const data = {
         size: v.size,

@@ -1,0 +1,5 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "npm run build:vercel",
+  "crons": [{ "path": "/api/cron/release-holds", "schedule": "*/10 * * * *" }]
+}

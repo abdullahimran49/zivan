@@ -5,6 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import { Heart, Menu, Search, ShoppingBag, User, X } from "lucide-react";
 import { Wordmark } from "@/components/brand/logo";
 import { JewelPlaceholder } from "@/components/ui/jewel-placeholder";
+import { useBag } from "@/components/bag/bag-store";
+import { itemCount } from "@/lib/bag";
 import type { JewelShape, Line } from "@/lib/catalog-types";
 
 type MenuLine = {
@@ -130,10 +132,7 @@ export function Header() {
           <Link href="/account" className="hidden h-11 w-11 items-center justify-center sm:flex" aria-label="Account">
             <User className="h-5 w-5" strokeWidth={1.25} />
           </Link>
-          <Link href="/bag" className="relative -mr-2 flex h-11 w-11 items-center justify-center" aria-label="Bag, 2 items">
-            <ShoppingBag className="h-5 w-5" strokeWidth={1.25} />
-            <span className="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-ink px-1 text-[0.6rem] text-paper">2</span>
-          </Link>
+          <BagLink />
         </div>
       </div>
 
@@ -199,6 +198,21 @@ export function Header() {
         </div>
       )}
     </header>
+  );
+}
+
+function BagLink() {
+  const count = itemCount(useBag());
+  const label = count === 0 ? "Bag, empty" : `Bag, ${count} ${count === 1 ? "item" : "items"}`;
+  return (
+    <Link href="/bag" className="relative -mr-2 flex h-11 w-11 items-center justify-center" aria-label={label}>
+      <ShoppingBag className="h-5 w-5" strokeWidth={1.25} />
+      {count > 0 && (
+        <span aria-hidden className="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-ink px-1 text-[0.6rem] text-paper">
+          {count > 9 ? "9+" : count}
+        </span>
+      )}
+    </Link>
   );
 }
 
