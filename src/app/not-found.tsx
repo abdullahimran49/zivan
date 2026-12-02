@@ -1,4 +1,4 @@
-﻿import type { Metadata } from "next";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Diamond, Wordmark } from "@/components/brand/logo";
 import { ButtonLink } from "@/components/ui/button-link";

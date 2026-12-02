@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { Gem, RefreshCcw, Truck, Wallet } from "lucide-react";
 import { Diamond } from "@/components/brand/logo";
-import { ProductCard } from "@/components/product/product-card";
+import { ProductRow } from "@/components/product/product-row";
 import { NewsletterForm } from "@/components/site/newsletter-form";
 import { ButtonLink } from "@/components/ui/button-link";
+import { SectionHeading } from "@/components/ui/section-heading";
 import { JewelPlaceholder } from "@/components/ui/jewel-placeholder";
-import { bestsellers, categories, lines, newIn, priceBands, type SampleProduct } from "@/lib/catalog-sample";
+import { bestsellers, categories, lines, newIn, priceBands } from "@/lib/catalog-sample";
 
 const trust = [
   { icon: Gem, title: "Certified 925 silver", text: "Stamped and carded" },
@@ -99,33 +100,6 @@ function LineTiles() {
           </Link>
         ))}
       </div>
-    </section>
-  );
-}
-
-function SectionHeading({ eyebrow, title, href }: { eyebrow: string; title: string; href?: string }) {
-  return (
-    <div className="mb-8 flex items-end justify-between gap-4 md:mb-10">
-      <div>
-        <p className="label text-stone">{eyebrow}</p>
-        <h2 className="mt-2 font-display text-3xl font-light text-ink md:text-[2.75rem]">{title}</h2>
-      </div>
-      {href && <ButtonLink href={href} variant="text">View all</ButtonLink>}
-    </div>
-  );
-}
-
-function ProductRow({ eyebrow, title, href, items }: { eyebrow: string; title: string; href: string; items: SampleProduct[] }) {
-  return (
-    <section className="mx-auto max-w-[1440px] px-4 pt-16 md:px-10 md:pt-24">
-      <SectionHeading eyebrow={eyebrow} title={title} href={href} />
-      <ul className="-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-4 overflow-x-auto px-4 pb-2 [scrollbar-width:none] md:mx-0 md:grid md:grid-cols-4 md:gap-6 md:overflow-visible md:px-0">
-        {items.slice(0, 4).map((p) => (
-          <li key={p.slug} className="w-[68%] shrink-0 snap-start sm:w-[44%] md:w-auto">
-            <ProductCard product={p} />
-          </li>
-        ))}
-      </ul>
     </section>
   );
 }
