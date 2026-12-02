@@ -190,7 +190,7 @@ function Reviews({ product, reviews }: { product: CatalogProduct; reviews: Catal
           </h2>
           <div className="mt-3 flex items-center gap-3 text-sm text-stone">
             <Stars rating={product.rating!} />
-            Based on {product.reviewCount} {product.reviewCount === 1 ? "review" : "reviews"} from verified orders
+            Based on {product.reviewCount} {product.reviewCount === 1 ? "review" : "reviews"}
           </div>
         </div>
         <ul aria-label="Latest reviews" className="divide-y divide-line border-y border-line">
@@ -198,7 +198,10 @@ function Reviews({ product, reviews }: { product: CatalogProduct; reviews: Catal
             <li key={r.id} className="py-6">
               <div className="flex items-center justify-between gap-4">
                 <Stars rating={r.rating} />
-                <p className="text-xs text-stone">{r.city ? `${r.author}, ${r.city}` : r.author}</p>
+                <p className="text-right text-xs text-stone">
+                  {r.city ? `${r.author}, ${r.city}` : r.author}
+                  {r.verified && <span className="ml-2 text-ink">· Verified buyer</span>}
+                </p>
               </div>
               <p className="mt-3 text-sm leading-relaxed text-ink">{r.body}</p>
             </li>

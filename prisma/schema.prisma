@@ -282,6 +282,7 @@ model Order {
   shipments Shipment[]
   history   OrderStatusChange[]
   exchanges Exchange[]
+  reviews   Review[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -421,6 +422,9 @@ model Review {
   productId  String
   customer   Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
   customerId String?
+  /// The order the reviewer bought this piece in. Only order-linked reviews are shown as "verified".
+  order      Order?    @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  orderId    String?
   rating     Int // 1-5
   title      String?
   body       String

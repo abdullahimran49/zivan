@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { averageRating, badgeFor, materialLine, productHref, relatedFrom, shapeFor, visibleRating } from "./catalog-types";
+import { averageRating, badgeFor, materialLine, productHref, publicName, relatedFrom, shapeFor, visibleRating } from "./catalog-types";
 
 describe("materialLine", () => {
   it("reads plated pieces naturally", () => {
@@ -36,6 +36,16 @@ describe("relatedFrom", () => {
   });
   it("caps the count", () => {
     expect(relatedFrom(pool[0], pool, 1)).toHaveLength(1);
+  });
+});
+
+describe("publicName", () => {
+  it("shows a first name and last initial, never the full name", () => {
+    expect(publicName("Ayesha Khan")).toBe("Ayesha K.");
+    expect(publicName("  muhammad  ali  raza ")).toBe("Muhammad R.");
+    expect(publicName("hira")).toBe("Hira");
+    expect(publicName("")).toBe("A ZIVAN customer");
+    expect(publicName(null)).toBe("A ZIVAN customer");
   });
 });
 
