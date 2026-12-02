@@ -40,7 +40,25 @@ export type CatalogProduct = {
 
 export type CatalogCategory = { name: string; slug: string; description: string; shape: JewelShape };
 
-export type CatalogReview = { id: string; rating: number; body: string; author: string; city?: string };
+export type CatalogReview = {
+  id: string;
+  rating: number;
+  body: string;
+  /** Public form of the reviewer's name, e.g. "Ayesha K." Never the full name. */
+  author: string;
+  city?: string;
+  /** True only when the review is linked to an order for this piece. */
+  verified: boolean;
+};
+
+/** "Ayesha Khan" -> "Ayesha K."; "ayesha" -> "Ayesha"; empty -> "A ZIVAN customer". Shown publicly on reviews. */
+export function publicName(name: string | null | undefined) {
+  const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "A ZIVAN customer";
+  const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
+  const first = cap(parts[0]);
+  return parts.length > 1 ? `${first} ${parts[parts.length - 1].charAt(0).toUpperCase()}.` : first;
+}
 
 export const lines: Record<Line, { name: string; short: string; href: string; tagline: string }> = {
   silver: {

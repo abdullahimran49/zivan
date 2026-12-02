@@ -5,6 +5,7 @@ import { db } from "./db";
 import {
   badgeFor,
   materialLine,
+  publicName,
   relatedFrom,
   shapeFor,
   visibleRating,
@@ -147,7 +148,7 @@ export async function getCategory(line: Line, slug: string) {
   return (await getCategories(line)).find((c) => c.slug === slug) ?? null;
 }
 
-/** Latest approved reviews for a product, with the reviewer's first name and city. */
+/** Latest approved reviews for a product, with the reviewer's first name and initial, city, and whether it is order-verified. */
 export async function getReviews(productId: string, take = 3): Promise<CatalogReview[]> {
   "use cache";
   cacheTag(CATALOG_TAG);
@@ -162,8 +163,9 @@ export async function getReviews(productId: string, take = 3): Promise<CatalogRe
     id: r.id,
     rating: r.rating,
     body: r.body,
-    author: r.customer?.name ?? "Verified buyer",
+    author: publicName(r.customer?.name),
     city: r.customer?.addresses[0]?.city,
+    verified: r.orderId !== null,
   }));
 }
 
