@@ -1,0 +1,79 @@
+@import "tailwindcss";
+
+/* ZIVAN design tokens. Components use these names only (bg-ivory, text-ink, font-display...). */
+@theme {
+  --color-ink: #111111;
+  --color-paper: #ffffff;
+  --color-ivory: #f7f4ef;
+  --color-gold: #a8997c; /* accents only: rules, icons, active states. Never text. */
+  --color-stone: #6b6660; /* secondary text, 5.6:1 on white */
+  --color-line: #e6e1d9;
+  --color-silver: #c9ccd1;
+  --color-alert: #9b2c2c;
+  --color-ink-soft: #2a2a2a; /* hover on ink buttons */
+  --color-mist: #eceae6; /* Silver worn-shot backdrop */
+  --color-sand: #f6efe5; /* Fashion packshot backdrop */
+  --color-sand-deep: #efe3d3; /* Fashion worn-shot backdrop */
+  --color-steel: #8d9096; /* Silver line drawings */
+
+  --font-display: var(--font-cormorant), "Times New Roman", serif;
+  --font-sans: var(--font-jost), system-ui, sans-serif;
+
+  --tracking-label: 0.18em;
+
+  --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-fade-up: fade-up 500ms var(--ease-soft) both;
+
+  @keyframes fade-up {
+    from {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+
+@layer base {
+  html {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    font-family: var(--font-sans);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 3px;
+  }
+
+  ::selection {
+    background: var(--color-ivory);
+    color: var(--color-ink);
+  }
+}
+
+/* Small caps label used for navigation, eyebrows and buttons. */
+@utility label {
+  font-family: var(--font-sans);
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+}

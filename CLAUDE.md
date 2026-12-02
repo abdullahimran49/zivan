@@ -1,0 +1,40 @@
+@AGENTS.md
+
+# ZIVAN storefront, admin and API
+
+Custom jewelry store for ZIVAN (Pakistan). Two lines: **Silver Jewelry** and **Fashion Jewelry**.
+The approved plan is "ZIVAN — Website, Dashboard & Backend Plan v2"
+(https://claude.ai/artifact/G6awTVEicDnKrJpqgi8ixm). Build only what is in its scope table;
+anything else is a change request.
+
+## Stack
+
+- Next.js 16 App Router with Cache Components (`cacheComponents: true`), TypeScript, Tailwind CSS v4
+- PostgreSQL on Neon (via Vercel Marketplace) + Prisma
+- Hosting: Vercel Pro. Photos: Cloudflare R2, resized to WebP at upload (do not rely on Vercel image optimisation for product photos)
+- Jobs: Vercel Cron + Inngest. Messaging: WhatsApp Cloud API, Resend. Errors: Sentry
+
+Read the matching guide in `node_modules/next/dist/docs/` before using a Next.js API.
+
+## Rules
+
+- **Brand name is spelled ZIVAN.** Never type the brand name in a font as a logo: use the logo assets in `public/brand/`.
+- **Design tokens only.** Colours, fonts, radii and spacing come from `src/app/globals.css` (`@theme`). No raw hex values in components, no default component-library styling left unstyled.
+- **ZIVAN Gold (`gold`) is never used for text or button labels** (contrast under 3:1 on white). Use it for rules, icons and active states.
+- **Money is integer paisa** (`priceMinor: Int`). Format with `formatPKR()` from `src/lib/money.ts`. Never use floats for money.
+- Orders keep a frozen copy of prices and names. Changing a product or the silver rate never changes past orders.
+- Stock changes happen inside a database transaction.
+- Mobile first: build at 375 px, then scale. Every UI change is screenshotted at 375 px and 1440 px before it is called done.
+- Accessibility: WCAG 2.2 AA, alt text on every image, visible focus, keyboard navigation, honour `prefers-reduced-motion`.
+- Motion: fades and reveals 300–500 ms, no bouncing.
+- No secrets in code. Env vars go in `.env.local` (git-ignored) and are documented in `.env.example`.
+- Every database change goes through a Prisma migration.
+- Type check, lint and tests pass before a commit.
+
+## Commands
+
+- `npm run dev` — local dev server
+- `npm run build` — production build
+- `npm run lint` — ESLint
+- `npx tsc --noEmit` — type check
+- `npx prisma validate` / `npx prisma migrate dev` — database schema

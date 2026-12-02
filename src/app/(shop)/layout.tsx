@@ -1,0 +1,19 @@
+import { AnnouncementBar } from "@/components/site/announcement-bar";
+import { Footer } from "@/components/site/footer";
+import { Header } from "@/components/site/header";
+
+export default function ShopLayout({ children }: LayoutProps<"/">) {
+  return (
+    <>
+      <a href="#main" className="label sr-only z-50 bg-ink px-4 py-3 text-paper focus:not-sr-only focus:fixed focus:left-4 focus:top-4">
+        Skip to content
+      </a>
+      <AnnouncementBar />
+      <Header />
+      <main id="main" className="flex-1">
+        {children}
+      </main>
+      <Footer />
+    </>
+  );
+}
