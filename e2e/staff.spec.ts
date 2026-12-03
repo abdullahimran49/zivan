@@ -213,3 +213,77 @@ test("works an order from confirmation to cash received, with a packing slip", a
   await expect(page.getByRole("region", { name: "History" }).getByText(/^Cash received/)).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test("reads sales, filters by period and line, and downloads safe CSV files", async ({ page, request }, testInfo) => {
+  const errors = watchConsole(page);
+  const project = testInfo.project.name;
+
+  // Exports answer with a status, not a page, and reveal nothing before sign-in.
+  for (const path of ["/admin/sales/export/sales", "/admin/sales/export/nope", "/admin/sales/export/__proto__"]) {
+    expect((await request.get(path)).status()).toBe(401);
+  }
+
+  await signInWithPassword(page, project);
+  await page.getByLabel("Code from your authenticator app").fill(await freshCode(page));
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: /^Hello/ })).toBeVisible();
+  await page.getByRole("navigation", { name: "Dashboard" }).getByRole("link", { name: "Sales", exact: true }).click();
+
+  await expect(page.getByRole("heading", { level: 1, name: "Sales" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Period" }).getByRole("link", { name: "Last 7 days" })).toHaveAttribute("aria-current", "true");
+  const tiles = page.getByRole("list", { name: "Headline numbers" });
+  await expect(tiles.getByRole("listitem")).toHaveCount(8);
+  // The earlier test's order was placed today.
+  await page.getByRole("navigation", { name: "Period" }).getByRole("link", { name: "Today" }).click();
+  await expect(page).toHaveURL(/period=today/);
+  await expect(page.getByRole("table", { name: "Bestsellers" }).getByRole("link", { name: "Zara Hoops" })).toBeVisible();
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "staff-sales");
+  // Wide tables scroll inside their box; the page itself never scrolls sideways.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+
+  await page.getByRole("navigation", { name: "Line" }).getByRole("link", { name: "Silver" }).click();
+  await expect(page).toHaveURL(/line=SILVER/);
+  await expect(page.getByText(/Silver pieces only/)).toBeVisible();
+  await expect(page.getByRole("table", { name: "Bestsellers" }).getByRole("link", { name: "Zara Hoops" })).toHaveCount(0);
+
+  // A backwards range is explained, and the page still works.
+  await page.goto("/admin/sales?period=custom&from=2026-03-10&to=2026-03-01");
+  await expect(page.getByRole("alert").filter({ hasText: "Showing the last 7 days" })).toContainText("start date is after");
+  await page.goto("/admin/sales?period=custom&from=not-a-day&to=2026-03-01&line=<script>");
+  await expect(page.getByRole("alert").filter({ hasText: "Showing the last 7 days" })).toBeVisible();
+  await expect(page.getByText("Both lines", { exact: false }).first()).toBeVisible();
+
+  // Downloads carry the session; the file is CSV with a byte-order mark, never cached.
+  const csv = await page.request.get("/admin/sales/export/products?period=today");
+  expect(csv.status()).toBe(200);
+  expect(csv.headers()["content-type"]).toBe("text/csv; charset=utf-8");
+  expect(csv.headers()["content-disposition"]).toMatch(/^attachment; filename="zivan-products-\d{4}-\d{2}-\d{2}-to-\d{4}-\d{2}-\d{2}\.csv"$/);
+  expect(csv.headers()["cache-control"]).toContain("no-store");
+  const body = await csv.text();
+  expect(body.charCodeAt(0)).toBe(0xfeff);
+  expect(body.split("\r\n")[0]).toBe("﻿Piece,Line,Sold,Sales (Rs),In stock,Sell-through (%),Cost (Rs),Margin (%)");
+  expect(body).toMatch(/\r\nZara Hoops,Fashion,\d+,/);
+  for (const report of ["sales", "lines", "categories", "restock", "never-sold", "cod-cities"]) {
+    expect((await page.request.get(`/admin/sales/export/${report}?period=30d&line=FASHION`)).status(), report).toBe(200);
+  }
+  expect((await page.request.get("/admin/sales/export/nope")).status()).toBe(404);
+  expect((await page.request.get("/admin/sales/export/constructor")).status()).toBe(404);
+  expect((await page.request.get("/admin/sales/export/sales?period=custom&from=2026-03-10&to=2026-03-01")).status()).toBe(400);
+  expect(errors).toEqual([]);
+});
+
+test("every page is sent with the security headers", async ({ request }) => {
+  for (const path of ["/", "/admin/sign-in"]) {
+    const headers = (await request.get(path)).headers();
+    expect(headers["x-frame-options"], path).toBe("DENY");
+    expect(headers["content-security-policy"], path).toContain("frame-ancestors 'none'");
+    expect(headers["x-content-type-options"], path).toBe("nosniff");
+    expect(headers["referrer-policy"], path).toBe("strict-origin-when-cross-origin");
+    expect(headers["strict-transport-security"], path).toContain("max-age=");
+    expect(headers["x-powered-by"], path).toBeUndefined();
+  }
+  const admin = (await request.get("/admin/sign-in")).headers();
+  expect(admin["x-robots-tag"]).toBe("noindex, nofollow");
+  expect(admin["cache-control"]).toContain("no-store");
+});
