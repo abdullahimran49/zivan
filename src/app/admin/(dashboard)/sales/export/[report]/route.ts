@@ -1,7 +1,7 @@
 import { courierLabel } from "@/lib/admin/order-flow";
 import { type Cell, csvRupees, toCsv } from "@/lib/admin/csv";
 import { parseLine, parsePeriod, share } from "@/lib/admin/report-period";
-import { codOperations, inventory, neverSold, productPerformance, salesBreakdown, salesSeries } from "@/lib/admin/reports";
+import { codOperations, inventory, neverSold, productInterest, productPerformance, salesBreakdown, salesSeries } from "@/lib/admin/reports";
 import { can } from "@/lib/staff/roles";
 import { getStaff } from "@/lib/staff/session";
 
@@ -44,6 +44,13 @@ const reports: Record<string, (c: Ctx) => Promise<Sheet>> = {
         p.sellThrough,
         ...(withCost ? [csvRupees(p.cost), p.margin] : []),
       ]),
+    };
+  },
+  async viewed({ period, line }) {
+    const rows = await productInterest(period, line, 1000);
+    return {
+      header: ["Piece", "Line", "Visitors", "Added to bag", "Viewers who bought (%)", "Pieces sold"],
+      rows: rows.map((p) => [p.name, lineName(p.line), p.viewers, p.adds, p.boughtPct, p.sold]),
     };
   },
   async restock({ line, withCost }) {

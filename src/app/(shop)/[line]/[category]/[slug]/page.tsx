@@ -5,6 +5,7 @@ import { RefreshCcw, ShieldCheck, Star, Truck, Wallet } from "lucide-react";
 import { ProductGallery } from "@/components/product/product-gallery";
 import { photoUrl } from "@/lib/media/url";
 import { ProductRow } from "@/components/product/product-row";
+import { ProductView } from "@/components/analytics/page-views";
 import { PurchasePanel } from "@/components/product/purchase-panel";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
 import { ProductSkeleton } from "@/components/ui/skeletons";
@@ -92,6 +93,7 @@ async function ProductContent({ params }: Pick<PageProps<"/[line]/[category]/[sl
             <p className="mt-1 text-xs text-stone">Cash on delivery available across Pakistan.</p>
 
             <PurchasePanel product={product} />
+            <ProductView productId={product.id} />
 
             <ul className="mt-8 grid grid-cols-2 gap-x-4 gap-y-5 border-y border-line py-6">
               <Assurance icon={Truck} title="Delivery in 2–5 days" text="Tracked, across Pakistan" />

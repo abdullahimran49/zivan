@@ -148,6 +148,34 @@ export async function productPerformance(period: Period, line: Line, withCost: b
   });
 }
 
+/**
+ * Pieces by how many visitors opened them in the period (the shop's own visit log), with how many
+ * added them to the bag, how many of those visitors went on to order them (linked through the
+ * order_placed event) and units sold, to find pieces that draw interest but do not sell. Pieces
+ * deleted since drop out.
+ */
+export async function productInterest(period: Period, line: Line, limit = 20) {
+  const rows = await db.$queryRaw<{ productId: string; name: string; line: string; viewers: number; adds: number; buyers: number; sold: bigint }[]>`
+    SELECT p.id AS "productId", p.name, p.line::text AS line,
+           count(DISTINCT e."sessionId") FILTER (WHERE e.type = 'product_view')::int AS viewers,
+           count(DISTINCT e."sessionId") FILTER (WHERE e.type = 'add_to_cart')::int AS adds,
+           count(DISTINCT e."sessionId") FILTER (WHERE e.type = 'product_view' AND EXISTS (
+             SELECT 1 FROM "Event" op JOIN "OrderItem" i ON i."orderId" = op."orderId" JOIN "Order" o ON o.id = op."orderId"
+             WHERE op.type = 'order_placed' AND op."sessionId" = e."sessionId" AND i."productId" = p.id AND o.status <> 'CANCELLED'
+               AND op."createdAt" >= ${period.from} AND op."createdAt" < ${period.to}))::int AS buyers,
+           COALESCE((SELECT sum(i.quantity) FROM "OrderItem" i JOIN "Order" o ON o.id = i."orderId"
+             WHERE i."productId" = p.id AND o.status <> 'CANCELLED' AND o."createdAt" >= ${period.from} AND o."createdAt" < ${period.to}), 0)::bigint AS sold
+    FROM "Event" e JOIN "Product" p ON p.id = e."productId"
+    WHERE e.type IN ('product_view', 'add_to_cart') AND e."createdAt" >= ${period.from} AND e."createdAt" < ${period.to}
+      AND (${lineText(line)}::text IS NULL OR p.line::text = ${lineText(line)}::text)
+    GROUP BY p.id, p.name, p.line
+    HAVING count(*) FILTER (WHERE e.type = 'product_view') > 0
+    ORDER BY viewers DESC, p.name ASC
+    LIMIT ${limit}`;
+  // Share of visitors who opened the piece and then ordered it (0 to 100).
+  return rows.map((r) => ({ ...r, sold: n(r.sold), boughtPct: r.viewers > 0 ? Math.round((r.buyers / r.viewers) * 100) : 0 }));
+}
+
 /** Live pieces never sold (no order line that was not cancelled), oldest first. */
 export async function neverSold(line: Line, limit = 50) {
   return db.$queryRaw<{ id: string; name: string; line: string; createdAt: Date; stock: number }[]>`

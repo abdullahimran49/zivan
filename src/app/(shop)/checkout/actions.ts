@@ -1,10 +1,10 @@
 "use server";
 
-import { createHmac } from "node:crypto";
 import { revalidateTag, updateTag } from "next/cache";
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { recordOrderPlaced } from "@/lib/analytics/record";
 import { CATALOG_TAG } from "@/lib/catalog";
+import { clientKey } from "@/lib/client-key";
 import { CheckoutError, cleanLines, holdStock, orderToken, placeCodOrder, priceLines, totalsFor, type PricedLine } from "@/lib/orders";
 import { normaliseCity, normalisePkMobile } from "@/lib/pakistan";
 import { getStoreSettings } from "@/lib/settings";
@@ -18,16 +18,6 @@ export type BagQuote = {
 };
 
 const isCartId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
-
-/**
- * A keyed hash of the visitor's IP address, used only to stop one visitor holding stock for many
- * checkouts. The address itself is never stored. On Vercel the first x-forwarded-for entry is the client.
- */
-async function clientKey() {
-  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim();
-  if (!ip || !process.env.ORDER_LINK_SECRET) return undefined;
-  return createHmac("sha256", process.env.ORDER_LINK_SECRET).update(`client:${ip}`).digest("base64url").slice(0, 32);
-}
 
 async function quote(lines: PricedLine[]): Promise<BagQuote> {
   const settings = await getStoreSettings();
@@ -115,6 +105,7 @@ export async function placeOrder(_prev: CheckoutState, form: FormData): Promise<
       },
     });
     token = orderToken(order.id);
+    await recordOrderPlaced(order.id);
   } catch (error) {
     if (error instanceof CheckoutError) {
       return { error: error.message, values, bagChanged: error.code === "unavailable" || error.code === "price-changed" };

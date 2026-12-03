@@ -6,7 +6,7 @@ import { buttonClass } from "@/components/admin/button-class";
 import { SalesChart } from "@/components/admin/sales-chart";
 import { courierLabel } from "@/lib/admin/order-flow";
 import { change, parseLine, parsePeriod, periodLabels, periodQuery, share, type Line, type Period, type PeriodKey } from "@/lib/admin/report-period";
-import { codOperations, inventory, neverSold, paymentMix, productPerformance, salesBreakdown, salesSeries, summary } from "@/lib/admin/reports";
+import { codOperations, inventory, neverSold, paymentMix, productInterest, productPerformance, salesBreakdown, salesSeries, summary } from "@/lib/admin/reports";
 import { formatPKR } from "@/lib/money";
 import { can } from "@/lib/staff/roles";
 import { requireStaff } from "@/lib/staff/session";
@@ -25,7 +25,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/admin/sale
   const { period, error } = parsePeriod({ period: one(sp.period), from: one(sp.from), to: one(sp.to) });
   const line = parseLine(one(sp.line));
 
-  const [totals, series, breakdown, payments, products, unsold, stock, cod] = await Promise.all([
+  const [totals, series, breakdown, payments, products, unsold, stock, cod, interest] = await Promise.all([
     summary(period, line),
     salesSeries(period, line),
     salesBreakdown(period, line),
@@ -34,6 +34,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/admin/sale
     neverSold(line, 20),
     inventory(line, withCost),
     codOperations(period),
+    productInterest(period, line, 20),
   ]);
   const { current: now, previous: before } = totals;
   const query = periodQuery(period, line);
@@ -134,6 +135,22 @@ export default async function SalesPage({ searchParams }: PageProps<"/admin/sale
             p.stock === null ? "—" : num.format(p.stock),
             p.sellThrough === null ? "—" : `${p.sellThrough}%`,
             ...(withCost ? [p.margin === null ? "—" : `${p.margin}%`] : []),
+          ])}
+        />
+      </Section>
+
+      <Section title="Most viewed" exportHref={exportHref("viewed")} note="Visitors who opened each piece, from the shop's own visit log, and the share of them who then ordered it. Pieces many people look at but few buy may need better photos, a clearer price or more sizes.">
+        <Table
+          label="Most viewed"
+          head={["Piece", "Line", "Visitors", "Added to bag", "Viewers who bought", "Pieces sold"]}
+          numeric={[2, 3, 4, 5]}
+          rows={interest.map((p) => [
+            <Link key={p.productId} href={`/admin/products/${p.productId}`} className="underline-offset-4 hover:underline">{p.name}</Link>,
+            lineName(p.line),
+            num.format(p.viewers),
+            num.format(p.adds),
+            `${p.boughtPct}%`,
+            num.format(p.sold),
           ])}
         />
       </Section>
