@@ -37,8 +37,9 @@ const DAY = 24 * 60 * 60 * 1000;
 async function main() {
   const now = Date.now();
 
-  // Staff owner, so audit logs and the silver rate have someone to point at.
-  const ownerEmail = process.env.SEED_OWNER_EMAIL ?? "owner@zivan.test";
+  // Staff owner, so audit logs and the silver rate have someone to point at. No password: sign-in is
+  // set up with `npm run staff:owner`.
+  const ownerEmail = process.env.STAFF_OWNER_EMAIL ?? "owner@zivan.test";
   await db.staffUser.upsert({
     where: { email: ownerEmail },
     update: {},

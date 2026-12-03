@@ -17,6 +17,8 @@ export type BagSnapshot = {
   /** e.g. "Size 8"; null for one-size pieces. */
   variantLabel: string | null;
   priceMinor: number;
+  /** First photo's key, when the piece has photos. Read back from storage, so checked by parseBag. */
+  photo?: string;
 };
 
 export type BagLine = { variantId: string; quantity: number; snapshot: BagSnapshot };
@@ -52,6 +54,8 @@ export function removeFromBag(bag: Bag, variantId: string): Bag {
 export const itemCount = (bag: Bag) => bag.lines.reduce((n, l) => n + l.quantity, 0);
 
 /** Reads a stored bag defensively: anything malformed is dropped rather than trusted. */
+const PHOTO_KEY = /^products\/[a-z0-9]+\/[a-z0-9]+$/;
+
 export function parseBag(raw: string | null): Bag {
   if (!raw) return emptyBag;
   try {
@@ -67,7 +71,14 @@ export function parseBag(raw: string | null): Bag {
         typeof (l as BagLine).snapshot?.name === "string" &&
         Number.isInteger((l as BagLine).snapshot?.priceMinor),
     );
-    return { lines: lines.map((l) => ({ ...l, quantity: Math.min(l.quantity, MAX_PER_LINE) })) };
+    return {
+      lines: lines.map((l) => ({
+        ...l,
+        quantity: Math.min(l.quantity, MAX_PER_LINE),
+        // Storage can be edited by hand: keep a photo key only if it looks like one we made.
+        snapshot: { ...l.snapshot, photo: typeof l.snapshot.photo === "string" && PHOTO_KEY.test(l.snapshot.photo) ? l.snapshot.photo : undefined },
+      })),
+    };
   } catch {
     return emptyBag;
   }

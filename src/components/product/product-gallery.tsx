@@ -2,21 +2,24 @@
 
 import { useRef, useState } from "react";
 import { JewelPlaceholder } from "@/components/ui/jewel-placeholder";
-import type { JewelShape, Line } from "@/lib/catalog-types";
+import type { CatalogPhoto, JewelShape, Line } from "@/lib/catalog-types";
+import { ProductPhoto } from "./photo";
 
-type Shot = { worn: boolean; label: string };
+type Shot = { worn: boolean; label: string; photo?: CatalogPhoto };
 
 /**
  * Mobile: full-width swipe gallery with position dots. Desktop: two-column grid of every shot,
  * next to the sticky purchase panel. Real photos come from R2 in WebP at fixed widths.
  */
-export function ProductGallery({ name, shape, line }: { name: string; shape: JewelShape; line: Line }) {
-  const shots: Shot[] = [
-    { worn: false, label: `${name}, front view` },
-    { worn: true, label: `${name}, worn` },
-    { worn: false, label: `${name}, side view` },
-    { worn: true, label: `${name}, close up on model` },
-  ];
+export function ProductGallery({ name, shape, line, photos = [] }: { name: string; shape: JewelShape; line: Line; photos?: CatalogPhoto[] }) {
+  const shots: Shot[] = photos.length
+    ? photos.map((p) => ({ worn: p.worn, label: p.alt, photo: p }))
+    : [
+        { worn: false, label: `${name}, front view` },
+        { worn: true, label: `${name}, worn` },
+        { worn: false, label: `${name}, side view` },
+        { worn: true, label: `${name}, close up on model` },
+      ];
   const [index, setIndex] = useState(0);
   const track = useRef<HTMLDivElement>(null);
 
@@ -40,14 +43,24 @@ export function ProductGallery({ name, shape, line }: { name: string; shape: Jew
       >
         <ul className="flex lg:grid lg:grid-cols-2 lg:gap-2">
           {shots.map((s, i) => (
-            <li key={s.label} className="w-full shrink-0 snap-start lg:w-auto">
-              <JewelPlaceholder
-                shape={shape}
-                line={line}
-                worn={s.worn}
-                label={`${s.label}, photo ${i + 1} of ${shots.length}`}
-                className="aspect-square lg:aspect-[4/5]"
-              />
+            <li key={s.photo?.key ?? s.label} className="w-full shrink-0 snap-start lg:w-auto">
+              {s.photo ? (
+                <ProductPhoto
+                  photo={s.photo}
+                  priority={i === 0}
+                  sizes="(min-width: 1024px) 30vw, 100vw"
+                  alt={`${s.label}, photo ${i + 1} of ${shots.length}`}
+                  className="aspect-square w-full bg-ivory lg:aspect-[4/5]"
+                />
+              ) : (
+                <JewelPlaceholder
+                  shape={shape}
+                  line={line}
+                  worn={s.worn}
+                  label={`${s.label}, photo ${i + 1} of ${shots.length}`}
+                  className="aspect-square lg:aspect-[4/5]"
+                />
+              )}
             </li>
           ))}
         </ul>
@@ -55,7 +68,7 @@ export function ProductGallery({ name, shape, line }: { name: string; shape: Jew
       <div className="absolute inset-x-0 bottom-3 flex justify-center lg:hidden">
         {shots.map((s, i) => (
           <button
-            key={s.label}
+            key={s.photo?.key ?? s.label}
             type="button"
             onClick={() => goTo(i)}
             aria-label={`Show photo ${i + 1}`}

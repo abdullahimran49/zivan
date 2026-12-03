@@ -33,6 +33,7 @@ const productInclude = {
   category: { select: { slug: true } },
   variants: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
   collections: { select: { collection: { select: { slug: true } } } },
+  media: { where: { kind: "IMAGE" }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }], select: { key: true, alt: true, isWorn: true, width: true, height: true } },
 } satisfies Prisma.ProductInclude;
 
 type ProductRow = Prisma.ProductGetPayload<{ include: typeof productInclude }>;
@@ -81,6 +82,7 @@ function toCatalogProduct(row: ProductRow, rating?: RatingRow): CatalogProduct {
     sizes: sized.length > 1 ? sized.map((v) => ({ label: v.label!, stock: v.stock })) : undefined,
     weightMg: row.line === "SILVER" ? (main?.weightMg ?? undefined) : undefined,
     description: row.description,
+    photos: row.media.map((m) => ({ key: m.key, alt: m.alt || row.name, worn: m.isWorn, width: m.width, height: m.height })),
     ...visibleRating(rating?._avg.rating, rating?._count._all ?? 0),
     newness: (row.publishAt ?? row.createdAt).getTime(),
   };

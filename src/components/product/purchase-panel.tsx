@@ -9,7 +9,7 @@ import { productHref, type CatalogProduct } from "@/lib/catalog-types";
 import { formatPKR } from "@/lib/money";
 
 type Props = {
-  product: Pick<CatalogProduct, "id" | "slug" | "name" | "line" | "category" | "shape" | "priceMinor" | "stock" | "sizes" | "variants">;
+  product: Pick<CatalogProduct, "id" | "slug" | "name" | "line" | "category" | "shape" | "priceMinor" | "stock" | "sizes" | "variants" | "photos">;
 };
 
 /**
@@ -76,6 +76,7 @@ export function PurchasePanel({ product }: Props) {
             shape: product.shape,
             variantLabel: sizes && variant.label ? `Size ${variant.label}` : null,
             priceMinor,
+            photo: product.photos?.[0]?.key,
           },
         },
         variant.stock,

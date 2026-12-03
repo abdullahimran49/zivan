@@ -31,15 +31,15 @@ enum PricingMode {
 }
 
 model Category {
-  id        String      @id @default(cuid())
-  line      ProductLine
+  id          String      @id @default(cuid())
+  line        ProductLine
   name        String
   slug        String
   description String      @default("") // one line under the listing title
   sortOrder   Int         @default(0)
   products    Product[]
-  createdAt DateTime    @default(now())
-  updatedAt DateTime    @updatedAt
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
 
   @@unique([line, slug])
 }
@@ -488,16 +488,93 @@ enum StaffRole {
   PACKER
 }
 
+/// A staff member. Better Auth signs staff in (email + password, then a TOTP code); see src/lib/auth.ts.
+/// Accounts are created by the Owner, never by sign-up.
 model StaffUser {
-  id          String       @id @default(cuid())
-  email       String       @unique
-  name        String
-  role        StaffRole
-  isActive    Boolean      @default(true)
-  silverRates SilverRate[]
-  auditLogs   AuditLog[]
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
+  id               String           @id @default(cuid())
+  email            String           @unique
+  name             String
+  emailVerified    Boolean          @default(false)
+  image            String?
+  role             StaffRole
+  isActive         Boolean          @default(true)
+  twoFactorEnabled Boolean          @default(false)
+  sessions         StaffSession[]
+  accounts         StaffAccount[]
+  twoFactors       StaffTwoFactor[]
+  silverRates      SilverRate[]
+  auditLogs        AuditLog[]
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+}
+
+model StaffSession {
+  id        String    @id @default(cuid())
+  user      StaffUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  token     String    @unique
+  expiresAt DateTime
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([userId])
+}
+
+/// Sign-in methods. Staff have one: providerId "credential", holding the password hash.
+model StaffAccount {
+  id                    String    @id @default(cuid())
+  user                  StaffUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId                String
+  accountId             String
+  providerId            String
+  password              String?
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+}
+
+/// Short-lived sign-in challenges (2FA, password reset).
+model StaffVerification {
+  id         String   @id @default(cuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+}
+
+/// The TOTP secret and backup codes, encrypted by Better Auth.
+model StaffTwoFactor {
+  id                      String    @id @default(cuid())
+  user                    StaffUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId                  String
+  secret                  String
+  backupCodes             String
+  verified                Boolean   @default(true)
+  failedVerificationCount Int       @default(0)
+  lockedUntil             DateTime?
+
+  @@index([userId])
+  @@index([secret])
+}
+
+/// Sign-in rate limits, shared by every server instance.
+model StaffRateLimit {
+  id          String @id @default(cuid())
+  key         String @unique
+  count       Int
+  lastRequest BigInt
 }
 
 /// Every admin write: who changed what, when, before and after.
