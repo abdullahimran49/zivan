@@ -38,6 +38,7 @@ Read the matching guide in `node_modules/next/dist/docs/` before using a Next.js
 - `npm run lint` — ESLint
 - `npm run typecheck` — type check (runs `next typegen` first: `PageProps`/`LayoutProps` are generated into `.next/types`)
 - `npm test` — unit tests (Vitest, `src/**/*.test.ts`)
+- `npm run test:integration` — stock, hold and order tests against the local Postgres (`src/**/*.integration.test.ts`; refuses Neon, cleans up after itself)
 - `npm run test:e2e` — end-to-end and accessibility tests (Playwright + axe) at 375 px and 1440 px; builds first. Full-page screenshots are attached to `playwright-report/`
 - CI (`.github/workflows/ci.yml`) runs all of the above on every pull request and push to `main`. Work on a branch, one pull request per feature
 - `npx prisma validate` / `npx prisma migrate dev` — database schema

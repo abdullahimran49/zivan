@@ -4,11 +4,16 @@
 
 /**
  * Normalises a Pakistani mobile number to E.164 (+923XXXXXXXXX), or returns null.
- * Accepts 03001234567, 3001234567, 923001234567, +92 300 1234567, 0092-300-1234567.
+ * Accepts 03001234567, 3001234567, 923001234567, +92 300 1234567, 0092-300-1234567, and the common
+ * +92 0300 1234567 (trunk zero kept after the country code). Urdu/Arabic-Indic digits are read too.
  */
 export function normalisePkMobile(input: string): string | null {
-  const digits = input.replace(/[\s\-().]/g, "").replace(/^\+/, "").replace(/^00/, "");
-  const local = digits.startsWith("92") ? digits.slice(2) : digits.startsWith("0") ? digits.slice(1) : digits;
+  // Extended Arabic-Indic (Urdu, U+06F0-06F9) and Arabic-Indic (U+0660-0669) digits to 0-9.
+  const western = input.replace(/[۰-۹٠-٩]/g, (d) => String(((d.charCodeAt(0) - 0x0660) % 0x90) % 10));
+  if (/[^\d\s\-().+]/.test(western)) return null;
+  const digits = western.replace(/[\s\-().]/g, "").replace(/^\+/, "").replace(/^00/, "");
+  let local = digits.startsWith("92") && digits.length >= 12 ? digits.slice(2) : digits;
+  if (local.startsWith("0")) local = local.slice(1);
   return /^3\d{9}$/.test(local) ? `+92${local}` : null;
 }
 

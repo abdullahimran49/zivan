@@ -1,4 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
+import { revalidateTag } from "next/cache";
+import { CATALOG_TAG } from "@/lib/catalog";
 import { releaseExpiredHolds } from "@/lib/orders";
 
 /**
@@ -13,5 +15,7 @@ export async function GET(request: Request) {
     return new Response("Unauthorized", { status: 401 });
   }
   const released = await releaseExpiredHolds();
+  // Released stock is available again: let listings catch up (served stale, refreshed in the background).
+  if (released > 0) revalidateTag(CATALOG_TAG, "max");
   return Response.json({ released });
 }

@@ -27,7 +27,13 @@ export default function OrderPage({ params }: PageProps<"/order/[token]">) {
 
 async function OrderDetails({ params }: Pick<PageProps<"/order/[token]">, "params">) {
   const { token } = await params;
-  const orderId = verifyOrderToken(decodeURIComponent(token));
+  let decoded = "";
+  try {
+    decoded = decodeURIComponent(token);
+  } catch {
+    notFound(); // malformed %-escape in a hand-edited link
+  }
+  const orderId = verifyOrderToken(decoded);
   const order = orderId ? await getOrderForShopper(orderId) : null;
   if (!order) notFound();
 

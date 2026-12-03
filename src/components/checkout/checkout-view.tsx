@@ -25,11 +25,13 @@ export function CheckoutView() {
   const linesKey = JSON.stringify(bag.lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity })));
   const [refreshes, setRefreshes] = useState(0);
 
-  // Hold stock when checkout opens, whenever the bag changes, after a failed order, and when the hold runs out.
+  // Hold stock when checkout opens, whenever the bag changes, when the hold runs out, and after
+  // every failed order where the bag changed on the server (each failure is a new `state` object).
+  const recheck = state.bagChanged ? state : null;
   useEffect(() => {
     if (!ready) return;
     startLoading(async () => setQuote(await startCheckout(cartId(), JSON.parse(linesKey))));
-  }, [ready, linesKey, cartId, refreshes, state.bagChanged]);
+  }, [ready, linesKey, cartId, refreshes, recheck]);
 
   useEffect(() => {
     if (!quote?.expiresAt) return;

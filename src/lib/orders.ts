@@ -101,42 +101,73 @@ export async function releaseExpiredHolds(tx: Tx | typeof db = db) {
 }
 
 async function releaseCartHolds(tx: Tx, cartId: string) {
-  await tx.$executeRaw`
+  return tx.$executeRaw`
     WITH gone AS (DELETE FROM "StockReservation" WHERE "cartId" = ${cartId} RETURNING "variantId", quantity),
          sums AS (SELECT "variantId", SUM(quantity)::int AS q FROM gone GROUP BY "variantId")
     UPDATE "Variant" v SET reserved = v.reserved - sums.q FROM sums WHERE v.id = sums."variantId"`;
 }
 
+/** One visitor (by hashed IP) may hold stock for at most this many checkouts at once, so nobody can make the shop look sold out. */
+export const MAX_HELD_CHECKOUTS_PER_CLIENT = 3;
+
+/** Serialises everything one checkout does, so a double click or two tabs cannot interleave. */
+async function lockCheckout(tx: Tx, cartId: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`checkout:${cartId}`}))`;
+}
+
 /**
  * Holds stock for a checkout for the store's reservation window (15 minutes by default). Replaces
  * any earlier hold for the same cart. Lines that cannot be held in full are held as far as possible
- * and reported, so the shopper can adjust before paying.
+ * and reported, so the shopper can adjust before paying. Only live pieces are held. A visitor already
+ * holding stock for several other checkouts gets no new hold (`limited`): they can still order, and
+ * stock is checked again when the order is placed.
  */
-export async function holdStock(cartId: string, lines: LineInput[]) {
+export async function holdStock(cartId: string, lines: LineInput[], clientKey?: string) {
   const settings = await getStoreSettings();
   const expiresAt = new Date(Date.now() + settings.reservationMinutes * 60_000);
 
   return db.$transaction(async (tx) => {
-    await releaseExpiredHolds(tx);
-    await releaseCartHolds(tx, cartId);
+    await lockCheckout(tx, cartId);
+    // Anything released changes what listings show as available, as does anything newly held.
+    let changed = (await releaseExpiredHolds(tx)) + (await releaseCartHolds(tx, cartId)) > 0;
     const short: { variantId: string; held: number }[] = [];
+
+    if (clientKey) {
+      const others = await tx.stockReservation.findMany({
+        where: { clientKey, cartId: { not: cartId }, expiresAt: { gt: new Date() } },
+        distinct: ["cartId"],
+        select: { cartId: true },
+        take: MAX_HELD_CHECKOUTS_PER_CLIENT,
+      });
+      if (others.length >= MAX_HELD_CHECKOUTS_PER_CLIENT) return { expiresAt: null, short, limited: true, changed };
+    }
+
     for (const l of lines) {
-      // Hold the full quantity if free stock allows, otherwise as much as is left.
-      const [{ held }] = await tx.$queryRaw<{ held: number }[]>`
-        WITH v AS (SELECT id, LEAST(${l.quantity}::int, stock - reserved) AS q FROM "Variant" WHERE id = ${l.variantId} FOR UPDATE)
+      // Hold the full quantity if free stock allows, otherwise as much as is left. Live pieces only.
+      const rows = await tx.$queryRaw<{ held: number }[]>`
+        WITH v AS (
+          SELECT t.id, LEAST(${l.quantity}::int, t.stock - t.reserved) AS q
+          FROM "Variant" t JOIN "Product" p ON p.id = t."productId"
+          WHERE t.id = ${l.variantId} AND p.status = 'LIVE'
+          FOR UPDATE OF t
+        )
         UPDATE "Variant" t SET reserved = t.reserved + v.q FROM v WHERE t.id = v.id AND v.q > 0
-        RETURNING v.q AS held`.then((rows) => (rows.length ? rows : [{ held: 0 }]));
-      if (held > 0) await tx.stockReservation.create({ data: { cartId, variantId: l.variantId, quantity: held, expiresAt } });
+        RETURNING v.q AS held`;
+      const held = rows[0]?.held ?? 0;
+      if (held > 0) {
+        changed = true;
+        await tx.stockReservation.create({ data: { cartId, clientKey, variantId: l.variantId, quantity: held, expiresAt } });
+      }
       if (held < l.quantity) short.push({ variantId: l.variantId, held });
     }
-    return { expiresAt, short };
+    return { expiresAt, short, limited: false, changed };
   }, TX_OPTIONS);
 }
 
 export class CheckoutError extends Error {
   constructor(
     message: string,
-    readonly code: "empty" | "unavailable" | "price-changed" | "cod-blocked",
+    readonly code: "empty" | "unavailable" | "price-changed" | "cod-blocked" | "too-many-open",
   ) {
     super(message);
   }
@@ -154,6 +185,15 @@ export type ShopperDetails = {
   giftNote?: string;
 };
 
+/** A shopper may have at most this many orders waiting for confirmation in a day before we ask them to message us. */
+export const MAX_OPEN_ORDERS_PER_PHONE = 3;
+
+/** A repeat submit of the same checkout within this window returns the order already placed. */
+const DUPLICATE_WINDOW_MS = 30 * 60_000;
+
+const sameLines = (a: { variantId: string | null; quantity: number }[], b: LineInput[]) =>
+  a.length === b.length && b.every((l) => a.some((x) => x.variantId === l.variantId && x.quantity === l.quantity));
+
 /**
  * Places a cash-on-delivery order in one transaction: returns this checkout's holds, takes the stock
  * (refusing if any piece sold out meanwhile), and saves the order with a frozen copy of every name
@@ -164,6 +204,16 @@ export async function placeCodOrder(input: { cartId: string; lines: LineInput[];
   if (input.lines.length === 0) throw new CheckoutError("Your bag is empty.", "empty");
 
   return db.$transaction(async (tx) => {
+    await lockCheckout(tx, input.cartId);
+
+    // Double click, back-and-resubmit or two tabs: return the order this checkout already placed.
+    const previous = await tx.order.findFirst({
+      where: { checkoutKey: input.cartId, createdAt: { gt: new Date(Date.now() - DUPLICATE_WINDOW_MS) } },
+      orderBy: { createdAt: "desc" },
+      select: { id: true, number: true, items: { select: { variantId: true, quantity: true } } },
+    });
+    if (previous && sameLines(previous.items, input.lines)) return { id: previous.id, number: previous.number, duplicate: true };
+
     await releaseExpiredHolds(tx);
     await releaseCartHolds(tx, input.cartId);
 
@@ -185,6 +235,15 @@ export async function placeCodOrder(input: { cartId: string; lines: LineInput[];
     }
 
     const { shopper } = input;
+    const open = await tx.order.count({
+      where: { shipPhone: shopper.phone, status: "NEW", createdAt: { gt: new Date(Date.now() - 24 * 60 * 60_000) } },
+    });
+    if (open >= MAX_OPEN_ORDERS_PER_PHONE) {
+      throw new CheckoutError(
+        "You already have orders waiting for our confirmation call. Please message us on WhatsApp and we will add this to them.",
+        "too-many-open",
+      );
+    }
     const customer = await tx.customer.upsert({
       where: { phone: shopper.phone },
       update: {},
@@ -222,6 +281,7 @@ export async function placeCodOrder(input: { cartId: string; lines: LineInput[];
         shipLine2: shopper.line2,
         shipArea: shopper.area,
         shipCity: shopper.city,
+        checkoutKey: input.cartId,
         subtotalMinor: totals.subtotalMinor,
         shippingMinor: totals.shippingMinor,
         totalMinor: totals.totalMinor,
@@ -247,7 +307,7 @@ export async function placeCodOrder(input: { cartId: string; lines: LineInput[];
       },
       select: { id: true, number: true },
     });
-    return order;
+    return { ...order, duplicate: false };
   }, TX_OPTIONS);
 }
 
@@ -267,6 +327,7 @@ export function orderToken(orderId: string) {
 
 /** The order id inside a valid token, or null. */
 export function verifyOrderToken(token: string) {
+  if (token.length > 120 || !/^[\w-]+\.[\w-]+$/.test(token)) return null;
   const dot = token.lastIndexOf(".");
   if (dot <= 0) return null;
   const orderId = token.slice(0, dot);

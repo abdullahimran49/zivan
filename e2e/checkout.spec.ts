@@ -57,7 +57,8 @@ test.describe("Checkout", () => {
     // A failed submit keeps what was typed.
     await expect(page.getByLabel("Full name")).toHaveValue("Test Shopper");
 
-    await page.getByLabel("Mobile number").fill("0300 1234567");
+    // A fresh number each run: one number may have only a few orders waiting for confirmation.
+    await page.getByLabel("Mobile number").fill(`0300 ${String(Math.floor(Math.random() * 1e7)).padStart(7, "0")}`);
     await page.getByLabel("Gift wrap with a handwritten note (free)").check();
     await page.getByLabel("Your note").fill("Happy birthday!");
     await expectAccessible(page);
@@ -84,5 +85,13 @@ test.describe("Checkout", () => {
   test("an empty bag cannot check out", async ({ page }) => {
     await page.goto("/checkout");
     await expect(page.getByText("Your bag is empty")).toBeVisible();
+  });
+});
+
+test.describe("Hold release job", () => {
+  test("refuses callers without the cron secret", async ({ request }) => {
+    expect((await request.get("/api/cron/release-holds")).status()).toBe(401);
+    expect((await request.get("/api/cron/release-holds", { headers: { authorization: "Bearer wrong" } })).status()).toBe(401);
+    expect((await request.get("/api/cron/release-holds", { headers: { authorization: "Bearer " } })).status()).toBe(401);
   });
 });

@@ -6,16 +6,45 @@ import { emptyBag, parseBag, type Bag } from "@/lib/bag";
 /**
  * The bag lives in localStorage so it survives reloads, and stays in step across open tabs
  * through the `storage` event. Read with `useBag()`; change with `updateBag()`.
+ * Where storage is blocked (some private modes, strict cookie settings) the bag still works for the
+ * current page view, kept in memory, instead of crashing the site.
  */
 const KEY = "zivan-bag";
 const CART_KEY = "zivan-cart-id";
 const CHANGE = "zivan-bag-change";
 
+const memory = new Map<string, string>();
+
+function getItem(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return memory.get(key) ?? null;
+  }
+}
+
+function setItem(key: string, value: string) {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    memory.set(key, value); // blocked or full
+  }
+}
+
+function removeItem(key: string) {
+  memory.delete(key);
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // blocked: the memory copy is already gone
+  }
+}
+
 let cachedRaw: string | null = null;
 let cachedBag: Bag = emptyBag;
 
 function read(): Bag {
-  const raw = window.localStorage.getItem(KEY);
+  const raw = getItem(KEY);
   if (raw !== cachedRaw) {
     cachedRaw = raw;
     cachedBag = parseBag(raw);
@@ -37,13 +66,13 @@ function subscribe(onChange: () => void) {
 
 export function updateBag(change: (bag: Bag) => Bag) {
   const next = change(read());
-  window.localStorage.setItem(KEY, JSON.stringify(next));
+  setItem(KEY, JSON.stringify(next));
   window.dispatchEvent(new Event(CHANGE));
 }
 
 export function clearBag() {
-  window.localStorage.removeItem(KEY);
-  window.localStorage.removeItem(CART_KEY);
+  removeItem(KEY);
+  removeItem(CART_KEY);
   window.dispatchEvent(new Event(CHANGE));
 }
 
@@ -61,13 +90,23 @@ export function useBagReady(): boolean {
   );
 }
 
+function newId() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  // randomUUID needs a secure context; fall back to getRandomValues in the same UUID v4 shape.
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
 /** A random id for this browser's checkout, used to hold stock while the shopper checks out. */
 export function useCartId() {
   return useCallback(() => {
-    let id = window.localStorage.getItem(CART_KEY);
-    if (!id) {
-      id = crypto.randomUUID();
-      window.localStorage.setItem(CART_KEY, id);
+    let id = getItem(CART_KEY);
+    if (!id || !/^[0-9a-f-]{36}$/i.test(id)) {
+      id = newId();
+      setItem(CART_KEY, id);
     }
     return id;
   }, []);

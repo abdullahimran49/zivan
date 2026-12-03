@@ -70,6 +70,9 @@ jobs:
       - name: Seed demo catalog (twice, to prove it is repeatable)
         run: npx prisma db seed && npx prisma db seed
 
+      - name: Integration tests (stock, holds and orders on Postgres)
+        run: npm run test:integration
+
       - name: Build
         run: npm run build
 

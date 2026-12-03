@@ -1,6 +1,8 @@
 "use server";
 
-import { updateTag } from "next/cache";
+import { createHmac } from "node:crypto";
+import { revalidateTag, updateTag } from "next/cache";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { CATALOG_TAG } from "@/lib/catalog";
 import { CheckoutError, cleanLines, holdStock, orderToken, placeCodOrder, priceLines, totalsFor, type PricedLine } from "@/lib/orders";
@@ -17,6 +19,16 @@ export type BagQuote = {
 
 const isCartId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
 
+/**
+ * A keyed hash of the visitor's IP address, used only to stop one visitor holding stock for many
+ * checkouts. The address itself is never stored. On Vercel the first x-forwarded-for entry is the client.
+ */
+async function clientKey() {
+  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim();
+  if (!ip || !process.env.ORDER_LINK_SECRET) return undefined;
+  return createHmac("sha256", process.env.ORDER_LINK_SECRET).update(`client:${ip}`).digest("base64url").slice(0, 32);
+}
+
 async function quote(lines: PricedLine[]): Promise<BagQuote> {
   const settings = await getStoreSettings();
   return { lines, ...totalsFor(lines, settings), freeShippingThresholdMinor: settings.freeShippingThresholdMinor };
@@ -31,9 +43,13 @@ export async function refreshBag(rawLines: unknown, cartId?: unknown): Promise<B
 export async function startCheckout(cartId: unknown, rawLines: unknown): Promise<BagQuote & { expiresAt: string | null; short: string[] }> {
   const lines = cleanLines(rawLines);
   if (!isCartId(cartId) || lines.length === 0) return { ...(await quote([])), expiresAt: null, short: [] };
-  const hold = await holdStock(cartId, lines);
+  const hold = await holdStock(cartId, lines, await clientKey());
+  // Held stock changes what listings show as available: mark the catalog stale (refreshed in the background).
+  if (hold.changed) revalidateTag(CATALOG_TAG, "max");
   const priced = await priceLines(lines, cartId);
-  return { ...(await quote(priced)), expiresAt: hold.expiresAt.toISOString(), short: hold.short.map((s) => s.variantId) };
+  // Without a hold (visitor limit reached) nothing is short yet: stock is checked again when the order is placed.
+  const short = hold.limited ? priced.filter((l) => l.available < l.quantity).map((l) => l.variantId) : hold.short.map((s) => s.variantId);
+  return { ...(await quote(priced)), expiresAt: hold.expiresAt?.toISOString() ?? null, short };
 }
 
 export type CheckoutState = {
