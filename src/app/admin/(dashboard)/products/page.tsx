@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Plus } from "lucide-react";
-import { buttonClass } from "@/components/admin/form";
+import { buttonClass } from "@/components/admin/button-class";
 import { PhotoThumb } from "@/components/admin/photo-thumb";
 import { listProducts } from "@/lib/admin/products";
 import { LOW_STOCK } from "@/lib/catalog-types";

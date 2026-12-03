@@ -2,6 +2,9 @@
 
 import { useId, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { useFormStatus } from "react-dom";
+import { buttonClass, type ButtonVariant } from "./button-class";
+
+export { buttonClass };
 
 /**
  * Form parts for the staff dashboard. Labels are always visible, hints and errors are tied to the
@@ -103,16 +106,6 @@ export function Checkbox({ label, hint, className = "", ...input }: Omit<Common,
   );
 }
 
-const buttons = {
-  solid: "bg-ink text-paper hover:bg-ink-soft disabled:bg-mist disabled:text-stone",
-  outline: "border border-ink text-ink hover:bg-ink hover:text-paper disabled:border-line disabled:text-stone disabled:hover:bg-transparent",
-  danger: "border border-alert text-alert hover:bg-alert hover:text-paper disabled:opacity-50",
-} as const;
-
-export function buttonClass(variant: keyof typeof buttons = "solid", className = "") {
-  return `label inline-flex min-h-11 items-center justify-center gap-2 px-6 transition-colors duration-300 disabled:cursor-not-allowed ${buttons[variant]} ${className}`;
-}
-
 /** A submit button that shows its own pending label while the form's action runs. */
 export function SubmitButton({
   children,
@@ -121,7 +114,7 @@ export function SubmitButton({
   className = "",
   disabled,
   ...rest
-}: { children: ReactNode; pendingLabel: string; variant?: keyof typeof buttons; className?: string; disabled?: boolean; name?: string; value?: string; formAction?: (data: FormData) => void }) {
+}: { children: ReactNode; pendingLabel: string; variant?: ButtonVariant; className?: string; disabled?: boolean; name?: string; value?: string; formAction?: (data: FormData) => void }) {
   const { pending } = useFormStatus();
   return (
     <button type="submit" disabled={pending || disabled} aria-disabled={pending || disabled} className={buttonClass(variant, className)} {...rest}>

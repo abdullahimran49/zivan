@@ -1,0 +1,280 @@
+import "server-only";
+import type { Prisma } from "@/generated/prisma/client";
+import { db } from "@/lib/db";
+import { normalisePkMobile } from "@/lib/pakistan";
+import { audit } from "@/lib/staff/audit";
+import { can } from "@/lib/staff/roles";
+import type { Staff } from "@/lib/staff/session";
+import { canOpen, checkStepInput, ORDER_RULES, queues, queuesFor, statusLabels, steps, type OrderAction, type OrderStatus, type Queue } from "./order-flow";
+
+/**
+ * Staff work on orders. Every change locks the order row, checks the step is still allowed from the
+ * status it is in now (two staff can have the same order open), and writes the status history and
+ * the audit entry in the same transaction. Cancelled and returned orders put their pieces back.
+ */
+
+type Tx = Prisma.TransactionClient;
+const TX = { maxWait: 10_000, timeout: 20_000 };
+
+export class OrderError extends Error {}
+
+export type StepInput = { reason?: string; refused?: boolean; courier?: string; trackingNumber?: string; reference?: string; note?: string };
+
+/** Locks the order for the rest of the transaction and returns its current status. */
+async function lockOrder(tx: Tx, orderId: string) {
+  const rows = await tx.$queryRaw<{ status: OrderStatus; customerId: string }[]>`
+    SELECT status, "customerId" FROM "Order" WHERE id = ${orderId} FOR UPDATE`;
+  if (!rows[0]) throw new OrderError("This order no longer exists.");
+  return rows[0];
+}
+
+/** Puts every piece of the order back in stock. Pieces whose size was deleted since are skipped. */
+async function restock(tx: Tx, orderId: string) {
+  const items = await tx.orderItem.findMany({ where: { orderId, variantId: { not: null } }, select: { variantId: true, quantity: true } });
+  for (const item of items) await tx.variant.updateMany({ where: { id: item.variantId! }, data: { stock: { increment: item.quantity } } });
+  return items.length > 0;
+}
+
+/** Records a refused parcel; the second refusal switches cash on delivery off for that number. */
+async function recordRefusal(tx: Tx, customerId: string) {
+  await tx.$executeRaw`
+    UPDATE "Customer" SET "refusalCount" = "refusalCount" + 1,
+      "codBlocked" = "codBlocked" OR "refusalCount" + 1 >= ${ORDER_RULES.refusalsToBlock}
+    WHERE id = ${customerId}`;
+}
+
+/** Closes an order (cancel or return) inside a transaction that has already locked it. */
+async function close(tx: Tx, orderId: string, to: "CANCELLED" | "RETURNED_TO_ORIGIN", reason: string) {
+  await tx.order.update({ where: { id: orderId }, data: { status: to, closedReason: reason } });
+  await tx.payment.updateMany({ where: { orderId, status: "PENDING" }, data: { status: "FAILED" } });
+  return restock(tx, orderId);
+}
+
+/**
+ * Moves an order one step. Returns whether stock changed, so the caller refreshes the shop.
+ * Throws OrderError with a message for staff when the step is not allowed or the input is wrong.
+ */
+export async function moveOrder(staff: Staff, orderId: string, action: OrderAction, input: StepInput = {}) {
+  const step = steps[action];
+  if (!can(staff.role, step.permission)) throw new OrderError("Your role cannot do this. Ask an Owner or Manager.");
+  const problem = checkStepInput(action, input);
+  if (problem) throw new OrderError(problem);
+
+  return db.$transaction(async (tx) => {
+    const { status: from, customerId } = await lockOrder(tx, orderId);
+    if (!step.from.includes(from)) {
+      throw new OrderError(`This order is now "${statusLabels[from]}", so this step no longer applies. The page has the latest.`);
+    }
+    const reason = input.reason?.trim().slice(0, 200);
+    const note = [reason, input.note?.trim().slice(0, 500)].filter(Boolean).join(". ") || null;
+    let stockChanged = false;
+    const now = new Date();
+
+    switch (action) {
+      case "confirm":
+        await tx.order.update({ where: { id: orderId }, data: { status: step.to, confirmedVia: "call" } });
+        break;
+      case "cancel":
+        stockChanged = await close(tx, orderId, "CANCELLED", reason!);
+        break;
+      case "return":
+        stockChanged = await close(tx, orderId, "RETURNED_TO_ORIGIN", reason!);
+        await tx.order.update({ where: { id: orderId }, data: { refused: Boolean(input.refused) } });
+        await tx.shipment.updateMany({ where: { orderId, returnedAt: null }, data: { returnedAt: now } });
+        if (input.refused) await recordRefusal(tx, customerId);
+        break;
+      case "book": {
+        const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { totalMinor: true, advanceMinor: true } });
+        await tx.order.update({ where: { id: orderId }, data: { status: step.to } });
+        await tx.shipment.create({
+          data: {
+            orderId,
+            courier: input.courier!,
+            trackingNumber: input.trackingNumber!.trim().toUpperCase(),
+            codAmountMinor: order.totalMinor - order.advanceMinor,
+            bookedAt: now,
+          },
+        });
+        break;
+      }
+      case "deliver":
+        await tx.order.update({ where: { id: orderId }, data: { status: step.to } });
+        await tx.shipment.updateMany({ where: { orderId, returnedAt: null, deliveredAt: null }, data: { deliveredAt: now } });
+        break;
+      case "cash": {
+        const reference = input.reference?.trim() || null;
+        await tx.order.update({ where: { id: orderId }, data: { status: step.to } });
+        await tx.payment.updateMany({ where: { orderId, status: "PENDING" }, data: { status: "PAID", reference } });
+        await tx.shipment.updateMany({ where: { orderId, remittedAt: null, returnedAt: null }, data: { remittedAt: now, remittanceRef: reference } });
+        break;
+      }
+      default:
+        await tx.order.update({ where: { id: orderId }, data: { status: step.to } });
+    }
+
+    await tx.orderStatusChange.create({ data: { orderId, from, to: step.to, actor: staff.id, note } });
+    await audit(tx, { staffId: staff.id, action: `order.${action}`, entity: "Order", entityId: orderId, before: { status: from }, after: { status: step.to, note, refused: input.refused || undefined } });
+    return { stockChanged };
+  }, TX);
+}
+
+/** Logs a confirmation call that did not reach the customer. Only for orders still waiting. */
+export async function logMissedCall(staff: Staff, orderId: string, note?: string) {
+  if (!can(staff.role, "orders.manage")) throw new OrderError("Your role cannot do this.");
+  return db.$transaction(async (tx) => {
+    const { status } = await lockOrder(tx, orderId);
+    if (status !== "NEW") throw new OrderError("This order is no longer waiting for confirmation.");
+    const order = await tx.order.update({ where: { id: orderId }, data: { callAttempts: { increment: 1 }, lastCallAt: new Date() }, select: { callAttempts: true } });
+    const body = `Called, no answer (attempt ${order.callAttempts})${note?.trim() ? `. ${note.trim().slice(0, 500)}` : ""}`;
+    await tx.orderNote.create({ data: { orderId, staffId: staff.id, body } });
+    await audit(tx, { staffId: staff.id, action: "order.call", entity: "Order", entityId: orderId, after: { callAttempts: order.callAttempts } });
+  }, TX);
+}
+
+export async function addOrderNote(staff: Staff, orderId: string, body: string) {
+  const text = body.trim();
+  if (!text) throw new OrderError("Write a note first.");
+  if (text.length > 1000) throw new OrderError("Keep notes under 1,000 characters.");
+  const order = await db.order.findUnique({ where: { id: orderId }, select: { status: true } });
+  if (!order || !canOpen(staff.role, order.status)) throw new OrderError("This order is not available to you.");
+  await db.orderNote.create({ data: { orderId, staffId: staff.id, body: text } });
+}
+
+/** Switches cash on delivery back on (or off) for a customer. Owners and Managers only. */
+export async function setCodBlocked(staff: Staff, customerId: string, blocked: boolean) {
+  if (!can(staff.role, "orders.manage")) throw new OrderError("Your role cannot do this.");
+  await db.$transaction(async (tx) => {
+    const before = await tx.customer.findUnique({ where: { id: customerId }, select: { codBlocked: true, refusalCount: true } });
+    if (!before) throw new OrderError("This customer no longer exists.");
+    // Switching it back on forgives past refusals, so one more refusal does not block the number at once.
+    await tx.customer.update({ where: { id: customerId }, data: blocked ? { codBlocked: true } : { codBlocked: false, refusalCount: 0 } });
+    await audit(tx, { staffId: staff.id, action: blocked ? "customer.codOff" : "customer.codOn", entity: "Customer", entityId: customerId, before, after: { codBlocked: blocked } });
+  }, TX);
+}
+
+/**
+ * Cancels orders nobody confirmed within the window (client question O3), but only those staff
+ * have tried to call at least once: an order nobody called stays open and shows as overdue.
+ * Runs from the hourly cron job. Returns the number cancelled.
+ */
+export async function cancelUnconfirmed(now = new Date()) {
+  const cutoff = new Date(now.getTime() - ORDER_RULES.autoCancelHours * 3_600_000);
+  const stale = await db.order.findMany({ where: { status: "NEW", createdAt: { lt: cutoff }, callAttempts: { gt: 0 } }, select: { id: true }, take: 200 });
+  let cancelled = 0;
+  for (const { id } of stale) {
+    const done = await db.$transaction(async (tx) => {
+      const { status } = await lockOrder(tx, id);
+      if (status !== "NEW") return false;
+      const reason = `Not confirmed within ${ORDER_RULES.autoCancelHours} hours`;
+      await close(tx, id, "CANCELLED", reason);
+      await tx.orderStatusChange.create({ data: { orderId: id, from: "NEW", to: "CANCELLED", actor: "system", note: reason } });
+      return true;
+    }, TX);
+    if (done) cancelled++;
+  }
+  return cancelled;
+}
+
+// ─── Reading ─────────────────────────────────────────────────────────────────
+
+export const ORDERS_PAGE_SIZE = 30;
+
+export async function orderCounts(staff: Staff) {
+  const groups = await db.order.groupBy({ by: ["status"], _count: { _all: true } });
+  const byStatus = new Map(groups.map((g) => [g.status, g._count._all]));
+  return Object.fromEntries(queuesFor(staff.role).map((q) => [q, queues[q].statuses.reduce((n, s) => n + (byStatus.get(s) ?? 0), 0)])) as Partial<Record<Queue, number>>;
+}
+
+/** Orders in a queue, oldest first for work queues (newest first once done), with search by number, name or phone. */
+export async function listOrders(staff: Staff, queue: Queue, query: string, page: number) {
+  const q = query.trim().slice(0, 60);
+  const number = Number(q.replace(/^zv-?/i, ""));
+  const phone = can(staff.role, "orders.contact") ? normalisePkMobile(q) : null;
+  const where: Prisma.OrderWhereInput = {
+    status: { in: [...queues[queue].statuses] },
+    ...(q
+      ? {
+          OR: [
+            ...(Number.isInteger(number) && number > 0 && number < 2 ** 31 ? [{ number }] : []),
+            { shipName: { contains: q, mode: "insensitive" as const } },
+            ...(phone ? [{ shipPhone: phone }] : []),
+          ],
+        }
+      : {}),
+  };
+  const working = queue !== "done" && queue !== "closed";
+  const take = ORDERS_PAGE_SIZE;
+  const current = Math.max(1, Math.min(page, 1000));
+  const [total, rows] = await Promise.all([
+    db.order.count({ where }),
+    db.order.findMany({
+      where,
+      orderBy: [{ createdAt: working ? "asc" : "desc" }, { id: "asc" }],
+      skip: (current - 1) * take,
+      take,
+      select: {
+        id: true,
+        number: true,
+        status: true,
+        createdAt: true,
+        updatedAt: true,
+        shipName: true,
+        shipCity: true,
+        totalMinor: true,
+        giftWrap: true,
+        callAttempts: true,
+        closedReason: true,
+        items: { select: { quantity: true } },
+      },
+    }),
+  ]);
+  return { total, page: current, pages: Math.max(1, Math.ceil(total / take)), rows };
+}
+
+export async function getOrderForStaff(staff: Staff, orderId: string) {
+  const order = await db.order.findUnique({
+    where: { id: orderId },
+    include: {
+      items: { orderBy: { id: "asc" }, include: { variant: { select: { size: true, colour: true, product: { select: { id: true } } } } } },
+      shipments: { orderBy: { createdAt: "desc" } },
+      payments: { orderBy: { createdAt: "asc" } },
+      history: { orderBy: { createdAt: "asc" } },
+      notes: { orderBy: { createdAt: "asc" }, include: { staff: { select: { name: true } } } },
+      customer: { select: { id: true, codBlocked: true, refusalCount: true, createdAt: true } },
+    },
+  });
+  if (!order || !canOpen(staff.role, order.status)) return null;
+
+  const [pastOrders, staffNames] = await Promise.all([
+    db.order.groupBy({ by: ["status"], where: { customerId: order.customerId, id: { not: order.id } }, _count: { _all: true } }),
+    db.staffUser.findMany({ where: { id: { in: [...new Set(order.history.map((h) => h.actor))] } }, select: { id: true, name: true } }),
+  ]);
+  const names = new Map(staffNames.map((s) => [s.id, s.name]));
+  const actorName = (actor: string) => names.get(actor) ?? (actor === "customer" ? "Customer" : actor === "system" ? "Automatic" : actor === "courier" ? "Courier" : "Staff");
+
+  const past = Object.fromEntries(pastOrders.map((g) => [g.status, g._count._all])) as Partial<Record<OrderStatus, number>>;
+  const contact = can(staff.role, "orders.contact");
+  return {
+    ...order,
+    // Packers see the delivery address but not the phone number (client question O6).
+    shipPhone: contact ? order.shipPhone : null,
+    history: order.history.map((h) => ({ ...h, actorName: actorName(h.actor) })),
+    pastOrders: {
+      total: Object.values(past).reduce((n, c) => n + (c ?? 0), 0),
+      delivered: (past.DELIVERED ?? 0) + (past.CASH_RECEIVED ?? 0),
+      returned: past.RETURNED_TO_ORIGIN ?? 0,
+      cancelled: past.CANCELLED ?? 0,
+    },
+  };
+}
+
+/** Orders for packing slips: the given ids, or the whole packing queue. Packers can print. */
+export async function ordersForSlips(staff: Staff, ids: string[]) {
+  const orders = await db.order.findMany({
+    where: ids.length ? { id: { in: ids.slice(0, 100) } } : { status: "CONFIRMED" },
+    orderBy: { createdAt: "asc" },
+    take: 100,
+    include: { items: { orderBy: { id: "asc" } }, shipments: { orderBy: { createdAt: "desc" }, take: 1 } },
+  });
+  return orders.filter((o) => canOpen(staff.role, o.status));
+}
