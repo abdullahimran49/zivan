@@ -27,6 +27,8 @@ const nextConfig: NextConfig = {
       { source: "/:path*", headers: securityHeaders },
       // Staff pages and exports: never indexed, never kept by shared caches or the browser's back cache.
       { source: "/admin/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }, { key: "Cache-Control", value: "private, no-store" }] },
+      // Refund receipts open on their own: sandboxed, nothing loads but the image itself.
+      { source: "/admin/exchanges/:id/proof", headers: [{ key: "Content-Security-Policy", value: "default-src 'none'; img-src 'self'; frame-ancestors 'none'; sandbox" }] },
     ];
   },
   turbopack: {

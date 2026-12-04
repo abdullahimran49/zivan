@@ -6,7 +6,7 @@ import { buttonClass } from "@/components/admin/button-class";
 import { SalesChart } from "@/components/admin/sales-chart";
 import { courierLabel } from "@/lib/admin/order-flow";
 import { change, parseLine, parsePeriod, periodLabels, periodQuery, share, type Line, type Period, type PeriodKey } from "@/lib/admin/report-period";
-import { codOperations, inventory, neverSold, paymentMix, productInterest, productPerformance, salesBreakdown, salesSeries, summary } from "@/lib/admin/reports";
+import { codOperations, inventory, neverSold, paymentMix, productInterest, productPerformance, refunds, salesBreakdown, salesSeries, summary } from "@/lib/admin/reports";
 import { formatPKR } from "@/lib/money";
 import { can } from "@/lib/staff/roles";
 import { requireStaff } from "@/lib/staff/session";
@@ -25,7 +25,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/admin/sale
   const { period, error } = parsePeriod({ period: one(sp.period), from: one(sp.from), to: one(sp.to) });
   const line = parseLine(one(sp.line));
 
-  const [totals, series, breakdown, payments, products, unsold, stock, cod, interest] = await Promise.all([
+  const [totals, series, breakdown, payments, products, unsold, stock, cod, interest, refunded] = await Promise.all([
     summary(period, line),
     salesSeries(period, line),
     salesBreakdown(period, line),
@@ -35,6 +35,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/admin/sale
     inventory(line, withCost),
     codOperations(period),
     productInterest(period, line, 20),
+    refunds(period),
   ]);
   const { current: now, previous: before } = totals;
   const query = periodQuery(period, line);
@@ -109,6 +110,10 @@ export default async function SalesPage({ searchParams }: PageProps<"/admin/sale
               ))}
             </dl>
           )}
+          <dl className="mt-4 space-y-2 border-t border-line pt-4 text-sm">
+            <Row label="Exchange and refund requests" value={num.format(refunded.requests)} />
+            <Row label={`Refunded (${num.format(refunded.count)})`} value={formatPKR(refunded.amount)} />
+          </dl>
           <p className="mt-4 text-xs text-stone">Card, JazzCash, Easypaisa and Raast arrive with online payments (Phase 2).</p>
         </Section>
       </div>

@@ -33,6 +33,7 @@ async function StaffHeader() {
   const staff = await requireStaff();
   const links = [
     { href: "/admin/orders", label: "Orders", show: can(staff.role, "orders.view") },
+    { href: "/admin/exchanges", label: "Exchanges", show: can(staff.role, "orders.manage") },
     { href: "/admin/sales", label: "Sales", show: can(staff.role, "sales.view") },
     { href: "/admin/products", label: "Products", show: can(staff.role, "catalog.view") },
     { href: "/admin/silver-rate", label: "Silver rate", show: can(staff.role, "silver.set") },

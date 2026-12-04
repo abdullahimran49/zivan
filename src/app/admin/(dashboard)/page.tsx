@@ -17,11 +17,13 @@ export default async function AdminHome() {
   const pack = can(staff.role, "orders.pack");
 
   // One grouped count for the queues, plus the two time-based ones. The local database serves one connection at a time.
-  const [byStatus, overdue, late] = await Promise.all([
+  const [byStatus, overdue, late, exchanges] = await Promise.all([
     pack ? db.order.groupBy({ by: ["status"], where: { status: { in: ["NEW", "CONFIRMED", "PACKED", "DELIVERED"] } }, _count: { _all: true } }) : [],
     manage ? db.order.count({ where: { status: "NEW", createdAt: { lt: hoursAgo(ORDER_RULES.confirmOverdueHours) } } }) : 0,
     manage ? db.order.count({ where: { status: { in: ["CONFIRMED", "PACKED"] }, createdAt: { lt: hoursAgo(ORDER_RULES.notShippedHours) } } }) : 0,
+    manage ? db.exchange.groupBy({ by: ["status"], where: { status: { in: ["REQUESTED", "RECEIVED"] } }, _count: { _all: true } }) : [],
   ]);
+  const exchangeCount = (status: string) => exchanges.find((g) => g.status === status)?._count._all ?? 0;
   const count = (status: string) => byStatus.find((g) => g.status === status)?._count._all ?? 0;
   const [toConfirm, toPack, toBook, cashDue] = [count("NEW"), count("CONFIRMED"), count("PACKED"), count("DELIVERED")];
   const [live, drafts, low] = catalog
@@ -46,6 +48,8 @@ export default async function AdminHome() {
             <Stat label="To book with the courier" value={toBook} href="/admin/orders?queue=book" />
             {manage && <Stat label={`Not shipped after ${ORDER_RULES.notShippedHours} h`} value={late} href="/admin/orders?queue=pack" alert />}
             {manage && <Stat label="Delivered, cash not yet received" value={cashDue} href="/admin/orders?queue=cash" />}
+            {manage && <Stat label="Exchange requests to decide" value={exchangeCount("REQUESTED")} href="/admin/exchanges?queue=requested" alert />}
+            {manage && <Stat label="Returned pieces to settle" value={exchangeCount("RECEIVED")} href="/admin/exchanges?queue=received" />}
           </ul>
         </section>
       )}

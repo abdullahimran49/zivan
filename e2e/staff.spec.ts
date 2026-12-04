@@ -214,6 +214,149 @@ test("works an order from confirmation to cash received, with a packing slip", a
   expect(errors).toEqual([]);
 });
 
+test("a customer finds their order, asks for a refund, and staff settle it with a private receipt", async ({ page, browser, playwright, baseURL }, testInfo) => {
+  const errors = watchConsole(page);
+  const project = testInfo.project.name;
+  // Its own address for the per-address limits (next start keeps a forwarded-for header it is sent).
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": `10.20.${project === "mobile" ? 1 : 2}.${Math.floor(Math.random() * 250)}` });
+
+  // A shopper orders.
+  const phone = `0302 ${String(Math.floor(Math.random() * 1e7)).padStart(7, "0")}`;
+  await page.goto("/fashion/earrings/zara-hoops");
+  await page.getByRole("button", { name: "Add to bag" }).first().click();
+  await expect(page.getByRole("link", { name: "Bag, 1 item" })).toBeVisible();
+  await page.goto("/checkout");
+  await page.getByLabel("Full name").fill(`Refund ${project}`);
+  await page.getByLabel("Mobile number").fill(phone);
+  await page.getByLabel("House number and street").fill("House 3, Street 1");
+  await page.getByLabel("City or town").fill("Lahore");
+  await page.getByRole("button", { name: /^Place order/ }).click();
+  const code = (await page.getByText(/^Order ZV-\d{5,}$/).textContent())!.replace("Order ", "");
+  const orderLink = page.url().replace(/\?.*$/, "");
+
+  // Track order: a wrong phone gets the same answer as an unknown order; the right one opens it.
+  await page.goto("/track");
+  await page.getByLabel("Order number").fill(code.toLowerCase());
+  await page.getByLabel("Mobile number").fill("0300 0000000");
+  await page.getByRole("button", { name: "Find my order" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "We could not find an order with that number" })).toBeVisible();
+  await expect(page.getByLabel("Order number")).toHaveValue(code.toLowerCase());
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "track-order");
+  await page.getByLabel("Mobile number").fill(phone.replace(" ", ""));
+  await page.getByRole("button", { name: "Find my order" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: `Thank you, Refund` })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Bag, empty" })).toBeVisible(); // not cleared again, it was already empty
+  // Not delivered yet: no exchanges.
+  await expect(page.getByRole("link", { name: "Exchange or return a piece" })).toHaveCount(0);
+  await page.goto(`${orderLink}/exchange`);
+  await expect(page.getByText("Exchanges open once your order has been delivered.")).toBeVisible();
+
+  // Staff deliver it.
+  await signInWithPassword(page, project);
+  await page.getByLabel("Code from your authenticator app").fill(await freshCode(page));
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: /^Hello/ })).toBeVisible();
+  await page.goto(`/admin/orders?queue=confirm&q=${code}`);
+  await page.getByRole("link", { name: new RegExp(code) }).click();
+  await expect(page.getByRole("heading", { level: 1, name: `Order ${code}` })).toBeVisible();
+  const adminOrderUrl = page.url();
+  const step = async (button: string, status: string) => {
+    await page.getByRole("button", { name: button }).click();
+    await expect(page.getByRole("status").filter({ hasText: `Moved to "${status}"` })).toBeVisible();
+  };
+  await step("Confirmed with the customer", "Confirmed");
+  await step("Mark packed", "Packed");
+  await page.getByLabel("Tracking number").fill(`E2E-${Date.now()}`);
+  await step("Booked with the courier", "Booked");
+  await step("Picked up by the courier", "In transit");
+  await step("Mark delivered", "Delivered");
+
+  // The customer asks for their money back.
+  await page.goto(orderLink);
+  await expect(page.getByRole("heading", { level: 1, name: "Delivered" })).toBeVisible();
+  await page.getByRole("link", { name: "Exchange or return a piece" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Exchange or return" })).toBeVisible();
+  await page.getByRole("button", { name: "Send request" }).click();
+  await expect(page.getByText("Choose a reason.")).toBeVisible();
+  await expect(page.getByText("Tell us the size or piece you would like instead.")).toBeVisible();
+  await page.getByLabel("I changed my mind").check();
+  await page.getByLabel("My money back").check();
+  await expect(page.getByLabel("Which size or piece instead?")).toHaveCount(0);
+  await expect(page.getByText("taken from your refund")).toBeVisible();
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "exchange-request");
+  await page.getByRole("button", { name: "Send request" }).click();
+  await expect(page).toHaveURL(/requested=1/);
+  const section = page.getByRole("region", { name: "Exchanges and refunds" });
+  await expect(section.getByText("We have your request.")).toBeVisible();
+  await expect(section.getByRole("link", { name: "Exchange or return a piece" })).toHaveCount(0);
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "order-exchange-requested");
+  // A second request while one is open is refused.
+  await page.goto(`${orderLink}/exchange`);
+  await expect(page.getByText("This order already has an exchange in progress.")).toBeVisible();
+
+  // Staff see it, approve the pickup, receive it and log the refund with a receipt.
+  await page.goto("/admin");
+  await page.getByRole("link", { name: /^Exchange requests to decide/ }).click();
+  await expect(page.getByRole("navigation", { name: "Exchange queues" }).getByRole("link", { name: /^To decide/ })).toHaveAttribute("aria-current", "page");
+  await page.getByRole("link", { name: new RegExp(code) }).first().click();
+  await expect(page.getByRole("heading", { level: 1, name: `Refund on ${code}` })).toBeVisible();
+  await expect(page.getByLabel("ZIVAN pays the delivery")).not.toBeChecked(); // changed mind: customer pays
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "staff-exchange");
+  await page.getByLabel("Pickup tracking number").fill("bad tracking!");
+  await page.getByRole("button", { name: "Approve and book pickup" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "tracking number" })).toBeVisible();
+  await page.getByLabel("Pickup tracking number").fill(`RP-${Date.now()}`);
+  await page.getByRole("button", { name: "Approve and book pickup" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Approved" })).toBeVisible();
+  await page.getByRole("button", { name: "Mark received" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "back in stock" })).toBeVisible();
+
+  const money = page.getByRole("region", { name: "Money" });
+  await expect(money.getByText("Rs 1,600")).toBeVisible(); // Rs 1,850 less the Rs 250 delivery
+  await expect(page.getByLabel("Amount sent (Rs)")).toHaveValue("1600");
+  await page.getByLabel("Amount sent (Rs)").fill("5000");
+  await page.getByLabel("Transaction ID or reference").fill("TXN-123456");
+  const receipt = await sharp({ create: { width: 400, height: 600, channels: 3, background: "#ffffff" } }).png().toBuffer();
+  await page.getByLabel("Receipt (photo or screenshot)").setInputFiles({ name: "receipt.png", mimeType: "image/png", buffer: receipt });
+  await page.getByRole("button", { name: "Log the refund" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "more than the customer paid" })).toBeVisible();
+  await page.getByLabel("Amount sent (Rs)").fill("1,600");
+  await page.getByLabel("Receipt (photo or screenshot)").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("not an image") });
+  await page.getByRole("button", { name: "Log the refund" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "must be a photo or screenshot" })).toBeVisible();
+  await page.getByLabel("Receipt (photo or screenshot)").setInputFiles({ name: "receipt.png", mimeType: "image/png", buffer: receipt });
+  await page.getByRole("button", { name: "Log the refund" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Refund logged" })).toBeVisible();
+  await expect(page.getByText(/^Closed /)).toBeVisible();
+
+  // The receipt: staff only, private, never cached, sandboxed.
+  const proofHref = await page.getByRole("link", { name: "Open the receipt" }).getAttribute("href");
+  const proof = await page.request.get(proofHref!);
+  expect(proof.status()).toBe(200);
+  expect(proof.headers()["content-type"]).toBe("image/webp");
+  expect(proof.headers()["cache-control"]).toContain("no-store");
+  expect(proof.headers()["content-security-policy"]).toContain("sandbox");
+  const stranger = await playwright.request.newContext({ baseURL });
+  expect((await stranger.get(proofHref!, { maxRedirects: 0 })).status()).toBe(401);
+  // Staff pages stream, so the sign-in redirect can arrive inside a 200: none of the desk may be in it.
+  const desk = await stranger.get("/admin/exchanges?queue=done", { maxRedirects: 0 });
+  expect(await desk.text()).not.toContain(code);
+  await stranger.dispose();
+
+  // The order page links the request; the customer's page shows the refund.
+  await page.goto(adminOrderUrl);
+  await expect(page.getByRole("region", { name: "Exchanges" }).getByRole("link", { name: /^Refund · Done/ })).toBeVisible();
+  const shopper = await browser.newPage();
+  await shopper.goto(orderLink);
+  await expect(shopper.getByText(/^Refunded Rs 1,600 on/)).toBeVisible();
+  await shopper.close();
+  expect(errors).toEqual([]);
+});
+
 test("reads sales, filters by period and line, and downloads safe CSV files", async ({ page, request }, testInfo) => {
   const errors = watchConsole(page);
   const project = testInfo.project.name;

@@ -116,5 +116,5 @@ export async function placeOrder(_prev: CheckoutState, form: FormData): Promise<
 
   // Stock changed: listings and product pages must show it straight away.
   updateTag(CATALOG_TAG);
-  redirect(`/order/${token}`);
+  redirect(`/order/${token}?placed=1`);
 }

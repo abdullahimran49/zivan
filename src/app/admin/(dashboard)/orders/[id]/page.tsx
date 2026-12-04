@@ -2,10 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Gift, Printer } from "lucide-react";
+import { StartExchangeForm } from "@/components/admin/exchange-desk";
 import { CodToggle, OrderActions, OrderNoteForm } from "@/components/admin/order-actions";
 import { OrderStatusBadge } from "@/components/admin/order-status";
 import { actionsFor, ageLabel, courierLabel, hoursSince, ORDER_RULES, queueOf, statusLabels } from "@/lib/admin/order-flow";
 import { getOrderForStaff } from "@/lib/admin/orders";
+import { db } from "@/lib/db";
+import { exchangeStatusLabels, openStatuses, requestable } from "@/lib/exchanges/rules";
 import { formatPKR } from "@/lib/money";
 import { formatPkMobile, orderCode } from "@/lib/pakistan";
 import { can } from "@/lib/staff/roles";
@@ -23,6 +26,11 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[id
 
   const now = new Date();
   const manage = can(staff.role, "orders.manage");
+  const exchanges = manage
+    ? await db.exchange.findMany({ where: { orderId: order.id }, orderBy: { createdAt: "desc" }, select: { id: true, status: true, isRefund: true, createdAt: true, items: { select: { orderItemId: true, quantity: true } } } })
+    : [];
+  const left = requestable(order.items, exchanges.filter((e) => e.status !== "REJECTED").flatMap((e) => e.items));
+  const canStartExchange = manage && (order.status === "DELIVERED" || order.status === "CASH_RECEIVED") && !exchanges.some((e) => openStatuses.includes(e.status)) && [...left.values()].some((n) => n > 0);
   const actions = actionsFor(order.status, staff.role);
   const overdue = order.status === "NEW" && hoursSince(order.createdAt, now) >= ORDER_RULES.confirmOverdueHours;
   const shipment = order.shipments[0];
@@ -74,6 +82,27 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[id
                 {shipment.returnedAt && <Row label="Returned" value={when.format(shipment.returnedAt)} />}
                 {shipment.remittedAt && <Row label="Cash received" value={when.format(shipment.remittedAt)} />}
               </dl>
+            </Card>
+          )}
+
+          {manage && (exchanges.length > 0 || canStartExchange) && (
+            <Card title="Exchanges">
+              {exchanges.length > 0 && (
+                <ul className="space-y-2 text-sm">
+                  {exchanges.map((e) => (
+                    <li key={e.id}>
+                      <Link href={`/admin/exchanges/${e.id}`} className="inline-flex min-h-11 items-center underline underline-offset-4">
+                        {e.isRefund ? "Refund" : "Exchange"} · {exchangeStatusLabels[e.status]} · {when.format(e.createdAt)}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {canStartExchange && (
+                <div className="mt-2">
+                  <StartExchangeForm orderId={order.id} items={order.items.map((i) => ({ id: i.id, label: `${i.name}${i.variantLabel ? `, ${i.variantLabel}` : ""}`, available: left.get(i.id) ?? 0 }))} />
+                </div>
+              )}
             </Card>
           )}
 
