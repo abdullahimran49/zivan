@@ -28,7 +28,7 @@ export default async function HomePage() {
       <LineTiles />
       <ProductRow eyebrow="Just arrived" title="New in" href="/new" items={newIn} />
       <CategoryTiles />
-      <ProductRow eyebrow="Most loved" title="Bestsellers" href="/bestsellers" items={bestsellers} />
+      <ProductRow eyebrow="Most loved" title="Bestsellers" href="/collections/bestsellers" items={bestsellers} />
       <GiftingBand />
       <BrandStory />
       <InstagramStrip />
