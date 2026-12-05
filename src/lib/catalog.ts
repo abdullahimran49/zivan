@@ -14,6 +14,7 @@ import {
   type CatalogReview,
   type Line,
 } from "./catalog-types";
+import { buildIndex, PAGE_LIMIT, popularSearches, searchIndex, SUGGEST_LIMIT, type SearchDoc, type SearchSuggestion } from "./search";
 
 /**
  * Storefront catalog reads. Every read is cached ('use cache') and tagged, so pages are served from
@@ -178,4 +179,63 @@ export async function getProductParams() {
   cacheLife("hours");
   const rows = await db.product.findMany({ where: visible, select: { line: true, slug: true, category: { select: { slug: true } } } });
   return rows.map((r) => ({ line: fromLine(r.line), category: r.category.slug, slug: r.slug }));
+}
+
+/** Every live piece, in merchandised order: what search ranks. */
+async function liveProducts() {
+  "use cache";
+  cacheTag(CATALOG_TAG);
+  cacheLife("hours");
+  const [products, cats] = await Promise.all([load({}), db.category.findMany({ select: { line: true, slug: true, name: true } })]);
+  const categoryName = new Map(cats.map((c) => [`${fromLine(c.line)}/${c.slug}`, c.name]));
+  return products.map((p) => ({ product: p, categoryName: categoryName.get(`${p.line}/${p.category}`) ?? p.category }));
+}
+
+function searchDoc({ product: p, categoryName }: Awaited<ReturnType<typeof liveProducts>>[number], rank: number): SearchDoc {
+  const photo = p.photos?.[0];
+  return {
+    id: p.id,
+    slug: p.slug,
+    line: p.line,
+    category: p.category,
+    name: p.name,
+    categoryName,
+    material: p.material,
+    description: p.description,
+    priceMinor: p.priceMinor,
+    compareAtMinor: p.compareAtMinor,
+    stock: p.stock,
+    photo: photo ? { key: photo.key, alt: photo.alt } : undefined,
+    rank,
+  };
+}
+
+/**
+ * Search (see `src/lib/search.ts`). Cached per normalised query, so repeated searches and the
+ * results-as-you-type list never touch the database; any catalog edit refreshes them.
+ */
+export async function searchProducts(query: string) {
+  "use cache";
+  cacheTag(CATALOG_TAG);
+  cacheLife("hours");
+  const live = await liveProducts();
+  const { results, total, corrections } = searchIndex(buildIndex(live.map(searchDoc)), query, { limit: PAGE_LIMIT });
+  const byId = new Map(live.map((l) => [l.product.id, l.product]));
+  return { products: results.map((d) => byId.get(d.id)!), total, corrections };
+}
+
+export async function suggestProducts(query: string): Promise<{ items: SearchSuggestion[]; total: number }> {
+  "use cache";
+  cacheTag(CATALOG_TAG);
+  cacheLife("hours");
+  const { results, total } = searchIndex(buildIndex((await liveProducts()).map(searchDoc)), query, { limit: SUGGEST_LIMIT, asYouType: true });
+  return { items: results.map(({ slug, line, category, name, categoryName, material, priceMinor, compareAtMinor, stock, photo }) => ({ slug, line, category, name, categoryName, material, priceMinor, compareAtMinor, stock, photo })), total };
+}
+
+/** Suggested searches that each find at least one live piece. */
+export async function getPopularSearches() {
+  "use cache";
+  cacheTag(CATALOG_TAG);
+  cacheLife("hours");
+  return popularSearches(buildIndex((await liveProducts()).map(searchDoc)));
 }
