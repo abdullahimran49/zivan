@@ -3,6 +3,9 @@ import { expect, type Page, type TestInfo } from "@playwright/test";
 
 /** Fails on any WCAG 2.2 A/AA violation axe can detect automatically. */
 export async function expectAccessible(page: Page) {
+  // After a client-side navigation the new page's title streams in a moment after its content;
+  // wait for it so axe does not report a missing title that is still on its way.
+  await expect.poll(() => page.title()).not.toBe("");
   const results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
     .analyze();
