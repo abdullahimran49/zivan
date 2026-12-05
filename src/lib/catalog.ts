@@ -239,3 +239,12 @@ export async function getPopularSearches() {
   cacheLife("hours");
   return popularSearches(buildIndex((await liveProducts()).map(searchDoc)));
 }
+
+/**
+ * Live pieces by id, in the order asked (the wishlist). Ids of pieces that are hidden, archived or
+ * gone are simply left out, so the wishlist can say they are no longer available.
+ */
+export async function getLiveProductsByIds(ids: string[]): Promise<CatalogProduct[]> {
+  const byId = new Map((await liveProducts()).map((l) => [l.product.id, l.product]));
+  return ids.map((id) => byId.get(id)).filter((p): p is CatalogProduct => Boolean(p));
+}

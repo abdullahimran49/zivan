@@ -7,6 +7,8 @@ import { Wordmark } from "@/components/brand/logo";
 import { JewelPlaceholder } from "@/components/ui/jewel-placeholder";
 import { useBag } from "@/components/bag/bag-store";
 import { SearchPanel } from "./search-panel";
+import { useWishlist } from "@/components/wishlist/wishlist-store";
+import { WishlistAnnouncer } from "@/components/wishlist/wishlist-button";
 import { itemCount } from "@/lib/bag";
 import type { JewelShape, Line } from "@/lib/catalog-types";
 
@@ -142,9 +144,7 @@ export function Header() {
           <Link href="/search" onClick={openSearch} className="hidden h-11 w-11 items-center justify-center lg:flex" aria-label="Search" aria-haspopup="dialog">
             <Search className="h-5 w-5" strokeWidth={1.25} />
           </Link>
-          <Link href="/wishlist" className="hidden h-11 w-11 items-center justify-center sm:flex" aria-label="Wishlist">
-            <Heart className="h-5 w-5" strokeWidth={1.25} />
-          </Link>
+          <WishlistLink />
           <Link href="/account" className="hidden h-11 w-11 items-center justify-center sm:flex" aria-label="Account">
             <User className="h-5 w-5" strokeWidth={1.25} />
           </Link>
@@ -168,6 +168,7 @@ export function Header() {
         </div>
       )}
 
+      <WishlistAnnouncer />
       {searching && <SearchPanel onClose={closeSearch} />}
 
       {/* Mobile drawer */}
@@ -216,6 +217,20 @@ export function Header() {
         </div>
       )}
     </header>
+  );
+}
+
+function WishlistLink() {
+  const count = useWishlist().items.length;
+  return (
+    <Link href="/wishlist" className="relative flex h-11 w-11 items-center justify-center" aria-label={count === 0 ? "Wishlist" : `Wishlist, ${count} saved`}>
+      <Heart className="h-5 w-5" strokeWidth={1.25} />
+      {count > 0 && (
+        <span aria-hidden className="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-ink px-1 text-[0.6rem] text-paper">
+          {count > 9 ? "9+" : count}
+        </span>
+      )}
+    </Link>
   );
 }
 
