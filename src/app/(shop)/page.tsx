@@ -7,7 +7,8 @@ import { ButtonLink } from "@/components/ui/button-link";
 import { SectionHeading } from "@/components/ui/section-heading";
 import { JewelPlaceholder } from "@/components/ui/jewel-placeholder";
 import { getCollection } from "@/lib/catalog";
-import { categories, lines, priceBands } from "@/lib/catalog-types";
+import { categories, lines } from "@/lib/catalog-types";
+import { giftEditsIn } from "@/lib/gifts";
 
 const trust = [
   { icon: Gem, title: "Certified 925 silver", text: "Stamped and carded" },
@@ -16,7 +17,7 @@ const trust = [
   { icon: RefreshCcw, title: "Easy exchanges", text: "Within 7 days" },
 ];
 
-const occasions = ["Eid", "Wedding", "Birthday", "Anniversary", "For her", "For him"];
+const occasions = [...giftEditsIn("occasion"), ...giftEditsIn("recipient")];
 
 export default async function HomePage() {
   const [newIn, bestsellers] = await Promise.all([getCollection("new-in"), getCollection("bestsellers")]);
@@ -144,10 +145,10 @@ function GiftingBand() {
           <div>
             <p className="label mb-4 text-stone">By price</p>
             <ul className="grid grid-cols-2 gap-3">
-              {priceBands.map((b) => (
-                <li key={b.label}>
-                  <Link href={`/gifts?price=${b.maxMinor ?? "luxury"}`} className="flex min-h-14 items-center justify-between border border-line bg-paper px-5 text-sm text-ink transition-colors hover:border-ink">
-                    {b.label}
+              {giftEditsIn("price").map((b) => (
+                <li key={b.slug}>
+                  <Link href={`/gifts/${b.slug}`} className="flex min-h-14 items-center justify-between border border-line bg-paper px-5 text-sm text-ink transition-colors hover:border-ink">
+                    {b.name}
                     <span aria-hidden className="text-gold">→</span>
                   </Link>
                 </li>
@@ -155,12 +156,12 @@ function GiftingBand() {
             </ul>
           </div>
           <div>
-            <p className="label mb-4 text-stone">By occasion</p>
+            <p className="label mb-4 text-stone">By occasion or person</p>
             <ul className="flex flex-wrap gap-2">
               {occasions.map((o) => (
-                <li key={o}>
-                  <Link href={`/gifts/${o.toLowerCase().replace(/ /g, "-")}`} className="inline-flex min-h-11 items-center rounded-full border border-line bg-paper px-5 text-sm text-ink transition-colors hover:border-ink">
-                    {o}
+                <li key={o.slug}>
+                  <Link href={`/gifts/${o.slug}`} className="inline-flex min-h-11 items-center rounded-full border border-line bg-paper px-5 text-sm text-ink transition-colors hover:border-ink">
+                    {o.name}
                   </Link>
                 </li>
               ))}

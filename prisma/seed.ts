@@ -13,6 +13,7 @@ import { categories, type Line } from "../src/lib/catalog-types";
 import {
   bestsellerSlugs,
   categoryDescriptions,
+  giftCollections,
   materials,
   newInSlugs,
   products,
@@ -126,14 +127,16 @@ async function main() {
 
   // Merchandised collections behind the home page rows.
   const collections = [
-    { slug: "new-in", name: "New in", slugs: newInSlugs },
-    { slug: "bestsellers", name: "Bestsellers", slugs: bestsellerSlugs },
+    { slug: "new-in", name: "New in", slugs: newInSlugs, featured: true },
+    { slug: "bestsellers", name: "Bestsellers", slugs: bestsellerSlugs, featured: true },
+    // Gift edits for occasions and recipients (src/lib/gifts.ts); the shop curates these.
+    ...giftCollections.map((g) => ({ ...g, featured: false })),
   ];
   for (const [i, c] of collections.entries()) {
     const row = await db.collection.upsert({
       where: { slug: c.slug },
-      update: { name: c.name, isFeatured: true, sortOrder: i },
-      create: { slug: c.slug, name: c.name, isFeatured: true, sortOrder: i },
+      update: { name: c.name, isFeatured: c.featured, sortOrder: i },
+      create: { slug: c.slug, name: c.name, isFeatured: c.featured, sortOrder: i },
     });
     await db.collectionProduct.deleteMany({ where: { collectionId: row.id } });
     await db.collectionProduct.createMany({

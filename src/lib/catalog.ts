@@ -14,6 +14,7 @@ import {
   type CatalogReview,
   type Line,
 } from "./catalog-types";
+import { GIFT_EDITS, giftEdit, isCollectionEdit, piecesInBand } from "./gifts";
 import { buildIndex, PAGE_LIMIT, popularSearches, searchIndex, SUGGEST_LIMIT, type SearchDoc, type SearchSuggestion } from "./search";
 
 /**
@@ -23,6 +24,9 @@ import { buildIndex, PAGE_LIMIT, popularSearches, searchIndex, SUGGEST_LIMIT, ty
  * `revalidateTag(CATALOG_TAG, "max")` (route handler, cron). The hourly lifetime is only a safety net.
  */
 export const CATALOG_TAG = "catalog";
+
+/** Most pieces a collection or gift page lists. */
+const MAX_LISTED = 200;
 
 const LINE: Record<Line, ProductLine> = { silver: "SILVER", fashion: "FASHION" };
 const fromLine = (line: ProductLine): Line => (line === "SILVER" ? "silver" : "fashion");
@@ -247,4 +251,29 @@ export async function getPopularSearches() {
 export async function getLiveProductsByIds(ids: string[]): Promise<CatalogProduct[]> {
   const byId = new Map((await liveProducts()).map((l) => [l.product.id, l.product]));
   return ids.map((id) => byId.get(id)).filter((p): p is CatalogProduct => Boolean(p));
+}
+
+/**
+ * The pieces of a gift edit (see `src/lib/gifts.ts`): a curated collection for occasions and
+ * recipients, live prices for price bands. Null for an unknown edit.
+ */
+export async function getGiftPieces(slug: string): Promise<CatalogProduct[] | null> {
+  const edit = giftEdit(slug);
+  if (!edit) return null;
+  if (isCollectionEdit(edit)) return getCollection(edit.slug, MAX_LISTED);
+  return piecesInBand(edit, (await liveProducts()).map((l) => l.product));
+}
+
+/** How many live pieces each gift edit has, for the hub's tiles (empty edits are not offered). */
+export async function getGiftCounts(): Promise<Record<string, number>> {
+  "use cache";
+  cacheTag(CATALOG_TAG);
+  cacheLife("hours");
+  const entries = await Promise.all(GIFT_EDITS.map(async (e) => [e.slug, (await getGiftPieces(e.slug))?.length ?? 0] as const));
+  return Object.fromEntries(entries);
+}
+
+/** Every live set, both lines, in merchandised order. */
+export async function getSets() {
+  return (await liveProducts()).map((l) => l.product).filter((p) => p.category === "sets");
 }

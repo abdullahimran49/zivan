@@ -31,9 +31,8 @@ for (const p of pages) {
 test("every footer link leads to a page", async ({ page, request }) => {
   await page.goto("/");
   const hrefs = await page.getByRole("contentinfo").getByRole("link").evaluateAll((links) => links.map((a) => a.getAttribute("href")!).filter((h) => h.startsWith("/")));
-  // Shop pages for New in, Gifts and Sets are still to come with the gifting hub.
-  const pending = new Set(["/new", "/gifts", "/sets"]);
-  for (const href of hrefs.filter((h) => !pending.has(h))) {
+  expect(hrefs).toEqual(expect.arrayContaining(["/new", "/gifts", "/sets"]));
+  for (const href of hrefs) {
     const res = await request.get(href);
     expect(res.status(), href).toBe(200);
     // Every page carries the not-found text in its payload, so check the page title instead.
