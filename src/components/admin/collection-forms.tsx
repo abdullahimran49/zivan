@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { useActionState, useState, useTransition, type FormEvent } from "react";
 import { ArrowDown, ArrowUp, X } from "lucide-react";
 import {
   deleteCollectionAction,
@@ -11,7 +11,7 @@ import {
   type CollectionFormState,
   type PiecesState,
 } from "@/app/admin/(dashboard)/collections/actions";
-import { Checkbox, Notice, SelectField, SubmitButton, TextArea, TextField } from "./form";
+import { buttonClass, Checkbox, Notice, SelectField, SubmitButton, TextArea, TextField } from "./form";
 import { PhotoThumb } from "./photo-thumb";
 
 type Line = "SILVER" | "FASHION";
@@ -48,7 +48,8 @@ export function CollectionEditor({
   handPickedOnly?: boolean;
   notice?: string;
 }) {
-  const [state, action] = useActionState<CollectionFormState, FormData>(saveCollectionAction, {});
+  const [state, action, pending] = useActionState<CollectionFormState, FormData>(saveCollectionAction, {});
+  const [, startTransition] = useTransition();
   const [kind, setKind] = useState(collection?.kind ?? "MANUAL");
   const [ruleLine, setRuleLine] = useState<string>(collection?.rule?.line ?? "");
   const f = state.fields ?? {};
@@ -58,7 +59,17 @@ export function CollectionEditor({
   const categoryOptions = [{ value: "", label: "Any category" }, ...[...new Map(ruleCategories.map((c) => [c.slug, c.name])).entries()].map(([value, label]) => ({ value, label }))];
 
   return (
-    <form action={action} className="space-y-6" noValidate>
+    // Submitted by hand, not with action=, so React does not reset what was typed when a save is refused.
+    <form
+      onSubmit={(e: FormEvent<HTMLFormElement>) => {
+        e.preventDefault();
+        const data = new FormData(e.currentTarget);
+        startTransition(() => action(data));
+      }}
+      className="space-y-6"
+      noValidate
+      aria-busy={pending}
+    >
       {state.error && <Notice tone="error">{state.error}</Notice>}
       {!state.error && (state.saved ?? notice) && <Notice tone="success">{state.saved ?? notice}</Notice>}
       {collection && <input type="hidden" name="id" value={collection.id} />}
@@ -120,7 +131,9 @@ export function CollectionEditor({
         <SelectField label="Show under" name="line" defaultValue={collection?.line ?? ""} options={lineOptions} hint="Both lines: shows under each line it has pieces from." />
       </fieldset>
 
-      <SubmitButton pendingLabel="Saving…">{collection ? "Save changes" : "Create collection"}</SubmitButton>
+      <button type="submit" disabled={pending} className={buttonClass("solid")}>
+        {pending ? "Saving…" : collection ? "Save changes" : "Create collection"}
+      </button>
     </form>
   );
 }

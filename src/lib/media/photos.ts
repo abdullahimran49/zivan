@@ -13,7 +13,16 @@ export class PhotoError extends Error {}
  * Turns one uploaded photo into three WebP widths and stores them. EXIF orientation is applied and
  * all metadata (camera, GPS) is dropped. Returns the key and the upright size.
  */
-export async function storeProductPhoto(productId: string, file: Blob) {
+export function storeProductPhoto(productId: string, file: Blob) {
+  return storePhoto(`products/${productId}/`, file);
+}
+
+/** A photo for the home page (the hero). Its key is home/<12 random letters and digits>. */
+export function storeHomePhoto(file: Blob) {
+  return storePhoto("home/", file);
+}
+
+async function storePhoto(prefix: string, file: Blob) {
   const input = Buffer.from(await file.arrayBuffer());
   let meta: Metadata;
   try {
@@ -27,7 +36,7 @@ export async function storeProductPhoto(productId: string, file: Blob) {
   const height = (upright ? meta.width : meta.height) ?? 0;
   if (Math.min(width, height) < MIN_PHOTO_EDGE) throw new PhotoError(`This photo is too small. Use one at least ${MIN_PHOTO_EDGE} pixels on its shorter side.`);
 
-  const key = `products/${productId}/${randomBytes(9).toString("base64url").toLowerCase().replace(/[^a-z0-9]/g, "x")}`;
+  const key = `${prefix}${randomBytes(9).toString("base64url").toLowerCase().replace(/[^a-z0-9]/g, "x")}`;
   const files = await Promise.all(
     PHOTO_WIDTHS.map(async (w) => ({
       key: `${key}-${w}.webp`,

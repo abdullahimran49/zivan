@@ -53,8 +53,9 @@ async function main() {
     deliveryFeeMinor: 25_000,
     freeShippingThresholdMinor: 500_000,
     reservationMinutes: 15,
-    announcement: "Free delivery over Rs 5,000. Cash on delivery across Pakistan.",
   };
+  // The announcement bar is home page content now (Setting "home.published", edited at /admin/homepage).
+  await db.setting.deleteMany({ where: { key: "announcement" } });
   for (const [key, value] of Object.entries(settings)) {
     await db.setting.upsert({ where: { key }, update: {}, create: { key, value: value as never } });
   }
