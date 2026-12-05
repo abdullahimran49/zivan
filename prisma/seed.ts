@@ -149,6 +149,7 @@ async function main() {
   };
   // Collections an interrupted end-to-end run made and could not delete would crowd the menus.
   await db.collection.deleteMany({ where: { slug: { startsWith: "e2e-" } } });
+  await db.page.deleteMany({ where: { slug: { startsWith: "e2e-" }, isJournal: true } }); // journal posts left by interrupted end-to-end runs
   for (const [i, c] of collections.entries()) {
     const row = await db.collection.upsert({
       where: { slug: c.slug },

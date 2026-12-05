@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { isCollectionSlug } from "./collections";
 import { giftEdit, isCollectionEdit } from "./gifts";
+import { HIDDEN_CHARACTERS } from "./text-rules";
 
 /**
  * What the client edits on the home page (plan v2, "Homepage and pages"): the announcement bar, the
@@ -30,9 +31,6 @@ export const LIMITS = {
 /** Photo keys come only from the home photo upload: `home/` and the random name it makes. */
 export const HOME_PHOTO_KEY = /^home\/[a-z0-9]{12}$/;
 
-/** Control characters and the invisible direction marks that could disguise text. */
-const HIDDEN = /[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩﻿]/;
-
 /**
  * A link on the home page must stay on this shop: a path starting with one "/", in plain URL
  * characters. Anything else (another site, "//evil.com", "/\evil.com", "javascript:") is refused.
@@ -51,7 +49,7 @@ const text = (max: number, label: string) =>
     .string()
     .trim()
     .max(max, `${label}: keep it under ${max + 1} characters.`)
-    .refine((s) => !HIDDEN.test(s), `${label}: remove hidden characters.`);
+    .refine((s) => !HIDDEN_CHARACTERS.test(s), `${label}: remove hidden characters.`);
 const required = (max: number, label: string) => text(max, label).min(1, `${label}: this is needed.`);
 
 const button = z

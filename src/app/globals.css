@@ -134,6 +134,20 @@
   & li::marker {
     color: var(--color-gold);
   }
+  & code {
+    background: var(--color-ivory);
+    padding: 0.1em 0.35em;
+    font-size: 0.875em;
+    color: var(--color-ink);
+  }
+  & figure {
+    margin-top: 2.5rem;
+    margin-bottom: 2.5rem;
+  }
+  & figcaption {
+    margin-top: 0.75rem;
+    font-size: 0.8125rem;
+  }
 }
 
 /* The size guide prints only its ring sizer, at true scale. */

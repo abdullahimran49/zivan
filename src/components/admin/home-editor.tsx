@@ -1,8 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useId, useRef, useState, useTransition, type FormEvent } from "react";
-import { ImagePlus } from "lucide-react";
+import { useActionState, useState, useTransition, type FormEvent } from "react";
 import {
   discardHomeDraftAction,
   publishHomeAction,
@@ -12,9 +11,8 @@ import {
   type HomeStepState,
 } from "@/app/admin/(dashboard)/homepage/actions";
 import { LIMITS, type HomeContent, type HomePhoto } from "@/lib/homepage";
-import { photoUrl } from "@/lib/media/url";
 import { buttonClass, Checkbox, Notice, SelectField, SubmitButton, TextArea, TextField } from "./form";
-import { shrinkImage } from "./shrink-image";
+import { PhotoUpload, type UploadedPhoto } from "./photo-upload";
 
 type Collection = { slug: string; name: string };
 
@@ -109,69 +107,27 @@ export function HomeEditor({ content, version, collections, notice }: { content:
   );
 }
 
-/** Upload, show and remove the hero photo. The photo's key travels with the form in hidden fields. */
+/** The hero photo: uploaded, shown and removed here; its key travels with the form in hidden fields. */
 function HeroPhotoField({ initial, error, altError }: { initial: HomePhoto | null; error?: string; altError?: string }) {
-  const [photo, setPhoto] = useState<Omit<HomePhoto, "alt"> | null>(initial);
-  const [problem, setProblem] = useState("");
-  const [busy, startBusy] = useTransition();
-  const input = useRef<HTMLInputElement>(null);
-  const inputId = useId();
-
-  function upload(file: File | undefined) {
-    if (!file) return;
-    startBusy(async () => {
-      setProblem("");
-      try {
-        const blob = await shrinkImage(file);
-        const form = new FormData();
-        form.set("photo", blob, "hero.jpg");
-        const result = await uploadHomePhotoAction(form);
-        if (result.photo) setPhoto(result.photo);
-        else setProblem(result.error ?? "The upload did not finish. Try again.");
-      } catch (e) {
-        setProblem(e instanceof Error && e.message.includes(":") ? e.message : "The upload did not finish. Check your connection and try again.");
-      }
-      if (input.current) input.current.value = "";
-    });
-  }
-
-  const shown = problem || error;
+  const [photo, setPhoto] = useState<UploadedPhoto | null>(initial);
   return (
     <div className="space-y-3">
       <p className="text-sm text-ink">Photo</p>
-      {photo ? (
+      {photo && (
         <>
           <input type="hidden" name="photoKey" value={photo.key} />
           <input type="hidden" name="photoWidth" value={photo.width} />
           <input type="hidden" name="photoHeight" value={photo.height} />
-          {/* eslint-disable-next-line @next/next/no-img-element -- pre-sized WebP (see CLAUDE.md) */}
-          <img src={photoUrl(photo.key, 480)} alt="The hero photo" width={photo.width} height={photo.height} className="aspect-[4/3] w-full max-w-sm bg-ivory object-cover" />
         </>
-      ) : (
-        <p className="text-xs text-stone">No photo yet: the shop shows its placeholder. Use a portrait or square photo at least 1,200 pixels wide; on phones it is cropped to 4:3.</p>
       )}
-      {shown && <p role="alert" className="text-sm text-alert">{shown}</p>}
-      {busy && <p role="status" className="text-sm text-stone">Uploading…</p>}
-      <div className="flex flex-wrap gap-3">
-        <label htmlFor={inputId} className={buttonClass("outline", "cursor-pointer gap-2 has-[:focus-visible]:ring-2")}>
-          <ImagePlus className="h-4 w-4" aria-hidden />
-          {photo ? "Replace photo" : "Upload photo"}
-          <input
-            ref={input}
-            id={inputId}
-            type="file"
-            accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
-            className="sr-only"
-            disabled={busy}
-            onChange={(e) => upload(e.target.files?.[0])}
-          />
-        </label>
-        {photo && (
-          <button type="button" onClick={() => setPhoto(null)} className="min-h-11 text-sm text-ink underline underline-offset-4">
-            Remove photo
-          </button>
-        )}
-      </div>
+      <PhotoUpload
+        photo={photo}
+        onChange={setPhoto}
+        upload={uploadHomePhotoAction}
+        previewAlt="The hero photo"
+        error={error}
+        emptyHint="No photo yet: the shop shows its placeholder. Use a portrait or square photo at least 1,200 pixels wide; on phones it is cropped to 4:3."
+      />
       {photo && (
         <TextField
           label="Photo description"

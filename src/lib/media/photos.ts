@@ -22,6 +22,11 @@ export function storeHomePhoto(file: Blob) {
   return storePhoto("home/", file);
 }
 
+/** A photo for a journal post or content page. Its key is pages/<12 random letters and digits>. */
+export function storePagePhoto(file: Blob) {
+  return storePhoto("pages/", file);
+}
+
 async function storePhoto(prefix: string, file: Blob) {
   const input = Buffer.from(await file.arrayBuffer());
   let meta: Metadata;

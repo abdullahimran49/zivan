@@ -537,16 +537,30 @@ model Review {
   @@index([productId, isApproved])
 }
 
+/// A content page (about, shipping...) or a journal post, edited with the block editor. The shop
+/// shows the published fields; staff work on `draft` and publish it. Content pages with no row yet
+/// show their built-in text (src/lib/content/default-pages.ts).
 model Page {
-  id          String    @id @default(cuid())
-  slug        String    @unique
-  title       String
-  blocks      Json // simple block editor content
-  isJournal   Boolean   @default(false)
-  isPublished Boolean   @default(false)
-  publishedAt DateTime?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  id           String    @id @default(cuid())
+  slug         String    @unique
+  title        String
+  intro        String    @default("")
+  /// For search engines and link previews.
+  description  String    @default("")
+  blocks       Json // published blocks, see src/lib/content/blocks.ts
+  /// Journal posts: the photo on the journal list and at the top of the post.
+  cover        Json?
+  isJournal    Boolean   @default(false)
+  isPublished  Boolean   @default(false)
+  publishedAt  DateTime?
+  /// Unpublished changes: the whole page as the editor saved it.
+  draft        Json?
+  /// Version of the draft. Publishing names it, so a newer save is never published unseen.
+  draftSavedAt DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([isJournal, isPublished, publishedAt])
 }
 
 model Setting {

@@ -22,6 +22,7 @@ export function CheckoutView() {
   const [quote, setQuote] = useState<Quote | null>(null);
   const [loading, startLoading] = useTransition();
   const [state, action, placing] = useActionState(placeOrder, initial);
+  const [, startPlacing] = useTransition();
   const [giftWrap, setGiftWrap] = useState(false);
   const linesKey = JSON.stringify(bag.lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity })));
   const [refreshes, setRefreshes] = useState(0);
@@ -65,7 +66,18 @@ export function CheckoutView() {
 
   return (
     <div className="lg:grid lg:grid-cols-[1fr_400px] lg:gap-16">
-      <form key={JSON.stringify(state.values ?? {})} action={action} noValidate aria-describedby={state.error ? "checkout-error" : undefined} className="space-y-10">
+      {/* Submitted by hand, not with action=, and never re-keyed: React resets an action= form when
+          the action finishes, and on a slow connection that lands after the shopper has started
+          correcting a field, putting back what they had just changed. Without the reset the boxes
+          simply keep what was typed. */}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (placing) return;
+          const data = new FormData(e.currentTarget);
+          startPlacing(() => action(data));
+        }}
+        noValidate aria-describedby={state.error ? "checkout-error" : undefined} className="space-y-10">
         {state.error && (
           <div id="checkout-error" role="alert" className="border border-alert px-4 py-3 text-sm text-alert">
             {state.error}
