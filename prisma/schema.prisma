@@ -152,6 +152,7 @@ model Collection {
   line        ProductLine? // featured collections show in this line's menu and landing; null = both lines
   sortOrder   Int                 @default(0)
   products    CollectionProduct[]
+  discounts   Discount[]
   createdAt   DateTime            @default(now())
   updatedAt   DateTime            @updatedAt
 }
@@ -265,12 +266,15 @@ model Order {
   shipProvince String?
 
   subtotalMinor Int
-  discountMinor Int     @default(0)
-  shippingMinor Int     @default(0)
-  advanceMinor  Int     @default(0) // advance delivery fee asked for risky COD orders
+  discountMinor Int                 @default(0)
+  shippingMinor Int                 @default(0)
+  advanceMinor  Int                 @default(0) // advance delivery fee asked for risky COD orders
   totalMinor    Int
   discountCode  String?
-  giftWrap      Boolean @default(false)
+  /// The discount's name when the order was placed ("Eid sale"), shown with the discount line.
+  discountName  String?
+  redemption    DiscountRedemption?
+  giftWrap      Boolean             @default(false)
   giftNote      String?
   customerNote  String?
 
@@ -503,18 +507,53 @@ enum DiscountKind {
   BUNDLE
 }
 
+/// A discount: a code the shopper types, or (no code) an automatic sale. One discount per order: the
+/// one that saves the shopper most. Rules are pure in src/lib/discounts.ts.
 model Discount {
-  id               String       @id @default(cuid())
-  code             String?      @unique // null = automatic
+  id               String               @id @default(cuid())
+  /// What staff call it; shoppers see it for automatic sales ("Eid sale").
+  name             String
+  code             String?              @unique // upper case; null = automatic
   kind             DiscountKind
-  value            Int // percent x100 or paisa
+  /// PERCENT and BUNDLE: basis points (1500 = 15%). FIXED_AMOUNT: paisa. FREE_SHIPPING: 0.
+  value            Int
+  /// Which pieces it covers: one line, one collection, or (both null) every piece.
+  line             ProductLine?
+  collection       Collection?          @relation(fields: [collectionId], references: [id], onDelete: Restrict)
+  collectionId     String?
   minSubtotalMinor Int?
+  /// BUNDLE: how many covered pieces must be in the bag.
+  minQuantity      Int?
+  /// Only for a mobile number with no earlier order (cancelled ones do not count).
+  firstOrderOnly   Boolean              @default(false)
+  /// Each mobile number may use it once.
+  oncePerCustomer  Boolean              @default(false)
   startsAt         DateTime?
   endsAt           DateTime?
+  /// How many orders may use it, cancelled orders not counted.
   usageLimit       Int?
-  usedCount        Int          @default(0)
-  isActive         Boolean      @default(true)
-  createdAt        DateTime     @default(now())
+  isActive         Boolean              @default(true)
+  archivedAt       DateTime?
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+  redemptions      DiscountRedemption[]
+
+  @@index([isActive, archivedAt])
+}
+
+/// One order's use of a discount and what it saved. Limits count these, cancelled orders aside.
+model DiscountRedemption {
+  id          String   @id @default(cuid())
+  discount    Discount @relation(fields: [discountId], references: [id], onDelete: Restrict)
+  discountId  String
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderId     String   @unique
+  phone       String
+  /// The pieces' discount plus any delivery fee waived.
+  amountMinor Int
+  createdAt   DateTime @default(now())
+
+  @@index([discountId, phone])
 }
 
 model Review {

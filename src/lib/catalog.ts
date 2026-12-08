@@ -69,7 +69,9 @@ function toCatalogProduct(row: ProductRow, rating?: RatingRow): CatalogProduct {
   }));
   const main = variants.find((v) => v.isDefault) ?? variants[0];
   const stock = variants.reduce((total, v) => total + v.stock, 0);
-  const collections = new Set(row.collections.map((c) => c.collection.slug));
+  // A collection deleted while this is read can come back as null (Prisma loads the link and the
+  // collection in separate queries): skip it rather than fail the page.
+  const collections = new Set(row.collections.flatMap((c) => ((c.collection as { slug: string } | null)?.slug ? [c.collection.slug] : [])));
   const sized = variants.filter((v) => v.label);
 
   return {

@@ -24,7 +24,9 @@ test("the menu lists the shop's featured collections, and each one opens", async
   await expect(links.filter({ hasText: "Everyday Silver" })).toBeVisible();
   // Fashion collections stay under Fashion.
   await expect(links.filter({ hasText: "Gold Tones" })).toHaveCount(0);
-  for (const href of await links.evaluateAll((as) => as.map((a) => a.getAttribute("href")!))) {
+  // The staff tests create and delete their own "e2e-" collections at the same time; skip those.
+  const hrefs = await links.evaluateAll((as) => as.map((a) => a.getAttribute("href")!));
+  for (const href of hrefs.filter((h) => !h.startsWith("/collections/e2e-"))) {
     expect((await request.get(href)).status(), href).toBe(200);
   }
 });

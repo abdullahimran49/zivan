@@ -7,6 +7,7 @@ import { photoUrl } from "@/lib/media/url";
 import { ProductRow } from "@/components/product/product-row";
 import { ProductView } from "@/components/analytics/page-views";
 import { PurchasePanel } from "@/components/product/purchase-panel";
+import { SaleNote } from "@/components/product/sale-note";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
 import { ProductSkeleton } from "@/components/ui/skeletons";
 import { getCategory, getProduct, getProductParams, getRelated, getReviews } from "@/lib/catalog";
@@ -91,6 +92,11 @@ async function ProductContent({ params }: Pick<PageProps<"/[line]/[category]/[sl
               )}
             </p>
             <p className="mt-1 text-xs text-stone">Cash on delivery available across Pakistan.</p>
+            <Suspense fallback={null}>
+              <SaleNote
+                piece={{ id: product.id, line: product.line, category: product.category, priceMinor: product.priceMinor, stock: product.variants.reduce((n, v) => n + v.stock, 0) }}
+              />
+            </Suspense>
 
             <PurchasePanel product={product} />
             <ProductView productId={product.id} />

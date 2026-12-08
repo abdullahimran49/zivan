@@ -132,12 +132,12 @@ async function OrderDetails({ params, searchParams }: Pick<PageProps<"/order/[to
           </div>
           {order.discountMinor > 0 && (
             <div className="flex justify-between">
-              <dt className="text-stone">Discount</dt>
+              <dt className="text-stone">{order.discountName ?? "Discount"}</dt>
               <dd className="text-ink">−{formatPKR(order.discountMinor)}</dd>
             </div>
           )}
           <div className="flex justify-between">
-            <dt className="text-stone">Delivery</dt>
+            <dt className="text-stone">Delivery{order.discountName && order.discountMinor === 0 && order.shippingMinor === 0 ? ` (${order.discountName})` : ""}</dt>
             <dd className="text-ink">{order.shippingMinor === 0 ? "Free" : formatPKR(order.shippingMinor)}</dd>
           </div>
           <div className="flex justify-between border-t border-line pt-3 text-base">

@@ -122,12 +122,26 @@ function PhotoItem({ photo, index, count, productName, readOnly }: { photo: Phot
           id={altId}
           value={alt}
           onChange={(e) => setAlt(e.target.value)}
+          // Saved on leaving the box: pressing the piece's own Save would otherwise drop a typed description.
+          onBlur={() => {
+            if (changed && !busy) act(() => updatePhotoAction(photo.id, alt, worn), () => setSaved(true));
+          }}
           maxLength={200}
           disabled={readOnly || busy}
           className="min-h-11 w-full border border-line bg-paper px-3 text-sm focus:border-ink focus:outline-none"
         />
         <label className="flex min-h-11 items-center gap-2 text-sm">
-          <input type="checkbox" checked={worn} onChange={(e) => setWorn(e.target.checked)} disabled={readOnly || busy} className="h-5 w-5 accent-ink" />
+          <input
+            type="checkbox"
+            checked={worn}
+            onChange={(e) => {
+              const next = e.target.checked;
+              setWorn(next);
+              act(() => updatePhotoAction(photo.id, alt, next), () => setSaved(true));
+            }}
+            disabled={readOnly || busy}
+            className="h-5 w-5 accent-ink"
+          />
           Worn shot
         </label>
         {error && <p role="alert" className="text-sm text-alert">{error}</p>}

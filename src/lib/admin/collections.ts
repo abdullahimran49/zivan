@@ -145,6 +145,8 @@ export async function deleteCollection(staff: Staff, id: string) {
   return db.$transaction(async (tx) => {
     const before = await lock(tx, id);
     if (isSystemCollection(before.slug)) throw new CollectionError("The shop's own pages use this collection, so it cannot be deleted. Remove its pieces instead.");
+    const discounts = await tx.discount.count({ where: { collectionId: id } });
+    if (discounts > 0) throw new CollectionError(`${discounts === 1 ? "A discount covers" : `${discounts} discounts cover`} this collection, archived ones included. Change ${discounts === 1 ? "it" : "them"} to other pieces first.`);
     await tx.collection.delete({ where: { id } }); // its piece links go with it (onDelete: Cascade); the pieces stay
     await audit(tx, { staffId: staff.id, action: "collection.delete", entity: "Collection", entityId: id, before: snapshot(before) });
   }, TX);

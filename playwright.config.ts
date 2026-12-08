@@ -1,10 +1,37 @@
+import { existsSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 
 const PORT = 3100;
 
 /**
+ * Whether the production build in .next is newer than everything it is built from, so a local
+ * re-run that only changed tests can skip the 2-3 minute build. Any change to the site's code,
+ * styles, public files, schema, config, packages or env files means a fresh build, and
+ * E2E_REBUILD=1 forces one. CI always builds in its own step.
+ */
+function buildIsCurrent(): boolean {
+  if (process.env.E2E_REBUILD === "1") return false;
+  const buildId = ".next/BUILD_ID";
+  if (!existsSync(buildId)) return false;
+  const builtAt = statSync(buildId).mtimeMs;
+  const newer = (path: string): boolean => {
+    if (!existsSync(path)) return false;
+    const st = statSync(path);
+    if (!st.isDirectory()) return st.mtimeMs > builtAt;
+    return readdirSync(path).some((name) => newer(join(path, name)));
+  };
+  const inputs = ["src", "public", "prisma/schema.prisma", "next.config.ts", "tsconfig.json", "package.json", "package-lock.json", "postcss.config.mjs", ".env", ".env.local", ".env.production", ".env.production.local"];
+  return !inputs.some(newer);
+}
+
+const localServer = buildIsCurrent() ? `npm run start -- -p ${PORT}` : `npm run build && npm run start -- -p ${PORT}`;
+if (!process.env.CI && process.env.TEST_WORKER_INDEX === undefined) console.log(localServer.startsWith("npm run build") ? "[e2e] Building the site first." : "[e2e] The build is current: skipping it (E2E_REBUILD=1 to force).");
+
+/**
  * End-to-end tests run against a production build at the two sizes every UI change is checked at:
- * 375 px (phone) and 1440 px (desktop). In CI the build step runs before this; locally it builds first.
+ * 375 px (phone) and 1440 px (desktop). In CI the build step runs before this; locally it builds
+ * first unless the build is already current (see buildIsCurrent).
  */
 export default defineConfig({
   testDir: "e2e",
@@ -26,7 +53,7 @@ export default defineConfig({
     { name: "desktop", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
   ],
   webServer: {
-    command: process.env.CI ? `npm run start -- -p ${PORT}` : `npm run build && npm run start -- -p ${PORT}`,
+    command: process.env.CI ? `npm run start -- -p ${PORT}` : localServer,
     url: `http://localhost:${PORT}`,
     reuseExistingServer: false,
     timeout: 240_000,

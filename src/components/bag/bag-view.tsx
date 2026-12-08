@@ -125,8 +125,14 @@ export function BagView() {
               <dt className="text-stone">Subtotal ({itemCount(bag)} {itemCount(bag) === 1 ? "item" : "items"})</dt>
               <dd className="text-ink">{quote ? formatPKR(quote.subtotalMinor) : "…"}</dd>
             </div>
+            {quote && quote.discountMinor > 0 && (
+              <div className="flex justify-between gap-4">
+                <dt className="text-stone">{quote.discountName}</dt>
+                <dd className="shrink-0 text-ink">−{formatPKR(quote.discountMinor)}</dd>
+              </div>
+            )}
             <div className="flex justify-between">
-              <dt className="text-stone">Delivery</dt>
+              <dt className="text-stone">Delivery{quote && quote.discountName && quote.discountMinor === 0 && quote.shippingMinor === 0 ? ` (${quote.discountName})` : ""}</dt>
               <dd className="text-ink">{quote ? (quote.shippingMinor === 0 ? "Free" : formatPKR(quote.shippingMinor)) : "…"}</dd>
             </div>
             <div className="flex justify-between border-t border-line pt-3 text-base">

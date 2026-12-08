@@ -20,6 +20,8 @@ export const permissions = {
   "catalog.cost": ["OWNER", "MANAGER"],
   /** Create, arrange and delete collections, and choose what the shop's menus feature. */
   "catalog.collections": ["OWNER", "MANAGER"],
+  /** Create, change and archive discount codes and automatic sales. */
+  "discounts.manage": ["OWNER", "MANAGER"],
   /** Change the home page and the announcement bar: save a draft, preview it, publish it. */
   "content.edit": ["OWNER", "MANAGER"],
   /** Set the daily silver rate. */
