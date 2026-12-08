@@ -9,6 +9,7 @@
 import { config } from "dotenv";
 import { Prisma, PrismaClient, type ProductLine } from "../src/generated/prisma/client";
 import { adapterFor } from "../src/lib/db-adapter";
+import { defaultDelivery, parseDelivery } from "../src/lib/store-settings";
 import { categories, type Line } from "../src/lib/catalog-types";
 import {
   bestsellerSlugs,
@@ -48,17 +49,14 @@ async function main() {
     create: { email: ownerEmail, name: "Store owner", role: "OWNER" },
   });
 
-  // Store settings with the defaults from plan v2 (see the client questions doc).
-  const settings: Record<string, unknown> = {
-    deliveryFeeMinor: 25_000,
-    freeShippingThresholdMinor: 500_000,
-    reservationMinutes: 15,
-  };
-  // The announcement bar is home page content now (Setting "home.published", edited at /admin/homepage).
-  await db.setting.deleteMany({ where: { key: "announcement" } });
-  for (const [key, value] of Object.entries(settings)) {
-    await db.setting.upsert({ where: { key }, update: {}, create: { key, value: value as never } });
-  }
+  // Delivery settings with the plan v2 defaults, kept if already set (edited at /admin/settings/delivery).
+  // Zones an interrupted end-to-end run added are taken out again.
+  const delivery = await db.setting.findUnique({ where: { key: "delivery" } });
+  const current = delivery ? parseDelivery(delivery.value) : defaultDelivery;
+  const value = { ...current, zones: current.zones.filter((z) => !z.name.startsWith("E2E")) };
+  await db.setting.upsert({ where: { key: "delivery" }, update: { value }, create: { key: "delivery", value } });
+  // Older separate settings, and the announcement bar (home page content now, see homepage.ts).
+  await db.setting.deleteMany({ where: { key: { in: ["announcement", "deliveryFeeMinor", "freeShippingThresholdMinor", "reservationMinutes"] } } });
 
   // Categories: the same six for each line.
   const categoryIds = new Map<string, string>();

@@ -8,6 +8,7 @@ import { clientKey } from "@/lib/client-key";
 import { CheckoutError, cleanLines, holdStock, orderToken, placeCodOrder, priceLines, totalsFor, type PricedLine } from "@/lib/orders";
 import { normaliseCity, normalisePkMobile } from "@/lib/pakistan";
 import { getStoreSettings } from "@/lib/settings";
+import { shopperDelivery, type ShopperDelivery } from "@/lib/store-settings";
 
 export type BagQuote = {
   lines: PricedLine[];
@@ -15,13 +16,15 @@ export type BagQuote = {
   shippingMinor: number;
   totalMinor: number;
   freeShippingThresholdMinor: number;
+  /** Fees and times by city, so checkout shows the right fee as the city is typed (the server works it out again). */
+  delivery: ShopperDelivery;
 };
 
 const isCartId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
 
 async function quote(lines: PricedLine[]): Promise<BagQuote> {
   const settings = await getStoreSettings();
-  return { lines, ...totalsFor(lines, settings), freeShippingThresholdMinor: settings.freeShippingThresholdMinor };
+  return { lines, ...totalsFor(lines, settings), freeShippingThresholdMinor: settings.freeShippingThresholdMinor, delivery: shopperDelivery(settings.delivery) };
 }
 
 /** Fresh prices and stock for the bag page. */

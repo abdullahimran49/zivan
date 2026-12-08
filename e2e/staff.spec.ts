@@ -680,6 +680,117 @@ test("edits pages with blocks: a refused save keeps everything, then a journal p
   expect(errors).toEqual([]);
 });
 
+test("settings: refused saves keep what was typed; a delivery zone reaches checkout and WhatsApp messages reach the order page", async ({ page }, testInfo) => {
+  const errors = watchConsole(page);
+  const project = testInfo.project.name;
+  await signInWithPassword(page, project);
+  await page.getByLabel("Code from your authenticator app").fill(await freshCode(page));
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: /^Hello/ })).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("navigation", { name: "Dashboard" }).getByRole("link", { name: "Settings", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Shop info" })).toHaveAttribute("aria-current", "page");
+
+  // Shop info: what is not a mobile number or an email is refused, and nothing typed is lost (no write).
+  await page.getByLabel("WhatsApp number").fill("12345");
+  await page.getByLabel("Email").fill("not an email");
+  await page.getByLabel("When you reply").fill(`kept ${project}`);
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Please check the highlighted fields." })).toBeVisible();
+  await expect(page.getByLabel("WhatsApp number")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByLabel("Email")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByLabel("When you reply")).toHaveValue(`kept ${project}`);
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "admin-settings-shop");
+
+  // Delivery: a typo in money is refused against its own box.
+  await page.getByRole("link", { name: "Delivery" }).click();
+  await expect(page.getByLabel("Delivery fee (Rs)")).toHaveValue("250");
+  await page.getByLabel("Delivery fee (Rs)").fill("two fifty");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByLabel("Delivery fee (Rs)")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByLabel("Delivery fee (Rs)")).toHaveValue("two fifty");
+
+  // WhatsApp messages: only the listed words can go in curly brackets; the preview fills them in.
+  await page.getByRole("link", { name: "WhatsApp messages" }).click();
+  const confirm = page.getByLabel("Confirm the order: message");
+  await confirm.fill("Hello {name}, your total is {price}.");
+  await expect(page.getByText("Hello Ayesha, your total is {price}.")).toBeVisible();
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(confirm).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByText(/Only these can go in curly brackets/)).toBeVisible();
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "admin-settings-messages");
+
+  if (project !== "desktop") {
+    expect(errors).toEqual([]);
+    return; // The saves below change the shop for everyone, so one project makes them.
+  }
+
+  // A zone for one far city: same fee (other tests read the fee), its own delivery time. A city in two zones is refused.
+  // Opened afresh: going back to a page keeps what was typed there, refused fee included.
+  await page.goto("/admin/settings/delivery");
+  await page.getByRole("button", { name: "Add a zone" }).click();
+  await page.getByLabel("Zone 1: name").fill("E2E far north");
+  await page.getByLabel("Zone 1: cities").fill("skardu");
+  await page.getByLabel("Zone 1: fee (Rs)").fill("250");
+  await page.getByRole("group", { name: "Zone 1: working days" }).getByLabel("From").fill("4");
+  await page.getByRole("group", { name: "Zone 1: working days" }).getByLabel("To").fill("7");
+  await page.getByRole("button", { name: "Add a zone" }).click();
+  await page.getByLabel("Zone 2: name").fill("E2E twice");
+  await page.getByLabel("Zone 2: cities").fill("Skardu");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Skardu is already in E2E far north.")).toBeVisible();
+  await page.getByRole("button", { name: "Remove zone 2, E2E twice" }).click();
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Saved. Checkout and the shipping page use the new fees now." })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByLabel("Zone 1: cities")).toHaveValue("Skardu"); // stored with its known spelling
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "admin-settings-delivery");
+
+  // Messages: a marked confirmation, saved.
+  const stamp = Date.now();
+  await page.goto("/admin/settings/messages");
+  await page.getByLabel("Confirm the order: message").fill(`Hello {name}, please confirm {order} for {city}. E2E ${stamp}`);
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Saved. Order pages use the new words now." })).toBeVisible({ timeout: 20_000 });
+
+  // A shopper in Skardu sees the zone's delivery time as they type the city.
+  await page.goto("/fashion/earrings/zara-hoops");
+  await page.getByRole("button", { name: "Add to bag" }).first().click();
+  await expect(page.getByRole("link", { name: "Bag, 1 item" })).toBeVisible();
+  await page.goto("/checkout");
+  await page.getByLabel("Full name").fill("Zone Shopper");
+  await page.getByLabel("Mobile number").fill(`0302 ${String(Math.floor(Math.random() * 1e7)).padStart(7, "0")}`);
+  await page.getByLabel("House number and street").fill("House 3, Street 8");
+  await page.getByLabel("City or town").fill("skardu");
+  const summary = page.getByRole("complementary", { name: "Order summary" });
+  await expect(summary.getByText("Delivery to Skardu")).toBeVisible();
+  await expect(summary.getByText("Usually 4 to 7 working days to Skardu.")).toBeVisible();
+  await page.getByRole("button", { name: "Place order, Rs 2,100" }).click();
+  const code = (await page.getByText(/^Order ZV-\d{5,}$/).textContent({ timeout: 25_000 }))!.replace("Order ", "");
+
+  // Staff open the order: the confirmation message is filled in for this customer.
+  await page.goto(`/admin/orders?queue=confirm&q=${code}`);
+  await page.getByRole("link", { name: new RegExp(code) }).click();
+  await page.getByText("Message on WhatsApp").click();
+  const link = page.getByRole("link", { name: "Confirm the order (opens WhatsApp)" });
+  const href = new URL((await link.getAttribute("href"))!);
+  expect(href.origin).toBe("https://wa.me");
+  expect(href.searchParams.get("text")).toBe(`Hello Zone, please confirm ${code} for Skardu. E2E ${stamp}`);
+  await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+
+  // Put both back.
+  await page.goto("/admin/settings/messages");
+  await page.getByRole("button", { name: "Put back the suggested words" }).click();
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible({ timeout: 20_000 });
+  await page.goto("/admin/settings/delivery");
+  await page.getByRole("button", { name: "Remove zone 1, E2E far north" }).click();
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("No zones: every city pays the fee above.")).toBeVisible({ timeout: 20_000 });
+  expect(errors).toEqual([]);
+});
+
 test("every page is sent with the security headers", async ({ request }) => {
   for (const path of ["/", "/admin/sign-in"]) {
     const headers = (await request.get(path)).headers();

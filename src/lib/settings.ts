@@ -1,40 +1,52 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
 import { db } from "./db";
+import { parseDelivery, parseShop, parseTemplates, type DeliverySettings, type ShopInfo, type Templates } from "./store-settings";
 
-/** Store-wide settings the owner can change in the dashboard (the announcement bar is home page content, see homepage.ts). Defaults follow plan v2 (see the client questions doc). */
+/**
+ * Store-wide settings the owner changes at /admin/settings (rules in store-settings.ts; the
+ * announcement bar is home page content, see homepage.ts). Call `updateTag(SETTINGS_TAG)` after
+ * changing them.
+ */
 export type StoreSettings = {
+  /** The standard delivery fee, for anywhere not in a zone. */
   deliveryFeeMinor: number;
   freeShippingThresholdMinor: number;
   /** Minutes a checkout holds stock before it is released. */
   reservationMinutes: number;
+  delivery: DeliverySettings;
+  shop: ShopInfo;
 };
 
 export const SETTINGS_TAG = "settings";
 
-export const defaultSettings: StoreSettings = {
-  deliveryFeeMinor: 25_000,
-  freeShippingThresholdMinor: 500_000,
-  reservationMinutes: 15,
-};
+/** Setting rows this file owns. The three legacy keys are read until `delivery` is first saved. */
+export const SETTING_KEYS = { delivery: "delivery", shop: "shop", templates: "whatsappTemplates" } as const;
+const LEGACY_DELIVERY_KEYS = ["deliveryFeeMinor", "freeShippingThresholdMinor", "reservationMinutes"];
 
-const isMoney = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0;
-
-/** Settings with defaults for anything unset or malformed. Call `updateTag(SETTINGS_TAG)` after changing them. */
+/** Settings with defaults for anything unset or malformed. */
 export async function getStoreSettings(): Promise<StoreSettings> {
   "use cache";
   cacheTag(SETTINGS_TAG);
   cacheLife("hours");
-  const rows = await db.setting.findMany({ where: { key: { in: Object.keys(defaultSettings) } } });
+  const rows = await db.setting.findMany({ where: { key: { in: [SETTING_KEYS.delivery, SETTING_KEYS.shop, ...LEGACY_DELIVERY_KEYS] } } });
   const value = Object.fromEntries(rows.map((r) => [r.key, r.value])) as Record<string, unknown>;
+  const delivery = parseDelivery(value[SETTING_KEYS.delivery], value);
+  const shop = parseShop(value[SETTING_KEYS.shop], { whatsapp: process.env.CONTACT_WHATSAPP, email: process.env.CONTACT_EMAIL });
   return {
-    deliveryFeeMinor: isMoney(value.deliveryFeeMinor) ? value.deliveryFeeMinor : defaultSettings.deliveryFeeMinor,
-    freeShippingThresholdMinor: isMoney(value.freeShippingThresholdMinor)
-      ? value.freeShippingThresholdMinor
-      : defaultSettings.freeShippingThresholdMinor,
-    reservationMinutes:
-      Number.isInteger(value.reservationMinutes) && (value.reservationMinutes as number) > 0
-        ? (value.reservationMinutes as number)
-        : defaultSettings.reservationMinutes,
+    deliveryFeeMinor: delivery.standardFeeMinor,
+    freeShippingThresholdMinor: delivery.freeOverMinor,
+    reservationMinutes: delivery.holdMinutes,
+    delivery,
+    shop,
   };
+}
+
+/** The WhatsApp message templates staff send from the order page. */
+export async function getTemplates(): Promise<Templates> {
+  "use cache";
+  cacheTag(SETTINGS_TAG);
+  cacheLife("hours");
+  const row = await db.setting.findUnique({ where: { key: SETTING_KEYS.templates } });
+  return parseTemplates(row?.value);
 }

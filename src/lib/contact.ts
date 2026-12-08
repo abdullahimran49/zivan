@@ -1,21 +1,23 @@
-import { formatPkMobile, normalisePkMobile } from "./pakistan";
+import { formatPkMobile } from "./pakistan";
+import type { ShopInfo } from "./store-settings";
 
 /**
- * The shop's public contact details, from the environment so they can be set at launch without a
- * code change (the WhatsApp number waits on O2). Anything unset or malformed is left out.
+ * The shop's public contact details, from the shop info saved at /admin/settings (or, until then,
+ * CONTACT_WHATSAPP and CONTACT_EMAIL; see `parseShop`). Anything not set is null, and pages fall
+ * back to Track order.
  */
-export function shopContact() {
-  const phone = normalisePkMobile(process.env.CONTACT_WHATSAPP ?? "");
-  const email = (process.env.CONTACT_EMAIL ?? "").trim();
+export function contactFrom(shop: ShopInfo) {
   return {
-    whatsapp: phone ? { e164: phone, display: formatPkMobile(phone) } : null,
-    email: /^[^\s@<>"]{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,}$/i.test(email) ? email : null,
+    whatsapp: shop.whatsapp ? { e164: shop.whatsapp, display: formatPkMobile(shop.whatsapp) } : null,
+    email: shop.email || null,
+    instagram: shop.instagram ? { handle: shop.instagram, url: `https://www.instagram.com/${encodeURIComponent(shop.instagram)}/` } : null,
+    hours: shop.hours || null,
   };
 }
 
 /** A wa.me chat link with an optional first message. */
 export function whatsappLink(e164: string, text?: string) {
   const url = new URL(`https://wa.me/${e164.replace(/\D/g, "")}`);
-  if (text) url.searchParams.set("text", text.slice(0, 500));
+  if (text) url.searchParams.set("text", text.slice(0, 1000));
   return url.toString();
 }

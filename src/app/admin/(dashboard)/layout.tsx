@@ -41,6 +41,7 @@ async function StaffHeader() {
     { href: "/admin/pages", label: "Pages", show: can(staff.role, "content.edit") },
     { href: "/admin/silver-rate", label: "Silver rate", show: can(staff.role, "silver.set") },
     { href: "/admin/staff", label: "Staff", show: can(staff.role, "staff.manage") },
+    { href: "/admin/settings", label: "Settings", show: can(staff.role, "settings.view") },
   ].filter((l) => l.show);
   return (
     <>

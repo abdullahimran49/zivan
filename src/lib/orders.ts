@@ -1,10 +1,11 @@
 import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
-import { deliveryFor, MAX_PER_LINE } from "./bag";
+import { MAX_PER_LINE } from "./bag";
 import { productHref, shapeFor, type JewelShape, type Line } from "./catalog-types";
 import { db } from "./db";
 import { getStoreSettings } from "./settings";
+import { deliveryFeeFor, type DeliverySettings } from "./store-settings";
 
 /**
  * Checkout on the server: pricing a bag from the database, holding stock while the shopper checks
@@ -86,9 +87,10 @@ export async function priceLines(lines: LineInput[], cartId?: string, tx: Tx | t
   });
 }
 
-export function totalsFor(lines: Pick<PricedLine, "priceMinor" | "quantity">[], settings: { deliveryFeeMinor: number; freeShippingThresholdMinor: number }) {
+/** Subtotal, delivery and total. Delivery depends on the city (its zone); without one it is the standard fee. */
+export function totalsFor(lines: Pick<PricedLine, "priceMinor" | "quantity">[], settings: { delivery: DeliverySettings }, city?: string | null) {
   const subtotalMinor = lines.reduce((sum, l) => sum + l.priceMinor * l.quantity, 0);
-  const shippingMinor = deliveryFor(subtotalMinor, settings);
+  const shippingMinor = deliveryFeeFor(subtotalMinor, city, settings.delivery);
   return { subtotalMinor, shippingMinor, totalMinor: subtotalMinor + shippingMinor };
 }
 
@@ -221,9 +223,9 @@ export async function placeCodOrder(input: { cartId: string; lines: LineInput[];
     if (priced.length !== input.lines.length) {
       throw new CheckoutError("A piece in your bag is no longer available. Please review your bag.", "unavailable");
     }
-    const totals = totalsFor(priced, settings);
+    const totals = totalsFor(priced, settings, input.shopper.city);
     if (totals.totalMinor !== input.expectedTotalMinor) {
-      throw new CheckoutError("A price changed while you were checking out. Please check the new total.", "price-changed");
+      throw new CheckoutError("The total changed while you were checking out. Please check the new total.", "price-changed");
     }
 
     for (const l of priced) {

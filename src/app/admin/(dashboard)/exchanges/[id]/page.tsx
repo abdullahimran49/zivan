@@ -9,6 +9,7 @@ import { exchangeStatusLabels, exchangeWindow, reasonLabels, refundMethodLabels,
 import { formatPKR } from "@/lib/money";
 import { formatPkMobile, orderCode } from "@/lib/pakistan";
 import { getStoreSettings } from "@/lib/settings";
+import { cityFee } from "@/lib/store-settings";
 import { requireStaff } from "@/lib/staff/session";
 
 export const metadata: Metadata = { title: "Exchange" };
@@ -52,7 +53,7 @@ export default async function ExchangePage({ params }: PageProps<"/admin/exchang
               hasReplacement={!!e.replacementOrder}
               refundDue={e.refundDue}
               shopAtFault={shopAtFault(e.reasonCode)}
-              fee={formatPKR(settings.deliveryFeeMinor)}
+              fee={formatPKR(cityFee(e.order.shipCity, settings.delivery))}
               wanted={e.wanted}
               items={items}
               closedNote={e.status === "REJECTED" ? `Declined: ${e.rejectReason ?? ""}` : `Closed ${e.closedAt ? when.format(e.closedAt) : ""}.`}

@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Mail, MessageCircle, Package, RefreshCcw, Ruler } from "lucide-react";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
-import { shopContact, whatsappLink } from "@/lib/contact";
+import { contactFrom, whatsappLink } from "@/lib/contact";
+import { getStoreSettings } from "@/lib/settings";
 
 export const metadata: Metadata = {
   title: "Contact",
@@ -15,15 +16,15 @@ const quick = [
   { href: "/size-guide", label: "Finding your size", Icon: Ruler },
 ] as const;
 
-export default function ContactPage() {
-  const { whatsapp, email } = shopContact();
+export default async function ContactPage() {
+  const { whatsapp, email, instagram, hours } = contactFrom((await getStoreSettings()).shop);
   return (
     <div className="mx-auto max-w-[1440px] px-4 pb-20 pt-6 md:px-10 md:pb-28 md:pt-8">
       <Breadcrumbs items={[{ label: "Home", href: "/" }, { label: "Contact" }]} />
       <div className="mx-auto max-w-3xl pt-10 md:pt-16">
         <h1 className="font-display text-4xl font-light text-ink md:text-6xl">Contact us</h1>
         <p className="mt-4 max-w-xl text-sm leading-relaxed text-stone md:text-base">
-          The quickest way to reach us is WhatsApp. Have your order number ready if your message is about an order. We usually reply within a working day.
+          The quickest way to reach us is WhatsApp. Have your order number ready if your message is about an order. {hours ? `We reply ${hours}.` : "We usually reply within a working day."}
         </p>
 
         <div className="mt-10 grid gap-4 md:grid-cols-2">
@@ -60,6 +61,14 @@ export default function ContactPage() {
             <p className="mt-2 text-sm leading-relaxed text-stone">Please do not send card or bank details by email.</p>
           </section>
         </div>
+        {instagram && (
+          <p className="mt-6 text-sm text-stone">
+            New pieces first on Instagram:{" "}
+            <a href={instagram.url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center text-ink underline decoration-gold underline-offset-4 hover:decoration-ink">
+              @{instagram.handle}<span className="sr-only"> (opens Instagram)</span>
+            </a>
+          </p>
+        )}
 
         <section aria-labelledby="contact-quick" className="mt-14">
           <h2 id="contact-quick" className="label text-stone">You may find your answer here</h2>

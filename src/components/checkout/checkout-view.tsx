@@ -8,7 +8,8 @@ import { placeOrder, startCheckout, type BagQuote, type CheckoutState } from "@/
 import { useBag, useBagReady, useCartId } from "@/components/bag/bag-store";
 import { ButtonLink } from "@/components/ui/button-link";
 import { formatPKR } from "@/lib/money";
-import { cities } from "@/lib/pakistan";
+import { cities, normaliseCity } from "@/lib/pakistan";
+import { daysFor, daysText, deliveryFeeFor } from "@/lib/store-settings";
 
 type Quote = BagQuote & { expiresAt: string | null; short: string[] };
 
@@ -24,6 +25,8 @@ export function CheckoutView() {
   const [state, action, placing] = useActionState(placeOrder, initial);
   const [, startPlacing] = useTransition();
   const [giftWrap, setGiftWrap] = useState(false);
+  // The city sets the delivery fee (its zone), so the total follows what is typed. The server works it out again.
+  const [city, setCity] = useState("");
   const linesKey = JSON.stringify(bag.lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity })));
   const [refreshes, setRefreshes] = useState(0);
 
@@ -63,6 +66,8 @@ export function CheckoutView() {
   }
 
   const blocked = !quote || quote.lines.length !== bag.lines.length || quote.short.length > 0;
+  const shippingMinor = quote ? deliveryFeeFor(quote.subtotalMinor, city, quote.delivery) : 0;
+  const totalMinor = quote ? quote.subtotalMinor + shippingMinor : 0;
 
   return (
     <div className="lg:grid lg:grid-cols-[1fr_400px] lg:gap-16">
@@ -98,7 +103,7 @@ export function CheckoutView() {
           />
           <Field name="line1" label="House number and street" autoComplete="address-line1" state={state} />
           <Field name="area" label="Area or sector (optional)" autoComplete="address-line2" state={state} />
-          <Field name="city" label="City or town" autoComplete="address-level2" list="pk-cities" state={state} />
+          <Field name="city" label="City or town" autoComplete="address-level2" list="pk-cities" state={state} onChange={(e) => setCity(e.currentTarget.value)} />
           <datalist id="pk-cities">
             {cities.map((c) => (
               <option key={c} value={c} />
@@ -133,7 +138,7 @@ export function CheckoutView() {
         </div>
         <input type="hidden" name="cartId" value={cartId()} />
         <input type="hidden" name="lines" value={linesKey} />
-        <input type="hidden" name="expectedTotalMinor" value={quote?.totalMinor ?? ""} />
+        <input type="hidden" name="expectedTotalMinor" value={quote ? totalMinor : ""} />
 
         <div>
           <button
@@ -142,7 +147,7 @@ export function CheckoutView() {
             className="label flex min-h-13 w-full items-center justify-center gap-2 bg-ink px-8 text-paper transition-colors hover:bg-ink-soft disabled:cursor-not-allowed disabled:bg-mist disabled:text-stone"
           >
             <Lock className="h-4 w-4" strokeWidth={1.5} aria-hidden />
-            {placing ? "Placing your order…" : quote ? `Place order, ${formatPKR(quote.totalMinor)}` : "Place order"}
+            {placing ? "Placing your order…" : quote ? `Place order, ${formatPKR(totalMinor)}` : "Place order"}
           </button>
           <p className="mt-3 text-center text-xs text-stone">
             By placing your order you agree to our <Link href="/terms" className="underline underline-offset-4">terms</Link> and{" "}
@@ -151,13 +156,14 @@ export function CheckoutView() {
         </div>
       </form>
 
-      <Summary quote={quote} bagLines={bag.lines.length} />
+      <Summary quote={quote} bagLines={bag.lines.length} city={city} shippingMinor={shippingMinor} totalMinor={totalMinor} />
     </div>
   );
 }
 
-function Summary({ quote, bagLines }: { quote: Quote | null; bagLines: number }) {
+function Summary({ quote, bagLines, city, shippingMinor, totalMinor }: { quote: Quote | null; bagLines: number; city: string; shippingMinor: number; totalMinor: number }) {
   const shortSet = new Set(quote?.short ?? []);
+  const place = city.trim().length >= 2 ? normaliseCity(city) : null;
   const missing = quote ? bagLines - quote.lines.length : 0;
   return (
     <aside aria-label="Order summary" className="mt-12 lg:mt-0">
@@ -192,14 +198,19 @@ function Summary({ quote, bagLines }: { quote: Quote | null; bagLines: number })
               <dd className="text-ink">{formatPKR(quote.subtotalMinor)}</dd>
             </div>
             <div className="flex justify-between">
-              <dt className="text-stone">Delivery</dt>
-              <dd className="text-ink">{quote.shippingMinor === 0 ? "Free" : formatPKR(quote.shippingMinor)}</dd>
+              <dt className="text-stone">Delivery{place ? ` to ${place}` : ""}</dt>
+              <dd className="text-ink">{shippingMinor === 0 ? "Free" : formatPKR(shippingMinor)}</dd>
             </div>
             <div className="flex justify-between border-t border-line pt-3 text-base">
               <dt className="text-ink">Total to pay on delivery</dt>
-              <dd className="text-ink">{formatPKR(quote.totalMinor)}</dd>
+              <dd className="text-ink">{formatPKR(totalMinor)}</dd>
             </div>
           </dl>
+        )}
+        {quote && (
+          <p aria-live="polite" className="mt-3 text-xs text-stone">
+            {place ? `Usually ${daysText(daysFor(place, quote.delivery))} working days to ${place}.` : `Usually ${daysText(quote.delivery.standardDays)} working days.`}
+          </p>
         )}
         {quote?.expiresAt && shortSet.size === 0 && missing === 0 && (
           <p className="mt-4 text-xs text-stone">We are holding these pieces for you for the next few minutes while you check out.</p>
@@ -215,7 +226,7 @@ type FieldProps = {
   hint?: string;
   state: CheckoutState;
   multiline?: boolean;
-} & Pick<React.InputHTMLAttributes<HTMLInputElement>, "type" | "inputMode" | "autoComplete" | "list">;
+} & Pick<React.InputHTMLAttributes<HTMLInputElement>, "type" | "inputMode" | "autoComplete" | "list" | "onChange">;
 
 function Field({ name, label, hint, state, multiline, ...input }: FieldProps) {
   const id = useId();

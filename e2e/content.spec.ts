@@ -42,7 +42,7 @@ test("every footer link leads to a page", async ({ page, request }) => {
 
 test("shipping and returns quote the shop's real fees and window", async ({ page }) => {
   await page.goto("/shipping");
-  await expect(page.getByText(/Delivery is Rs 250, and free on orders of Rs 5,000 or more/)).toBeVisible();
+  await expect(page.getByText(/Delivery is Rs 250 anywhere in Pakistan, and free on orders of Rs 5,000 or more/)).toBeVisible();
   await page.goto("/returns");
   await expect(page.getByText(/within 7 days of delivery/).first()).toBeVisible();
   await expect(page.getByText(/a Rs 250 delivery fee, once/)).toBeVisible();
