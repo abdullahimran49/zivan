@@ -144,10 +144,16 @@ export async function addOrderNote(staff: Staff, orderId: string, body: string) 
 export async function setCodBlocked(staff: Staff, customerId: string, blocked: boolean) {
   if (!can(staff.role, "orders.manage")) throw new OrderError("Your role cannot do this.");
   await db.$transaction(async (tx) => {
-    const before = await tx.customer.findUnique({ where: { id: customerId }, select: { codBlocked: true, refusalCount: true } });
-    if (!before) throw new OrderError("This customer no longer exists.");
+    const found = await tx.customer.findUnique({ where: { id: customerId }, select: { codBlocked: true, refusalCount: true, erasedAt: true } });
+    if (!found) throw new OrderError("This customer no longer exists.");
+    const { erasedAt, ...before } = found;
     // Switching it back on forgives past refusals, so one more refusal does not block the number at once.
-    await tx.customer.update({ where: { id: customerId }, data: blocked ? { codBlocked: true } : { codBlocked: false, refusalCount: 0 } });
+    // An erased customer's number was kept only for this list: once off it, the number goes too.
+    await tx.customer.update({
+      where: { id: customerId },
+      data: blocked ? { codBlocked: true } : { codBlocked: false, refusalCount: 0, ...(erasedAt ? { phone: `erased:${customerId}` } : {}) },
+    });
+    if (erasedAt && !blocked) await tx.order.updateMany({ where: { customerId }, data: { shipPhone: "" } });
     await audit(tx, { staffId: staff.id, action: blocked ? "customer.codOff" : "customer.codOn", entity: "Customer", entityId: customerId, before, after: { codBlocked: blocked } });
   }, TX);
 }
@@ -240,7 +246,7 @@ export async function getOrderForStaff(staff: Staff, orderId: string) {
       payments: { orderBy: { createdAt: "asc" } },
       history: { orderBy: { createdAt: "asc" } },
       notes: { orderBy: { createdAt: "asc" }, include: { staff: { select: { name: true } } } },
-      customer: { select: { id: true, codBlocked: true, refusalCount: true, createdAt: true } },
+      customer: { select: { id: true, codBlocked: true, refusalCount: true, createdAt: true, erasedAt: true } },
     },
   });
   if (!order || !canOpen(staff.role, order.status)) return null;

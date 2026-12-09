@@ -187,7 +187,10 @@ model Customer {
   phoneVerifiedAt DateTime?
   codBlocked      Boolean        @default(false)
   refusalCount    Int            @default(0)
+  /// Staff tags ("Wholesale"). VIP, Repeat and Risky are worked out from orders, never stored.
   tags            String[]       @default([])
+  /// Set when the customer's personal details were erased at their request. Orders keep amounts and city only.
+  erasedAt        DateTime?
   addresses       Address[]
   orders          Order[]
   reviews         Review[]

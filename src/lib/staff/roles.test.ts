@@ -16,6 +16,13 @@ describe("staff roles", () => {
     expect(roles.filter((r) => can(r, "staff.manage"))).toEqual(["OWNER"]);
   });
 
+  it("shows customers only to roles that may see phone numbers, and data requests only to Owners", () => {
+    // Every role that sees the customer list must also be allowed phone numbers (the list shows them).
+    for (const r of roles) if (can(r, "customers.view")) expect(can(r, "orders.contact"), r).toBe(true);
+    expect(roles.filter((r) => can(r, "customers.view"))).toEqual(["OWNER", "MANAGER"]);
+    expect(roles.filter((r) => can(r, "customers.privacy"))).toEqual(["OWNER"]);
+  });
+
   it("refuses unknown roles and sends each role to a page it can open", () => {
     expect(isRole("ADMIN")).toBe(false);
     expect(isRole("__proto__")).toBe(false);

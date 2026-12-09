@@ -35,6 +35,7 @@ async function StaffHeader() {
     { href: "/admin/orders", label: "Orders", show: can(staff.role, "orders.view") },
     { href: "/admin/exchanges", label: "Exchanges", show: can(staff.role, "orders.manage") },
     { href: "/admin/sales", label: "Sales", show: can(staff.role, "sales.view") },
+    { href: "/admin/customers", label: "Customers", show: can(staff.role, "customers.view") },
     { href: "/admin/products", label: "Products", show: can(staff.role, "catalog.view") },
     { href: "/admin/collections", label: "Collections", show: can(staff.role, "catalog.collections") },
     { href: "/admin/discounts", label: "Discounts", show: can(staff.role, "discounts.manage") },

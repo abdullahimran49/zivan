@@ -914,6 +914,102 @@ test("discounts: a refused save keeps what was typed; a code is applied at check
   expect(errors).toEqual([]);
 });
 
+test("customers: a shopper's order appears with their figures, staff tag them, and data requests are guarded", async ({ page, request }, testInfo) => {
+  const errors = watchConsole(page);
+  const project = testInfo.project.name;
+  // Downloads answer with a status and reveal nothing before sign-in.
+  for (const path of ["/admin/customers/export", "/admin/customers/cl0000000000000000000000/data"]) {
+    expect((await request.get(path)).status(), path).toBe(401);
+  }
+
+  // A shopper orders: they become a customer.
+  const name = `Cust ${project} ${Math.random().toString(36).slice(2, 7)}`;
+  const mobile = `0304 ${String(Math.floor(Math.random() * 1e7)).padStart(7, "0")}`;
+  await page.goto("/fashion/earrings/zara-hoops");
+  await page.getByRole("button", { name: "Add to bag" }).first().click();
+  await page.goto("/checkout");
+  await page.getByLabel("Full name").fill(name);
+  await page.getByLabel("Mobile number").fill(mobile);
+  await page.getByLabel("House number and street").fill("House 5, Street 9");
+  await page.getByLabel("City or town").fill("Multan");
+  await page.getByRole("button", { name: /^Place order/ }).click();
+  const number = (await page.getByText(/^Order ZV-\d{5,}$/).textContent({ timeout: 25_000 }))!.replace("Order ", "");
+
+  await signIn(page, project);
+  await page.getByRole("navigation", { name: "Dashboard" }).getByRole("link", { name: "Customers", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Customers" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Which customers" }).getByRole("link", { name: /^All/ })).toHaveAttribute("aria-current", "page");
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "admin-customers");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+
+  // Found by the number as shoppers write it; the row shows the order and the city.
+  await page.getByRole("searchbox", { name: "Name, phone or email" }).fill(mobile);
+  await page.getByRole("button", { name: "Show" }).click();
+  await expect(page.getByRole("status").filter({ hasText: /customers?$/ })).toHaveText("1 customer");
+  const row = page.getByRole("link", { name: new RegExp(name) });
+  await expect(row).toContainText(`${mobile} · Multan`);
+  await expect(row).toContainText("1 order");
+  await expect(row).toContainText("No finished orders");
+  await row.click();
+
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+  await expect(page.getByRole("link", { name: new RegExp(number) })).toBeVisible();
+  await expect(page.getByText("0 delivered · 1 on the way")).toBeVisible();
+  await expect(page.getByRole("link", { name: mobile })).toHaveAttribute("href", /^tel:\+923/);
+
+  // A shop tag is refused and what was typed stays; a staff tag saves and filters the list.
+  const tags = page.getByLabel("Your tags");
+  await tags.fill("Wholesale, VIP");
+  await page.getByRole("button", { name: "Save tags" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "worked out by the shop" })).toBeVisible();
+  await expect(tags).toHaveValue("Wholesale, VIP");
+  await tags.fill(`Wholesale ${project}`);
+  await page.getByRole("button", { name: "Save tags" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Tags saved." })).toBeVisible({ timeout: 20_000 });
+  await page.reload();
+  await expect(page.getByLabel("Your tags")).toHaveValue(`Wholesale ${project}`);
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "admin-customer");
+
+  // Data requests (the e2e staff are Owners): a copy of their data, and no erasing while an order is on the way.
+  const id = page.url().split("/").pop()!;
+  const data = await page.request.get(`/admin/customers/${id}/data`);
+  expect(data.status()).toBe(200);
+  expect(data.headers()["content-disposition"]).toBe(`attachment; filename="zivan-customer-data-${id}.json"`);
+  expect(data.headers()["cache-control"]).toContain("no-store");
+  const json = await data.json();
+  expect(json.customer.name).toBe(name);
+  expect(json.customer.orders).toHaveLength(1);
+  expect((await page.request.get("/admin/customers/not-an-id/data")).status()).toBe(404);
+
+  await page.getByText("Erase personal details…").click();
+  await page.getByLabel("Type their mobile number to confirm").fill(mobile);
+  const erase = page.getByRole("button", { name: "Erase personal details" });
+  await expect(erase).toBeDisabled();
+  await page.getByLabel(/The customer asked for this/).check();
+  await erase.click();
+  await expect(page.getByRole("alert").filter({ hasText: "still on the way" })).toBeVisible();
+  await expect(page.getByLabel("Type their mobile number to confirm")).toHaveValue(mobile);
+
+  // The full list as CSV: the shopper is in it, with the number as text.
+  const csv = await page.request.get("/admin/customers/export");
+  expect(csv.status()).toBe(200);
+  expect(csv.headers()["content-type"]).toBe("text/csv; charset=utf-8");
+  const body = await csv.text();
+  expect(body.split("\r\n")[0]).toBe("﻿Name,Mobile,City,Orders,Delivered,Refused,Cancelled,On the way,Delivered (%),Spent (Rs),Last order,Customer since,Tags,Cash on delivery");
+  expect(body).toContain(`${name},${mobile},Multan,1,0,0,0,1,,0,`);
+
+  // The tag filter finds them; the order page links back to the customer.
+  await page.goto(`/admin/customers?tag=${encodeURIComponent(`Wholesale ${project}`)}`);
+  await expect(page.getByRole("link", { name: new RegExp(name) })).toBeVisible();
+  await page.goto(`/admin/orders?q=${number}`);
+  await page.getByRole("link", { name: new RegExp(number) }).click();
+  await page.getByRole("link", { name: "Customer page" }).click();
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("every page is sent with the security headers", async ({ request }) => {
   for (const path of ["/", "/admin/sign-in"]) {
     const headers = (await request.get(path)).headers();
