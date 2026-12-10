@@ -189,7 +189,8 @@ describe("data requests", () => {
     expect(data.customer.phone).toBe(loyal.phone);
     expect(data.customer.orders).toHaveLength(6);
     expect(data.customer.addresses).toHaveLength(1);
-    expect(data.customer.orders[0].exchanges[0]?.reason).toBe("Did not suit me");
+    // Its orders were made within the same moment, so which one holds the refund is not fixed.
+    expect(data.customer.orders.flatMap((o) => o.exchanges.map((e) => e.reason))).toEqual(["Did not suit me"]);
     expect(await db.auditLog.count({ where: { staffId: owner.id, action: "customer.dataExport", entityId: loyal.id } })).toBe(1);
   });
 

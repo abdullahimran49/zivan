@@ -1145,6 +1145,79 @@ test("reviews: a customer reviews a delivered piece with a photo; staff publish,
   expect(errors).toEqual([]);
 });
 
+test("products list: quick edit of price and stock, and bulk actions on the pieces ticked", async ({ page }, testInfo) => {
+  const errors = watchConsole(page);
+  const project = testInfo.project.name;
+  await signIn(page, project);
+
+  // A draft of its own, so the shared catalog is not touched.
+  await page.goto("/admin/products/new");
+  const name = `E2E ${project} bulk ${Date.now()}`;
+  await page.getByLabel("Name", { exact: true }).fill(name);
+  await page.getByLabel("Line").selectOption("FASHION");
+  await page.getByLabel("Category").selectOption({ label: "Anklets" });
+  await page.getByLabel("Price (Rs)").fill("2,450");
+  await page.getByLabel("Stock", { exact: true }).fill("4");
+  await page.getByRole("button", { name: "Save as draft" }).click();
+  await expect(page).toHaveURL(/\/admin\/products\/\w+\?created=1$/, { timeout: 25_000 });
+
+  await page.goto(`/admin/products?q=${encodeURIComponent(name)}`);
+  const row = page.getByRole("listitem").filter({ has: page.getByRole("link", { name, exact: true }) });
+  await expect(row).toContainText("Rs 2,450");
+
+  // Quick edit: a refused number keeps what was typed and says which box.
+  await row.getByRole("button", { name: `Price & stock of ${name}` }).click();
+  const quick = page.getByRole("form", { name: `Price and stock of ${name}` });
+  await quick.getByLabel(/^Price \(Rs\)/).fill("2,000");
+  await quick.getByLabel(/^Stock of/).fill("-3");
+  await quick.getByRole("button", { name: "Save" }).click();
+  await expect(quick.getByLabel(/^Stock of/)).toHaveAttribute("aria-invalid", "true");
+  await expect(quick.getByLabel(/^Price \(Rs\)/)).toHaveValue("2,000");
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "admin-products-quick-edit");
+  await quick.getByLabel(/^Stock of/).fill("6");
+  await quick.getByRole("button", { name: "Save" }).click();
+  await expect(quick).toHaveCount(0, { timeout: 20_000 });
+  await expect(row).toContainText("Rs 2,000");
+  await expect(row).toContainText("6 in stock");
+
+  // Bulk: not ready to go live (no photo), and the reason is given.
+  await row.getByRole("checkbox", { name: `Select ${name}` }).check();
+  const bar = page.getByRole("form", { name: "Change the pieces ticked" });
+  await expect(bar).toContainText("1 piece ticked");
+  await bar.getByLabel("Action").selectOption("publish");
+  await expect(bar.getByRole("button", { name: "Apply" })).toBeEnabled();
+  await page.waitForFunction(() => document.getAnimations().length === 0); // Apply fades in from disabled
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "admin-products-bulk");
+  await bar.getByRole("button", { name: "Apply" }).click();
+  await expect(page.getByRole("status").filter({ hasText: `Not changed: ${name} (add a photo first)` })).toBeVisible({ timeout: 20_000 });
+
+  // Mark down by 20%: Rs 2,000 becomes Rs 1,600 with the old price kept; then back.
+  await row.getByRole("checkbox", { name: `Select ${name}` }).check();
+  await bar.getByLabel("Action").selectOption("markdown");
+  await bar.getByLabel("Percent off").fill("20");
+  await bar.getByRole("button", { name: "Apply" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "1 piece marked down." })).toBeVisible({ timeout: 20_000 });
+  await expect(row).toContainText("Rs 1,600");
+  await expect(row).toContainText("Marked down");
+  await row.getByRole("checkbox", { name: `Select ${name}` }).check();
+  await bar.getByLabel("Action").selectOption("endMarkdown");
+  await bar.getByRole("button", { name: "Apply" }).click();
+  await expect(row).toContainText("Rs 2,000", { timeout: 20_000 });
+  await expect(row).not.toContainText("Marked down");
+
+  // Archive: it leaves the list, and shows under Archived.
+  await row.getByRole("checkbox", { name: `Select ${name}` }).check();
+  await bar.getByLabel("Action").selectOption("archive");
+  await bar.getByRole("button", { name: "Apply" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "1 piece archived." })).toBeVisible({ timeout: 20_000 });
+  await expect(row).toHaveCount(0);
+  await page.goto(`/admin/products?q=${encodeURIComponent(name)}&status=ARCHIVED`);
+  await expect(row).toContainText("Archived");
+  expect(errors).toEqual([]);
+});
+
 test("every page is sent with the security headers", async ({ request }) => {
   for (const path of ["/", "/admin/sign-in"]) {
     const headers = (await request.get(path)).headers();
