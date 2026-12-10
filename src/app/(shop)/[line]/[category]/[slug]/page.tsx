@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { RefreshCcw, ShieldCheck, Star, Truck, Wallet } from "lucide-react";
+import { RefreshCcw, ShieldCheck, Truck, Wallet } from "lucide-react";
 import { ProductGallery } from "@/components/product/product-gallery";
 import { photoUrl } from "@/lib/media/url";
 import { ProductRow } from "@/components/product/product-row";
@@ -10,8 +10,9 @@ import { PurchasePanel } from "@/components/product/purchase-panel";
 import { SaleNote } from "@/components/product/sale-note";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
 import { ProductSkeleton } from "@/components/ui/skeletons";
-import { getCategory, getProduct, getProductParams, getRelated, getReviews } from "@/lib/catalog";
-import { lines, productHref, type CatalogProduct, type CatalogReview } from "@/lib/catalog-types";
+import { getCategory, getProduct, getProductParams, getRelated, getReviews, REVIEWS_SHOWN } from "@/lib/catalog";
+import { lines, productHref, type CatalogProduct } from "@/lib/catalog-types";
+import { ProductReviews, Stars } from "@/components/reviews/product-reviews";
 import { formatPKR } from "@/lib/money";
 
 export async function generateStaticParams() {
@@ -47,7 +48,7 @@ async function ProductContent({ params }: Pick<PageProps<"/[line]/[category]/[sl
   const [cat, related, reviews] = await Promise.all([
     getCategory(product.line, product.category),
     getRelated({ slug: product.slug, line: product.line, category: product.category }),
-    product.reviewCount ? getReviews(product.id) : Promise.resolve([]),
+    product.reviewCount ? getReviews(product.id) : Promise.resolve(null),
   ]);
   if (!cat) notFound();
 
@@ -146,21 +147,13 @@ async function ProductContent({ params }: Pick<PageProps<"/[line]/[category]/[sl
         </div>
       </div>
 
-      {product.rating && product.reviewCount && <Reviews product={product} reviews={reviews} />}
+      {product.rating && product.reviewCount && reviews && (
+        <ProductReviews rating={product.rating} count={product.reviewCount} stars={reviews.stars} reviews={reviews.reviews} shown={REVIEWS_SHOWN} />
+      )}
 
       <ProductRow eyebrow="You may also like" title="More to discover" href={info.href} items={related} />
       <div className="pb-20 md:pb-28" />
     </>
-  );
-}
-
-function Stars({ rating }: { rating: number }) {
-  return (
-    <span className="flex" role="img" aria-label={`Rated ${rating.toFixed(1)} out of 5`}>
-      {[1, 2, 3, 4, 5].map((n) => (
-        <Star key={n} className={`h-3.5 w-3.5 ${n <= Math.round(rating) ? "fill-ink text-ink" : "text-line"}`} strokeWidth={1.25} aria-hidden />
-      ))}
-    </span>
   );
 }
 
@@ -185,40 +178,6 @@ function Detail({ title, open = false, children }: { title: string; open?: boole
       </summary>
       <div className="pb-6 text-sm leading-relaxed text-ink">{children}</div>
     </details>
-  );
-}
-
-/** Approved reviews: the average across all of them, and the latest few in full. */
-function Reviews({ product, reviews }: { product: CatalogProduct; reviews: CatalogReview[] }) {
-  return (
-    <section aria-labelledby="reviews" className="mx-auto max-w-[1440px] px-4 pt-16 md:px-10 md:pt-24">
-      <div className="grid gap-10 md:grid-cols-[1fr_2fr] md:gap-16">
-        <div>
-          <p className="label text-stone">Reviews</p>
-          <h2 id="reviews" className="mt-2 scroll-mt-28 font-display text-3xl font-light text-ink md:text-[2.75rem]">
-            {product.rating!.toFixed(1)} out of 5
-          </h2>
-          <div className="mt-3 flex items-center gap-3 text-sm text-stone">
-            <Stars rating={product.rating!} />
-            Based on {product.reviewCount} {product.reviewCount === 1 ? "review" : "reviews"}
-          </div>
-        </div>
-        <ul aria-label="Latest reviews" className="divide-y divide-line border-y border-line">
-          {reviews.map((r) => (
-            <li key={r.id} className="py-6">
-              <div className="flex items-center justify-between gap-4">
-                <Stars rating={r.rating} />
-                <p className="text-right text-xs text-stone">
-                  {r.city ? `${r.author}, ${r.city}` : r.author}
-                  {r.verified && <span className="ml-2 text-ink">· Verified buyer</span>}
-                </p>
-              </div>
-              <p className="mt-3 text-sm leading-relaxed text-ink">{r.body}</p>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </section>
   );
 }
 

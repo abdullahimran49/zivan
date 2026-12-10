@@ -1010,6 +1010,141 @@ test("customers: a shopper's order appears with their figures, staff tag them, a
   expect(errors).toEqual([]);
 });
 
+test("reviews: a customer reviews a delivered piece with a photo; staff publish, reply and hide it", async ({ page }, testInfo) => {
+  const errors = watchConsole(page);
+  const project = testInfo.project.name;
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": `10.30.${project === "mobile" ? 1 : 2}.${Math.floor(Math.random() * 250)}` });
+  await page.goto("/admin/reviews");
+  await expect(page).toHaveURL(/\/admin\/sign-in$/);
+
+  // A shopper orders; nothing to review before delivery.
+  const words = `Lovely shine ${project} ${Math.random().toString(36).slice(2, 8)}`;
+  await page.goto("/fashion/earrings/zara-hoops");
+  await page.getByRole("button", { name: "Add to bag" }).first().click();
+  await expect(page.getByRole("link", { name: "Bag, 1 item" })).toBeVisible();
+  await page.goto("/checkout");
+  await page.getByLabel("Full name").fill(`Sana ${project} Review`);
+  await page.getByLabel("Mobile number").fill(`0305 ${String(Math.floor(Math.random() * 1e7)).padStart(7, "0")}`);
+  await page.getByLabel("House number and street").fill("House 8, Street 2");
+  await page.getByLabel("City or town").fill("Faisalabad");
+  await page.getByRole("button", { name: /^Place order/ }).click();
+  const code = (await page.getByText(/^Order ZV-\d{5,}$/).textContent({ timeout: 25_000 }))!.replace("Order ", "");
+  const orderLink = page.url().replace(/\?.*$/, "");
+  await expect(page.getByRole("region", { name: "Review your pieces" })).toHaveCount(0);
+
+  // Staff deliver it.
+  await signIn(page, project);
+  await page.goto(`/admin/orders?queue=confirm&q=${code}`);
+  await page.getByRole("link", { name: new RegExp(code) }).click();
+  await expect(page.getByRole("heading", { level: 1, name: `Order ${code}` })).toBeVisible();
+  const step = async (button: string, status: string) => {
+    await page.getByRole("button", { name: button }).click();
+    await expect(page.getByRole("status").filter({ hasText: `Moved to "${status}"` })).toBeVisible();
+  };
+  await step("Confirmed with the customer", "Confirmed");
+  await step("Mark packed", "Packed");
+  await page.getByLabel("Tracking number").fill(`E2E-R-${Date.now()}`);
+  await step("Booked with the courier", "Booked");
+  await step("Picked up by the courier", "In transit");
+  await step("Mark delivered", "Delivered");
+
+  // The customer reviews it from their order page.
+  await page.goto(orderLink);
+  const section = page.getByRole("region", { name: "Review your pieces" });
+  await section.getByRole("link", { name: "Write a review of Zara Hoops" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Review your piece" })).toBeVisible();
+
+  // Refusals keep what was typed and say what to fix.
+  await page.getByRole("button", { name: "Send review" }).click();
+  await expect(page.getByText("Choose from 1 to 5 stars.")).toBeVisible();
+  await expect(page.getByText("Tell us a little more: at least 10 characters.")).toBeVisible();
+  await page.getByLabel("Your review").fill(`${words}. Cheaper at fakegold.pk`);
+  await page.getByRole("radio", { name: /^4 stars/ }).check();
+  await expect(page.getByText("Very good", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Send review" }).click();
+  await expect(page.getByText("Links are not allowed in reviews.")).toBeVisible();
+  await expect(page.getByRole("radio", { name: /^4 stars/ })).toBeChecked();
+  await expect(page.getByLabel("Your review")).toHaveValue(`${words}. Cheaper at fakegold.pk`);
+
+  // A file that is not a photo is refused; a photo shows a preview that can be removed.
+  const photos = page.locator('input[type="file"][name="photos"]');
+  await photos.setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("not a photo") });
+  await expect(page.getByText("notes.txt is not a photo.")).toBeVisible();
+  const photo = await sharp({ create: { width: 900, height: 900, channels: 3, background: "#c9b48a" } }).jpeg().toBuffer();
+  await photos.setInputFiles({ name: "worn.jpg", mimeType: "image/jpeg", buffer: photo });
+  await expect(page.getByRole("img", { name: "Photo 1 you added" })).toBeVisible();
+  await page.getByLabel("Title (optional)").fill("Everyday favourite");
+  await page.getByLabel("Your review").fill(`${words}. Light, bright and comfortable all day.`);
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "review-form");
+  await page.getByRole("button", { name: "Send review" }).click();
+  await expect(page).toHaveURL(/reviewed=1/, { timeout: 25_000 });
+  await expect(page.getByRole("status").filter({ hasText: "Thank you for your review." })).toBeVisible();
+  await expect(section.getByText("Thank you, we are checking it")).toBeVisible();
+  await expect(section.getByRole("link", { name: /^Write a review/ })).toHaveCount(0);
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "order-reviewed");
+
+  // Not on the shop until staff publish it.
+  await page.goto("/fashion/earrings/zara-hoops");
+  await expect(page.getByText(words, { exact: false })).toHaveCount(0);
+
+  // Staff find it waiting, publish it and reply.
+  await page.goto("/admin");
+  await page.getByRole("link", { name: /^Reviews waiting/ }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Reviews" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Which reviews" }).getByRole("link", { name: /^Waiting/ })).toHaveAttribute("aria-current", "page");
+  const card = page.getByRole("listitem").filter({ hasText: words }).filter({ has: page.getByRole("heading", { name: "Zara Hoops" }) });
+  await expect(card).toContainText("Everyday favourite");
+  await expect(card).toContainText(`Order ${code}`);
+  await expect(card.getByRole("img", { name: /^Customer photo 1/ })).toBeVisible();
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "admin-reviews");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await card.getByRole("button", { name: "Publish" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Published." })).toBeVisible({ timeout: 20_000 });
+
+  await page.goto("/admin/reviews?queue=published");
+  const published = page.getByRole("listitem").filter({ hasText: words }).filter({ has: page.getByRole("heading", { name: "Zara Hoops" }) });
+  await published.getByText("Reply", { exact: true }).click();
+  await published.getByLabel("Public reply from the shop").fill(`Thank you, Sana! ${project}`);
+  await published.getByRole("button", { name: "Save reply" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Reply saved." })).toBeVisible({ timeout: 20_000 });
+
+  // On the shop: the review, its photo and the reply, first in the list.
+  // A prerendered product page is regenerated on the first request after a change and may serve the
+  // old copy that once (the probe showed one load), so allow a few loads.
+  const onShop = async (shown: boolean) => {
+    await expect(async () => {
+      await page.goto("/fashion/earrings/zara-hoops");
+      expect(await page.getByText(words, { exact: false }).count()).toBe(shown ? 1 : 0);
+    }).toPass({ timeout: 30_000, intervals: [1_000, 2_000, 3_000] });
+  };
+  await onShop(true);
+  const latest = page.getByRole("list", { name: "Latest reviews" }).getByRole("listitem").filter({ hasText: words });
+  await expect(latest).toBeVisible();
+  await expect(latest).toContainText("Everyday favourite");
+  await expect(latest).toContainText("Verified buyer");
+  await expect(latest).toContainText(`Thank you, Sana! ${project}`);
+  await expect(latest.getByRole("img", { name: /^Photo 1 from Sana R\.'s review/ })).toBeVisible();
+  await expect(page.getByText("Reviews by star rating").or(page.getByLabel("Reviews by star rating"))).toBeVisible();
+  await latest.scrollIntoViewIfNeeded();
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "product-reviews");
+
+  // Hidden again (so the demo piece's rating stays as seeded), it leaves the shop.
+  await page.goto("/admin/reviews?queue=published");
+  await page.getByRole("listitem").filter({ hasText: words }).filter({ has: page.getByRole("heading", { name: "Zara Hoops" }) }).getByRole("button", { name: "Hide" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Hidden from the shop." })).toBeVisible({ timeout: 20_000 });
+  await onShop(false);
+  await expect(page.getByRole("heading", { level: 2, name: /out of 5$/ })).toBeVisible();
+
+  // The customer's link now says it is not shown, and cannot be used to review again.
+  await page.goto(orderLink);
+  await expect(page.getByRole("region", { name: "Review your pieces" }).getByText("Not shown on the shop")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("every page is sent with the security headers", async ({ request }) => {
   for (const path of ["/", "/admin/sign-in"]) {
     const headers = (await request.get(path)).headers();

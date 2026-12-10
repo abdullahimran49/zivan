@@ -47,7 +47,14 @@ export type CatalogCategory = { name: string; slug: string; description: string;
 export type CatalogReview = {
   id: string;
   rating: number;
+  title?: string;
   body: string;
+  /** Photo keys (render with photoUrl/photoSrcSet). */
+  photos: string[];
+  /** The shop's public answer. */
+  reply?: string;
+  /** ISO date the review was written. */
+  date: string;
   /** Public form of the reviewer's name, e.g. "Ayesha K." Never the full name. */
   author: string;
   city?: string;

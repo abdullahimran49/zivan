@@ -333,6 +333,7 @@ model OrderItem {
   quantity       Int
   lineTotalMinor Int
   exchangeItems  ExchangeItem[]
+  review         Review?
 }
 
 model Payment {
@@ -559,24 +560,40 @@ model DiscountRedemption {
   @@index([discountId, phone])
 }
 
-model Review {
-  id         String    @id @default(cuid())
-  product    Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
-  productId  String
-  customer   Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  customerId String?
-  /// The order the reviewer bought this piece in. Only order-linked reviews are shown as "verified".
-  order      Order?    @relation(fields: [orderId], references: [id], onDelete: SetNull)
-  orderId    String?
-  rating     Int // 1-5
-  title      String?
-  body       String
-  photoKeys  String[]  @default([])
-  isApproved Boolean   @default(false)
-  reply      String?
-  createdAt  DateTime  @default(now())
+enum ReviewStatus {
+  PENDING // waiting for staff
+  PUBLISHED
+  HIDDEN
+}
 
-  @@index([productId, isApproved])
+model Review {
+  id          String       @id @default(cuid())
+  product     Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+  productId   String
+  customer    Customer?    @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  customerId  String?
+  /// The order the reviewer bought this piece in. Only order-linked reviews are shown as "verified".
+  order       Order?       @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  orderId     String?
+  /// The order line reviewed: one review per piece per order.
+  orderItem   OrderItem?   @relation(fields: [orderItemId], references: [id], onDelete: SetNull)
+  orderItemId String?      @unique
+  rating      Int // 1-5
+  title       String?
+  body        String
+  /// Public photo keys (WebP in three widths). Kept out of every public answer until published.
+  photoKeys   String[]     @default([])
+  status      ReviewStatus @default(PENDING)
+  /// The shop's public answer, shown under the review.
+  reply       String?
+  repliedAt   DateTime?
+  /// When staff last published or hid it.
+  moderatedAt DateTime?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@index([productId, status, createdAt])
+  @@index([status, createdAt])
 }
 
 /// A content page (about, shipping...) or a journal post, edited with the block editor. The shop

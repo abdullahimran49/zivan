@@ -38,7 +38,7 @@ export class ExchangeError extends Error {}
 const DELIVERED = ["DELIVERED", "CASH_RECEIVED"] as const;
 
 /** When the order reached the customer: the courier's delivery time, else when staff marked it delivered. */
-async function deliveredAt(tx: Tx | typeof db, orderId: string) {
+export async function deliveredAt(tx: Tx | typeof db, orderId: string) {
   const shipment = await tx.shipment.findFirst({ where: { orderId, deliveredAt: { not: null } }, orderBy: { deliveredAt: "desc" }, select: { deliveredAt: true } });
   if (shipment?.deliveredAt) return shipment.deliveredAt;
   const change = await tx.orderStatusChange.findFirst({ where: { orderId, to: "DELIVERED" }, orderBy: { createdAt: "asc" }, select: { createdAt: true } });

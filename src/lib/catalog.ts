@@ -49,7 +49,7 @@ async function ratingsFor(productIds: string[]) {
   if (productIds.length === 0) return new Map<string, RatingRow>();
   const rows = await db.review.groupBy({
     by: ["productId"],
-    where: { productId: { in: productIds }, isApproved: true },
+    where: { productId: { in: productIds }, status: "PUBLISHED" },
     _avg: { rating: true },
     _count: { _all: true },
   });
@@ -223,25 +223,54 @@ export async function getCategory(line: Line, slug: string) {
   return (await getCategories(line)).find((c) => c.slug === slug) ?? null;
 }
 
-/** Latest approved reviews for a product, with the reviewer's first name and initial, city, and whether it is order-verified. */
-export async function getReviews(productId: string, take = 3): Promise<CatalogReview[]> {
+/** Published reviews to show at once on a product page; the rest open with "More reviews". */
+export const REVIEWS_SHOWN = 6;
+/** The most a product page lists (newest first). */
+export const REVIEWS_MAX = 60;
+
+/**
+ * Published reviews for a product, newest first, with the reviewer's first name and initial, city, and
+ * whether it is order-verified; plus how many of each star rating, for the breakdown.
+ */
+export async function getReviews(productId: string): Promise<{ reviews: CatalogReview[]; stars: number[] }> {
   "use cache";
   cacheTag(CATALOG_TAG);
   cacheLife("hours");
-  const rows = await db.review.findMany({
-    where: { productId, isApproved: true },
-    orderBy: { createdAt: "desc" },
-    take,
-    include: { customer: { select: { name: true, addresses: { where: { isDefault: true }, select: { city: true }, take: 1 } } } },
-  });
-  return rows.map((r) => ({
+  const where = { productId, status: "PUBLISHED" as const };
+  const [rows, groups] = await Promise.all([
+    db.review.findMany({
+      where,
+      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+      take: REVIEWS_MAX,
+      select: {
+        id: true,
+        rating: true,
+        title: true,
+        body: true,
+        photoKeys: true,
+        reply: true,
+        createdAt: true,
+        orderId: true,
+        customer: { select: { name: true, addresses: { where: { isDefault: true }, select: { city: true }, take: 1 } } },
+      },
+    }),
+    db.review.groupBy({ by: ["rating"], where, _count: { _all: true } }),
+  ]);
+  const reviews = rows.map((r) => ({
     id: r.id,
     rating: r.rating,
+    title: r.title ?? undefined,
     body: r.body,
+    photos: r.photoKeys,
+    reply: r.reply ?? undefined,
+    date: r.createdAt.toISOString(),
     author: publicName(r.customer?.name),
     city: r.customer?.addresses[0]?.city,
     verified: r.orderId !== null,
   }));
+  // stars[0] is how many 1-star reviews, stars[4] how many 5-star.
+  const stars = [1, 2, 3, 4, 5].map((n) => groups.find((g) => g.rating === n)?._count._all ?? 0);
+  return { reviews, stars };
 }
 
 /** Every live product's URL parts, for prerendering product pages at build time. */
