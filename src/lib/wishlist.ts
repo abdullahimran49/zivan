@@ -67,3 +67,21 @@ export function parseIdsRequest(body: unknown): string[] | null {
   if (!Array.isArray(ids) || ids.length > MAX_WISHLIST || !ids.every(isProductId)) return null;
   return [...new Set(ids)];
 }
+
+/**
+ * What the account sync accepts: `{ ids, removed }`, each like parseIdsRequest: pieces added to and
+ * taken off this device's list since its last sync (before its first sync, `ids` is the whole list).
+ */
+export function parseSyncRequest(body: unknown): { ids: string[]; removed: string[] } | null {
+  const ids = parseIdsRequest(body);
+  const removed = parseIdsRequest({ ids: (body as { removed?: unknown })?.removed ?? [] });
+  if (!ids || !removed) return null;
+  const keys = Object.keys(body as object);
+  if (keys.some((k) => k !== "ids" && k !== "removed")) return null;
+  return { ids, removed };
+}
+
+/** Replaces the device's list with the account's (the server already merged the two). */
+export function fromAccount(items: { productId: string; addedAt: number }[]): Wishlist {
+  return parseWishlist(JSON.stringify({ items }));
+}

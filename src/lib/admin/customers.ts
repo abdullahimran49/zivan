@@ -201,7 +201,6 @@ export async function customerDataExport(staff: Staff, id: string) {
       createdAt: true,
       erasedAt: true,
       addresses: { select: { name: true, phone: true, line1: true, line2: true, area: true, city: true, province: true, createdAt: true } },
-      wishlist: { select: { createdAt: true, product: { select: { name: true } } } },
       reviews: { select: { rating: true, title: true, body: true, createdAt: true, product: { select: { name: true } } } },
       orders: {
         orderBy: { createdAt: "asc" },
@@ -231,6 +230,19 @@ export async function customerDataExport(staff: Staff, id: string) {
     },
   });
   if (!customer) throw new CustomerError("This customer no longer exists.");
+  // Shopper accounts that placed or claimed this customer's orders, with what they saved.
+  const accounts = await db.shopperAccount.findMany({
+    where: { orders: { some: { customerId: id } } },
+    select: {
+      email: true,
+      name: true,
+      phone: true,
+      createdAt: true,
+      lastSignInAt: true,
+      addresses: { select: { name: true, phone: true, line1: true, area: true, city: true, createdAt: true } },
+      wishlist: { select: { createdAt: true, product: { select: { name: true } } } },
+    },
+  });
   await db.auditLog.create({ data: { staffId: staff.id, action: "customer.dataExport", entity: "Customer", entityId: id } });
   return {
     exportedAt: new Date().toISOString(),
@@ -238,8 +250,8 @@ export async function customerDataExport(staff: Staff, id: string) {
     note: "Money amounts are in paisa (100 paisa = Rs 1).",
     customer: {
       ...customer,
-      wishlist: customer.wishlist.map((w) => ({ piece: w.product.name, addedAt: w.createdAt })),
       reviews: customer.reviews.map((r) => ({ piece: r.product.name, rating: r.rating, title: r.title, body: r.body, createdAt: r.createdAt })),
+      accounts: accounts.map((a) => ({ ...a, wishlist: a.wishlist.map((w) => ({ piece: w.product.name, addedAt: w.createdAt })) })),
     },
   };
 }
@@ -249,8 +261,8 @@ export const ERASED = "Erased";
 /**
  * Erases a customer's personal details at their request. Kept: order numbers, pieces, amounts, dates,
  * statuses and the city (the shop's accounts and reports need them), refund records, and the audit
- * log. Removed: name, email, addresses, wishlist, reviews, tags, staff notes and the text of
- * exchange requests; delivery names, phones and addresses on orders are replaced. A number with cash
+ * log. Removed: name, email, addresses, reviews, tags, staff notes, the text of exchange requests,
+ * and shopper accounts that placed or claimed their orders; delivery names, phones and addresses on orders are replaced. A number with cash
  * on delivery switched off stays on that list (fraud prevention), with nothing else beside it.
  * Refused while an order or an exchange is still open. `confirm` must repeat the phone number.
  */
@@ -269,7 +281,12 @@ export async function eraseCustomer(staff: Staff, id: string, confirm: string) {
     const orderIds = (await tx.order.findMany({ where: { customerId: id }, select: { id: true } })).map((o) => o.id);
 
     await tx.address.deleteMany({ where: { customerId: id } });
-    await tx.wishlistItem.deleteMany({ where: { customerId: id } });
+    // Shopper accounts that placed or claimed these orders go too (sessions, addresses, wishlist).
+    const accountIds = (await tx.order.findMany({ where: { customerId: id, accountId: { not: null } }, select: { accountId: true }, distinct: ["accountId"] })).map((o) => o.accountId!);
+    if (accountIds.length) {
+      await tx.order.updateMany({ where: { accountId: { in: accountIds } }, data: { accountId: null } });
+      await tx.shopperAccount.deleteMany({ where: { id: { in: accountIds } } });
+    }
     const photoKeys = (await tx.review.findMany({ where: { customerId: id }, select: { photoKeys: true } })).flatMap((r) => r.photoKeys);
     await tx.review.deleteMany({ where: { customerId: id } });
     await tx.order.updateMany({
@@ -284,7 +301,7 @@ export async function eraseCustomer(staff: Staff, id: string, confirm: string) {
       where: { id },
       data: { name: null, email: null, phone: keepPhone ? row.phone : marker, tags: [], phoneVerifiedAt: null, erasedAt: new Date() },
     });
-    await audit(tx, { staffId: staff.id, action: "customer.erase", entity: "Customer", entityId: id, after: { orders: orderIds.length, keptOnCodBlocklist: keepPhone } });
+    await audit(tx, { staffId: staff.id, action: "customer.erase", entity: "Customer", entityId: id, after: { orders: orderIds.length, accounts: accountIds.length, keptOnCodBlocklist: keepPhone } });
     return { orders: orderIds.length, keptPhone: keepPhone, photoKeys };
   }, TX);
   // Their review photos go once the rows are gone (a failed removal is logged, never undoes the erasure).

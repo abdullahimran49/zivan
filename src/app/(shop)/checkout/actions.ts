@@ -2,6 +2,7 @@
 
 import { revalidateTag, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
+import { getAccount } from "@/lib/account/session";
 import { recordOrderPlaced } from "@/lib/analytics/record";
 import { CATALOG_TAG } from "@/lib/catalog";
 import { clientKey } from "@/lib/client-key";
@@ -139,10 +140,12 @@ export async function placeOrder(_prev: CheckoutState, form: FormData): Promise<
   const expectedTotalMinor = Number(form.get("expectedTotalMinor"));
   if (!isCartId(cartId) || !Number.isInteger(expectedTotalMinor)) return { error: "Your checkout expired. Please refresh the page.", values };
 
+  const account = await getAccount();
   let token: string;
   try {
     const order = await placeCodOrder({
       cartId,
+      accountId: account?.id ?? null,
       lines: cleanLines(lines),
       expectedTotalMinor,
       code: text(form, "code", DISCOUNT_LIMITS.code + 10) || null,

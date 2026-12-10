@@ -211,7 +211,7 @@ const sameLines = (a: { variantId: string | null; quantity: number }[], b: LineI
  * (refusing if any piece sold out meanwhile), and saves the order with a frozen copy of every name
  * and price. `expectedTotalMinor` is what the shopper saw; if prices changed, nothing is saved.
  */
-export async function placeCodOrder(input: { cartId: string; lines: LineInput[]; expectedTotalMinor: number; shopper: ShopperDetails; code?: string | null }) {
+export async function placeCodOrder(input: { cartId: string; lines: LineInput[]; expectedTotalMinor: number; shopper: ShopperDetails; code?: string | null; accountId?: string | null }) {
   const settings = await getStoreSettings();
   if (input.lines.length === 0) throw new CheckoutError("Your bag is empty.", "empty");
 
@@ -291,6 +291,8 @@ export async function placeCodOrder(input: { cartId: string; lines: LineInput[];
     const order = await tx.order.create({
       data: {
         customerId: customer.id,
+        // The signed-in shopper's account (from the session cookie, never the form).
+        accountId: input.accountId ?? null,
         shipName: shopper.name,
         shipPhone: shopper.phone,
         shipLine1: shopper.line1,

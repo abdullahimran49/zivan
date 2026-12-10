@@ -13,6 +13,7 @@ import { cities, normaliseCity } from "@/lib/pakistan";
 import { daysFor, daysText, deliveryFeeFor } from "@/lib/store-settings";
 
 type Quote = BagQuote & { expiresAt: string | null; short: string[] };
+type SavedDetails = { email: string; name: string; phone: string; line1: string; area: string; city: string };
 
 const initial: CheckoutState = {};
 
@@ -34,6 +35,34 @@ export function CheckoutView() {
   const [code, setCode] = useState<{ text: string; discount: ShopperDiscount | null; error: string | null }>({ text: "", discount: null, error: null });
   const [checkingCode, startCheckingCode] = useTransition();
   const phoneRef = useRef("");
+  const formRef = useRef<HTMLFormElement>(null);
+  // A signed-in shopper's saved details fill the empty boxes (never what was already typed).
+  const [saved, setSaved] = useState<SavedDetails | null | undefined>(undefined);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/account/checkout", { cache: "no-store", signal: controller.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { signedIn?: boolean; details?: SavedDetails } | null) => {
+        const details = d?.signedIn && d.details ? d.details : null;
+        setSaved(details);
+        // The fee follows the city: use the saved one unless a city was already typed.
+        if (details?.city) setCity((typed) => typed || details.city);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
+  const filled = useRef(false);
+  const formShown = Boolean(quote) && bag.lines.length > 0;
+  useEffect(() => {
+    const form = formRef.current;
+    if (!saved || !form || filled.current || state.values) return;
+    filled.current = true;
+    for (const key of ["name", "phone", "line1", "area", "city"] as const) {
+      const box = form.elements.namedItem(key);
+      if (box instanceof HTMLInputElement && !box.value && saved[key]) box.value = saved[key];
+    }
+    if (saved.phone && !phoneRef.current) phoneRef.current = saved.phone;
+  }, [saved, formShown, state.values]);
 
   const checkCode = (text: string) =>
     startCheckingCode(async () => {
@@ -107,6 +136,7 @@ export function CheckoutView() {
           correcting a field, putting back what they had just changed. Without the reset the boxes
           simply keep what was typed. */}
       <form
+        ref={formRef}
         onSubmit={(e) => {
           e.preventDefault();
           if (placing) return;
@@ -122,6 +152,13 @@ export function CheckoutView() {
 
         <fieldset className="space-y-5">
           <legend className="font-display text-2xl text-ink">Delivery details</legend>
+          {saved ? (
+            <p className="text-sm text-stone">Signed in as <span className="break-all text-ink">{saved.email}</span>. This order will be in your account.</p>
+          ) : saved === null ? (
+            <p className="text-sm text-stone">
+              Have an account? <Link href="/account/sign-in?next=/checkout" className="text-ink underline underline-offset-4">Sign in</Link> to fill this in and keep the order in it.
+            </p>
+          ) : null}
           <Field name="name" label="Full name" autoComplete="name" state={state} />
           <Field
             name="phone"

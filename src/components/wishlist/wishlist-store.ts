@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { emptyWishlist, parseWishlist, type Wishlist } from "@/lib/wishlist";
+import { emptyWishlist, isProductId, MAX_WISHLIST, parseWishlist, type Wishlist } from "@/lib/wishlist";
 
 /**
  * The wishlist lives in localStorage, like the bag: it survives reloads and stays in step across
@@ -56,6 +56,53 @@ function subscribe(onChange: () => void) {
 
 export function updateWishlist(change: (list: Wishlist) => Wishlist) {
   setRaw(JSON.stringify(change(read())));
+  window.dispatchEvent(new Event(CHANGE));
+}
+
+/**
+ * The account's list as this device last saw it (after its last sync), or null before the first
+ * sync. What changed on the device since then is what the next sync sends: added and removed
+ * pieces, so a piece removed on another device is not put back by this one.
+ */
+const SYNCED_KEY = "zivan-wishlist-synced";
+
+export function readSyncedSnapshot(): string[] | null {
+  try {
+    const raw = window.localStorage.getItem(SYNCED_KEY);
+    if (raw === null) return null;
+    const ids = JSON.parse(raw);
+    return Array.isArray(ids) ? ids.filter(isProductId).slice(0, MAX_WISHLIST) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSyncedSnapshot(ids: string[] | null) {
+  try {
+    if (ids === null) window.localStorage.removeItem(SYNCED_KEY);
+    else window.localStorage.setItem(SYNCED_KEY, JSON.stringify(ids));
+  } catch {
+    // blocked: the next sync merges everything again, which only ever adds
+  }
+}
+
+/** This device's list right now (outside React, for the sync's reply). */
+export const readWishlist = () => read();
+
+/**
+ * Puts a list on this device after a sync, and remembers the account's list (`accountIds`) as the
+ * last one seen. They differ when the shopper changed something while the sync was on its way.
+ */
+export function replaceWishlistFromAccount(list: Wishlist, accountIds = list.items.map((i) => i.productId)) {
+  writeSyncedSnapshot(accountIds);
+  setRaw(JSON.stringify(list));
+  window.dispatchEvent(new Event(CHANGE));
+}
+
+/** Empties this device's list (after signing out, so the next person on it does not see it). */
+export function clearDeviceWishlist() {
+  writeSyncedSnapshot(null);
+  setRaw(JSON.stringify(emptyWishlist));
   window.dispatchEvent(new Event(CHANGE));
 }
 
