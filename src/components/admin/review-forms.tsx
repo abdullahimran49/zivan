@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition, type FormEvent } from "react";
+import { createContext, useContext, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { removeReviewPhotoAction, replyToReviewAction, setReviewStatusAction, type ReviewActionResult } from "@/app/admin/(dashboard)/reviews/actions";
 import { photoUrl } from "@/lib/media/url";
@@ -34,11 +34,42 @@ function Result({ result }: { result: ReviewActionResult }) {
   return null;
 }
 
+/**
+ * Where Publish and Hide report back. A review that moves to another queue leaves the list when the
+ * page refreshes, taking its own buttons with it, so their result is shown here, above the list.
+ */
+const FlashContext = createContext<((message: string) => void) | null>(null);
+
+export function ReviewFlash({ children }: { children: ReactNode }) {
+  const [message, setMessage] = useState("");
+  return (
+    <FlashContext value={setMessage}>
+      {message && (
+        <div className="mt-6">
+          <Notice tone="success">{message}</Notice>
+        </div>
+      )}
+      {children}
+    </FlashContext>
+  );
+}
+
 type Props = { id: string; version: string };
 
 /** Publish or hide, whichever the review is not already. */
 export function StatusButtons({ id, version, status }: Props & { status: string }) {
-  const { pending, result, onSubmit } = useSubmit(setReviewStatusAction);
+  const flash = useContext(FlashContext);
+  const router = useRouter();
+  const { pending, result, onSubmit } = useSubmit(async (form) => {
+    const r = await setReviewStatusAction(form);
+    // Shown above the list, which outlives this review's card; errors stay here, by the buttons.
+    if (r.done && flash) {
+      flash(r.done);
+      router.refresh();
+      return {};
+    }
+    return r;
+  });
   return (
     <form onSubmit={onSubmit} className="space-y-3">
       <input type="hidden" name="id" value={id} />

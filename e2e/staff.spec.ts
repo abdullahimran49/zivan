@@ -37,11 +37,26 @@ async function signInWithPassword(page: Page, project: string, pw = password()) 
     await page.getByLabel("Password").fill(pw);
     await page.getByRole("button", { name: "Continue" }).click();
     if (pw !== password()) return;
-    const code = page.getByLabel("Code from your authenticator app");
+    // Next: the code box, or (before 2FA is set up) the security page.
+    const next = page.getByLabel("Code from your authenticator app").or(page.getByRole("heading", { level: 1, name: "Sign-in security" }));
     const limited = page.getByRole("alert").filter({ hasText: "Too many attempts" });
-    await expect(code.or(limited)).toBeVisible({ timeout: 30_000 });
-    if (await code.isVisible()) return;
+    await expect(next.or(limited)).toBeVisible({ timeout: 30_000 });
+    if (!(await limited.isVisible())) return;
     if (attempt === 3) throw new Error("Sign-in was still limited after three tries");
+    await page.waitForTimeout(61_000);
+  }
+}
+
+/** Enters a fresh code and signs in, waiting out the code limit (10 a minute per address) if it is hit. */
+async function enterCode(page: Page) {
+  for (let attempt = 1; ; attempt++) {
+    await page.getByLabel("Code from your authenticator app").fill(await freshCode(page));
+    await page.getByRole("button", { name: "Sign in" }).click();
+    const hello = page.getByRole("heading", { level: 1, name: /^Hello/ });
+    const limited = page.getByRole("alert").filter({ hasText: "Too many attempts" });
+    await expect(hello.or(limited)).toBeVisible({ timeout: 15_000 }); // first dashboard render after sign-in
+    if (await hello.isVisible()) return;
+    if (attempt === 3) throw new Error("The code step was still limited after three tries");
     await page.waitForTimeout(61_000);
   }
 }
@@ -62,9 +77,7 @@ async function signIn(page: Page, project: string) {
     if (await page.getByRole("heading", { level: 1, name: /^Hello/ }).isVisible()) return;
   }
   await signInWithPassword(page, project);
-  await page.getByLabel("Code from your authenticator app").fill(await freshCode(page));
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: /^Hello/ })).toBeVisible({ timeout: 15_000 });
+  await enterCode(page);
   sessions.set(project, await page.context().cookies());
 }
 
@@ -85,8 +98,7 @@ test("first sign-in sets up two-step sign-in before anything else", async ({ pag
   await expectAccessible(page);
   await attachScreenshot(page, testInfo, "staff-sign-in");
 
-  await page.getByLabel("Password").fill(password());
-  await page.getByRole("button", { name: "Continue" }).click();
+  await signInWithPassword(page, project);
   await expect(page).toHaveURL(/\/admin\/security$/);
   // Every other page sends them back here until 2FA is on.
   await page.goto("/admin/products");
@@ -115,9 +127,7 @@ test("signs in with a code, then adds, photographs and publishes a piece", async
   const project = testInfo.project.name;
   await signInWithPassword(page, project);
   await expect(page.getByLabel("Code from your authenticator app")).toBeVisible();
-  await page.getByLabel("Code from your authenticator app").fill(await freshCode(page));
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: /^Hello/ })).toBeVisible({ timeout: 15_000 }); // first dashboard render after sign-in
+  await enterCode(page);
   await expectAccessible(page);
   await attachScreenshot(page, testInfo, "staff-dashboard");
 
@@ -198,9 +208,7 @@ test("works an order from confirmation to cash received, with a packing slip", a
 
   // Staff sign in and find it waiting for confirmation.
   await signInWithPassword(page, project);
-  await page.getByLabel("Code from your authenticator app").fill(await freshCode(page));
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: /^Hello/ })).toBeVisible({ timeout: 15_000 }); // first dashboard render after sign-in
+  await enterCode(page);
   await expect(page.getByRole("region", { name: "Orders needing attention" }).getByRole("link", { name: /^To confirm/ })).toBeVisible();
   await page.goto("/admin/orders?queue=confirm");
   await expect(page.getByRole("navigation", { name: "Order queues" }).getByRole("link", { name: /^To confirm/ })).toHaveAttribute("aria-current", "page");
@@ -289,9 +297,7 @@ test("a customer finds their order, asks for a refund, and staff settle it with 
 
   // Staff deliver it.
   await signInWithPassword(page, project);
-  await page.getByLabel("Code from your authenticator app").fill(await freshCode(page));
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: /^Hello/ })).toBeVisible({ timeout: 15_000 }); // first dashboard render after sign-in
+  await enterCode(page);
   await page.goto(`/admin/orders?queue=confirm&q=${code}`);
   await page.getByRole("link", { name: new RegExp(code) }).click();
   await expect(page.getByRole("heading", { level: 1, name: `Order ${code}` })).toBeVisible();
@@ -402,9 +408,7 @@ test("reads sales, filters by period and line, and downloads safe CSV files", as
   }
 
   await signInWithPassword(page, project);
-  await page.getByLabel("Code from your authenticator app").fill(await freshCode(page));
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: /^Hello/ })).toBeVisible({ timeout: 15_000 }); // first dashboard render after sign-in
+  await enterCode(page);
   await page.getByRole("navigation", { name: "Dashboard" }).getByRole("link", { name: "Sales", exact: true }).click();
 
   await expect(page.getByRole("heading", { level: 1, name: "Sales" })).toBeVisible();
@@ -458,9 +462,7 @@ test("makes a hand-picked collection, features it in the menu, switches it to a 
   await expect(page).toHaveURL(/\/admin\/sign-in$/);
 
   await signInWithPassword(page, project);
-  await page.getByLabel("Code from your authenticator app").fill(await freshCode(page));
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: /^Hello/ })).toBeVisible({ timeout: 15_000 }); // first dashboard render after sign-in
+  await enterCode(page);
   await page.getByRole("navigation", { name: "Dashboard" }).getByRole("link", { name: "Collections", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Collections" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Bridal Silver" })).toBeVisible();

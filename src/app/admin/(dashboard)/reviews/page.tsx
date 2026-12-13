@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ReplyForm, ReviewPhoto, StatusButtons } from "@/components/admin/review-forms";
+import { ReplyForm, ReviewFlash, ReviewPhoto, StatusButtons } from "@/components/admin/review-forms";
 import { Stars } from "@/components/reviews/product-reviews";
 import { publicName } from "@/lib/catalog-types";
 import { orderCode } from "@/lib/pakistan";
@@ -66,62 +66,64 @@ export default async function ReviewsPage({ searchParams }: PageProps<"/admin/re
         <button type="submit" className="label inline-flex min-h-11 items-center border border-ink px-6 text-ink transition-colors duration-300 hover:bg-ink hover:text-paper">Show</button>
       </form>
 
-      <p className="mt-6 text-sm text-stone" role="status">
-        {total === 0 ? (query.queue === "waiting" && !query.rating && !query.photos ? "No reviews waiting. You are all caught up." : "No reviews match.") : `${total} ${total === 1 ? "review" : "reviews"}`}
-      </p>
+      <ReviewFlash>
+        <p className="mt-6 text-sm text-stone" role="status">
+          {total === 0 ? (query.queue === "waiting" && !query.rating && !query.photos ? "No reviews waiting. You are all caught up." : "No reviews match.") : `${total} ${total === 1 ? "review" : "reviews"}`}
+        </p>
 
-      {rows.length > 0 && (
-        <ul className="mt-3 space-y-4">
-          {rows.map((r) => {
-            const version = r.updatedAt.toISOString();
-            const name = r.customer?.erasedAt ? "Erased customer" : (r.customer?.name ?? "No name given");
-            return (
-              <li key={r.id} aria-labelledby={`review-${r.id}`} className="border border-line bg-paper p-4 md:p-5">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <h2 id={`review-${r.id}`} className="text-sm text-ink">
-                      <Link href={`/admin/products/${r.product.id}`} className="underline-offset-4 hover:underline">{r.product.name}</Link>
-                    </h2>
-                    <p className="mt-1 text-xs text-stone">
-                      {customers && r.customer && !r.customer.erasedAt ? <Link href={`/admin/customers/${r.customer.id}`} className="underline-offset-4 hover:underline">{name}</Link> : name}
-                      {" "}(shown as {publicName(r.customer?.erasedAt ? null : r.customer?.name)})
-                      {r.order && (
-                        <>
-                          {" · "}
-                          <Link href={`/admin/orders/${r.order.id}`} className="underline-offset-4 hover:underline">Order {orderCode(r.order.number)}</Link>
-                        </>
-                      )}
-                      {" · "}
-                      {day.format(r.createdAt)}
-                    </p>
+        {rows.length > 0 && (
+          <ul className="mt-3 space-y-4">
+            {rows.map((r) => {
+              const version = r.updatedAt.toISOString();
+              const name = r.customer?.erasedAt ? "Erased customer" : (r.customer?.name ?? "No name given");
+              return (
+                <li key={r.id} aria-labelledby={`review-${r.id}`} className="border border-line bg-paper p-4 md:p-5">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <h2 id={`review-${r.id}`} className="text-sm text-ink">
+                        <Link href={`/admin/products/${r.product.id}`} className="underline-offset-4 hover:underline">{r.product.name}</Link>
+                      </h2>
+                      <p className="mt-1 text-xs text-stone">
+                        {customers && r.customer && !r.customer.erasedAt ? <Link href={`/admin/customers/${r.customer.id}`} className="underline-offset-4 hover:underline">{name}</Link> : name}
+                        {" "}(shown as {publicName(r.customer?.erasedAt ? null : r.customer?.name)})
+                        {r.order && (
+                          <>
+                            {" · "}
+                            <Link href={`/admin/orders/${r.order.id}`} className="underline-offset-4 hover:underline">Order {orderCode(r.order.number)}</Link>
+                          </>
+                        )}
+                        {" · "}
+                        {day.format(r.createdAt)}
+                      </p>
+                    </div>
+                    <span className={`label border px-2 py-1 ${r.status === "PENDING" ? "border-gold text-ink" : r.status === "HIDDEN" ? "border-line text-stone" : "border-ink text-ink"}`}>
+                      {reviewStatusLabels[r.status as ReviewStatus]}
+                    </span>
                   </div>
-                  <span className={`label border px-2 py-1 ${r.status === "PENDING" ? "border-gold text-ink" : r.status === "HIDDEN" ? "border-line text-stone" : "border-ink text-ink"}`}>
-                    {reviewStatusLabels[r.status as ReviewStatus]}
-                  </span>
-                </div>
-                <div className="mt-3"><Stars rating={r.rating} size="md" /></div>
-                {r.title && <p className="mt-3 text-sm font-medium text-ink">{r.title}</p>}
-                <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-ink">{r.body}</p>
-                {r.photoKeys.length > 0 && (
-                  <ul aria-label="Photos" className="mt-4 flex flex-wrap gap-3">
-                    {r.photoKeys.map((key, i) => <ReviewPhoto key={key} id={r.id} version={version} photoKey={key} index={i} />)}
-                  </ul>
-                )}
-                {r.reply && (
-                  <div className="mt-4 border-l border-gold pl-4">
-                    <p className="label text-stone">Your reply{r.repliedAt ? `, ${day.format(r.repliedAt)}` : ""}</p>
-                    <p className="mt-1 whitespace-pre-line text-sm text-ink">{r.reply}</p>
+                  <div className="mt-3"><Stars rating={r.rating} size="md" /></div>
+                  {r.title && <p className="mt-3 text-sm font-medium text-ink">{r.title}</p>}
+                  <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-ink">{r.body}</p>
+                  {r.photoKeys.length > 0 && (
+                    <ul aria-label="Photos" className="mt-4 flex flex-wrap gap-3">
+                      {r.photoKeys.map((key, i) => <ReviewPhoto key={key} id={r.id} version={version} photoKey={key} index={i} />)}
+                    </ul>
+                  )}
+                  {r.reply && (
+                    <div className="mt-4 border-l border-gold pl-4">
+                      <p className="label text-stone">Your reply{r.repliedAt ? `, ${day.format(r.repliedAt)}` : ""}</p>
+                      <p className="mt-1 whitespace-pre-line text-sm text-ink">{r.reply}</p>
+                    </div>
+                  )}
+                  <div className="mt-5 grid gap-4 border-t border-line pt-4 md:grid-cols-[auto_1fr] md:items-start md:gap-8">
+                    <StatusButtons id={r.id} version={version} status={r.status} />
+                    <ReplyForm id={r.id} version={version} reply={r.reply} />
                   </div>
-                )}
-                <div className="mt-5 grid gap-4 border-t border-line pt-4 md:grid-cols-[auto_1fr] md:items-start md:gap-8">
-                  <StatusButtons id={r.id} version={version} status={r.status} />
-                  <ReplyForm id={r.id} version={version} reply={r.reply} />
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </ReviewFlash>
 
       {pages > 1 && (
         <nav aria-label="Pages" className="mt-6 flex items-center justify-between text-sm">

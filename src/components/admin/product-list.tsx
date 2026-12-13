@@ -41,70 +41,72 @@ export function ProductList({ rows, canPublish, canCollect, collections }: { row
 
   return (
     <>
-      {bulk && (
+      {bulk && rows.length > 0 && (
         <label className="mt-3 inline-flex min-h-11 cursor-pointer items-center gap-3 text-sm">
           <input type="checkbox" className="h-5 w-5 accent-ink" checked={all} onChange={() => setSelected(all ? [] : rows.map((r) => r.id))} />
           Select all on this page
         </label>
       )}
-      <ul className="mt-3 divide-y divide-line border-y border-line bg-paper">
-        {rows.map((p) => {
-          const stock = p.variants.reduce((n, v) => n + v.stock, 0);
-          const low = p.variants.some((v) => v.stock <= LOW_STOCK);
-          const prices = p.variants.map((v) => v.priceMinor);
-          const from = prices.length ? Math.min(...prices) : 0;
-          const marked = p.variants.some((v) => v.compareAtMinor && v.compareAtMinor > v.priceMinor);
-          const editable = p.variants.length > 0 && (p.status === "DRAFT" || canPublish);
-          const editing = open === p.id;
-          return (
-            <li key={p.id}>
-              <div className={`grid items-center gap-x-4 gap-y-2 px-4 py-3 ${bulk ? "grid-cols-[auto_56px_1fr]" : "grid-cols-[56px_1fr]"} md:grid-cols-[auto_56px_2fr_1fr_1fr_auto_auto] ${editing ? "bg-ivory" : ""}`}>
-                {bulk ? (
-                  <input type="checkbox" aria-label={`Select ${p.name}`} className="h-5 w-5 accent-ink" checked={ticked.includes(p.id)} onChange={() => toggle(p.id)} />
-                ) : (
-                  <span className="hidden md:block" />
-                )}
-                <PhotoThumb photo={p.photo} />
-                <span className="min-w-0">
-                  <Link href={`/admin/products/${p.id}`} className="block truncate text-ink underline-offset-4 hover:underline">{p.name}</Link>
-                  <span className="block text-xs text-stone">
-                    {p.meta}
-                    <span className="md:hidden"> · {formatPKR(from)} · {stock === 0 ? "Sold out" : `${stock} in stock`}</span>
-                  </span>
-                </span>
-                <span className="hidden text-sm md:block">
-                  {new Set(prices).size > 1 ? `from ${formatPKR(from)}` : formatPKR(from)}
-                  {marked && <span className="block text-xs text-stone">Marked down</span>}
-                </span>
-                <span className={`hidden text-sm md:block ${stock === 0 || low ? "text-alert" : ""}`}>{stock === 0 ? "Sold out" : `${stock} in stock`}</span>
-                {/* Phones: one line under the name. Wider: two cells of the row. */}
-                <span className={`flex items-center justify-between gap-3 ${bulk ? "col-start-3" : "col-start-2"} md:contents`}>
-                  <StatusBadge status={p.status} />
-                  {editable ? (
-                    <button
-                      type="button"
-                      aria-expanded={editing}
-                      aria-controls={`quick-${p.id}`}
-                      onClick={() => setOpen(editing ? null : p.id)}
-                      className="label min-h-11 px-1 text-ink underline-offset-4 hover:underline"
-                    >
-                      {editing ? "Close" : "Price & stock"}
-                      <span className="sr-only"> of {p.name}</span>
-                    </button>
+      {rows.length > 0 && (
+        <ul className="mt-3 divide-y divide-line border-y border-line bg-paper">
+          {rows.map((p) => {
+            const stock = p.variants.reduce((n, v) => n + v.stock, 0);
+            const low = p.variants.some((v) => v.stock <= LOW_STOCK);
+            const prices = p.variants.map((v) => v.priceMinor);
+            const from = prices.length ? Math.min(...prices) : 0;
+            const marked = p.variants.some((v) => v.compareAtMinor && v.compareAtMinor > v.priceMinor);
+            const editable = p.variants.length > 0 && (p.status === "DRAFT" || canPublish);
+            const editing = open === p.id;
+            return (
+              <li key={p.id}>
+                <div className={`grid items-center gap-x-4 gap-y-2 px-4 py-3 ${bulk ? "grid-cols-[auto_56px_1fr]" : "grid-cols-[56px_1fr]"} md:grid-cols-[auto_56px_2fr_1fr_1fr_auto_auto] ${editing ? "bg-ivory" : ""}`}>
+                  {bulk ? (
+                    <input type="checkbox" aria-label={`Select ${p.name}`} className="h-5 w-5 accent-ink" checked={ticked.includes(p.id)} onChange={() => toggle(p.id)} />
                   ) : (
                     <span className="hidden md:block" />
                   )}
-                </span>
-              </div>
-              {editing && (
-                <div id={`quick-${p.id}`} className="border-t border-line bg-ivory px-4 py-4">
-                  <QuickEdit row={p} onDone={() => setOpen(null)} />
+                  <PhotoThumb photo={p.photo} />
+                  <span className="min-w-0">
+                    <Link href={`/admin/products/${p.id}`} className="block truncate text-ink underline-offset-4 hover:underline">{p.name}</Link>
+                    <span className="block text-xs text-stone">
+                      {p.meta}
+                      <span className="md:hidden"> · {formatPKR(from)} · {stock === 0 ? "Sold out" : `${stock} in stock`}</span>
+                    </span>
+                  </span>
+                  <span className="hidden text-sm md:block">
+                    {new Set(prices).size > 1 ? `from ${formatPKR(from)}` : formatPKR(from)}
+                    {marked && <span className="block text-xs text-stone">Marked down</span>}
+                  </span>
+                  <span className={`hidden text-sm md:block ${stock === 0 || low ? "text-alert" : ""}`}>{stock === 0 ? "Sold out" : `${stock} in stock`}</span>
+                  {/* Phones: one line under the name. Wider: two cells of the row. */}
+                  <span className={`flex items-center justify-between gap-3 ${bulk ? "col-start-3" : "col-start-2"} md:contents`}>
+                    <StatusBadge status={p.status} />
+                    {editable ? (
+                      <button
+                        type="button"
+                        aria-expanded={editing}
+                        aria-controls={`quick-${p.id}`}
+                        onClick={() => setOpen(editing ? null : p.id)}
+                        className="label min-h-11 px-1 text-ink underline-offset-4 hover:underline"
+                      >
+                        {editing ? "Close" : "Price & stock"}
+                        <span className="sr-only"> of {p.name}</span>
+                      </button>
+                    ) : (
+                      <span className="hidden md:block" />
+                    )}
+                  </span>
                 </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+                {editing && (
+                  <div id={`quick-${p.id}`} className="border-t border-line bg-ivory px-4 py-4">
+                    <QuickEdit row={p} onDone={() => setOpen(null)} />
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
       {bulk && <BulkBar ids={ticked} canPublish={canPublish} canCollect={canCollect} collections={collections} onDone={() => setSelected([])} />}
     </>
   );

@@ -39,8 +39,14 @@ export function OrderActions({ orderId, actions, canCall, callAttempts }: { orde
   const move = (action: OrderAction) => run((form) => moveOrderAction(orderId, action, form));
   const forward = actions.filter((a) => a !== "cancel" && a !== "return");
 
+  // The last step (cash received) leaves nothing to do: still show what it did.
   if (actions.length === 0 && !canCall) {
-    return <p className="text-sm text-stone">Nothing left to do on this order.</p>;
+    return (
+      <div className="space-y-4" aria-live="polite">
+        <Result result={result} />
+        <p className="text-sm text-stone">Nothing left to do on this order.</p>
+      </div>
+    );
   }
 
   return (

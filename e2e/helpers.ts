@@ -28,8 +28,8 @@ export function watchConsole(page: Page) {
   const errors: string[] = [];
   page.on("console", (msg) => {
     if (msg.type() !== "error" || /Failed to load resource: .*404/.test(msg.text())) return;
-    // A staff sign-in refused by the shared rate limit (the tests wait it out and try again).
-    if (/status of 429/.test(msg.text()) && msg.location().url.includes("/api/auth/sign-in")) return;
+    // A staff sign-in or code refused by the shared rate limit (the tests wait it out and try again).
+    if (/status of 429/.test(msg.text()) && /\/api\/auth\/(sign-in|two-factor\/verify-totp)/.test(msg.location().url)) return;
     errors.push(msg.text());
   });
   page.on("pageerror", (err) => errors.push(err.message));
