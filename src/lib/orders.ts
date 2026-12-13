@@ -4,10 +4,11 @@ import type { Prisma } from "@/generated/prisma/client";
 import { MAX_PER_LINE } from "./bag";
 import { productHref, shapeFor, type JewelShape, type Line } from "./catalog-types";
 import { db } from "./db";
-import { getStoreSettings } from "./settings";
+import { advanceFor, scoreOrder } from "./risk";
+import { getCodRules, getStoreSettings } from "./settings";
 import { discountsFor } from "./discount-offers";
 import { discountedTotals, type ShopperDiscount } from "./discounts";
-import { deliveryFeeFor, type DeliverySettings } from "./store-settings";
+import { codAllowed, deliveryFeeFor, type DeliverySettings } from "./store-settings";
 
 /**
  * Checkout on the server: pricing a bag from the database, holding stock while the shopper checks
@@ -179,7 +180,7 @@ export async function holdStock(cartId: string, lines: LineInput[], clientKey?: 
 export class CheckoutError extends Error {
   constructor(
     message: string,
-    readonly code: "empty" | "unavailable" | "price-changed" | "cod-blocked" | "too-many-open" | "discount",
+    readonly code: "empty" | "unavailable" | "price-changed" | "cod-blocked" | "cod-limit" | "too-many-open" | "discount",
   ) {
     super(message);
   }
@@ -197,11 +198,17 @@ export type ShopperDetails = {
   giftNote?: string;
 };
 
+/** Marks the payment row that holds an order's advance delivery fee. */
+export const ADVANCE_PROVIDER = "advance";
+
 /** A shopper may have at most this many orders waiting for confirmation in a day before we ask them to message us. */
 export const MAX_OPEN_ORDERS_PER_PHONE = 3;
 
 /** A repeat submit of the same checkout within this window returns the order already placed. */
 const DUPLICATE_WINDOW_MS = 30 * 60_000;
+
+/** Cancellations that say something about the customer (not "Out of stock"), for the risk score. */
+const CUSTOMER_CANCELLATIONS = ["Customer cancelled", "Could not reach the customer", "Fake or duplicate order"];
 
 const sameLines = (a: { variantId: string | null; quantity: number }[], b: LineInput[]) =>
   a.length === b.length && b.every((l) => a.some((x) => x.variantId === l.variantId && x.quantity === l.quantity));
@@ -210,9 +217,10 @@ const sameLines = (a: { variantId: string | null; quantity: number }[], b: LineI
  * Places a cash-on-delivery order in one transaction: returns this checkout's holds, takes the stock
  * (refusing if any piece sold out meanwhile), and saves the order with a frozen copy of every name
  * and price. `expectedTotalMinor` is what the shopper saw; if prices changed, nothing is saved.
+ * The order gets its risk score here, and an advance delivery fee when the COD rules ask for one.
  */
 export async function placeCodOrder(input: { cartId: string; lines: LineInput[]; expectedTotalMinor: number; shopper: ShopperDetails; code?: string | null; accountId?: string | null }) {
-  const settings = await getStoreSettings();
+  const [settings, cod] = await Promise.all([getStoreSettings(), getCodRules()]);
   if (input.lines.length === 0) throw new CheckoutError("Your bag is empty.", "empty");
 
   return db.$transaction(async (tx) => {
@@ -240,6 +248,9 @@ export async function placeCodOrder(input: { cartId: string; lines: LineInput[];
     if (input.code && totals.codeProblem) throw new CheckoutError(totals.codeProblem, "discount");
     if (totals.totalMinor !== input.expectedTotalMinor) {
       throw new CheckoutError("The total changed while you were checking out. Please check the new total.", "price-changed");
+    }
+    if (!codAllowed(totals.totalMinor, cod)) {
+      throw new CheckoutError("Orders this size cannot be paid in cash on delivery. Please message us on WhatsApp and we will arrange it with you.", "cod-limit");
     }
 
     for (const l of priced) {
@@ -284,6 +295,23 @@ export async function placeCodOrder(input: { cartId: string; lines: LineInput[];
       });
     }
 
+    // Risk from this number's history (plan v2: flagged for staff, never blocked).
+    const [cancelled, delivered] = await Promise.all([
+      tx.order.count({ where: { customerId: customer.id, status: "CANCELLED", OR: [{ closedReason: { in: CUSTOMER_CANCELLATIONS } }, { closedReason: { startsWith: "Not confirmed within" } }] } }),
+      tx.order.count({ where: { customerId: customer.id, status: { in: ["DELIVERED", "CASH_RECEIVED"] } } }),
+    ]);
+    const risk = scoreOrder({
+      refused: customer.refusalCount,
+      cancelled,
+      delivered,
+      openOrders: open,
+      line1: shopper.line1,
+      area: shopper.area,
+      totalMinor: totals.totalMinor,
+    });
+    const silverSubtotalMinor = priced.filter((l) => l.line === "silver").reduce((sum, l) => sum + l.priceMinor * l.quantity, 0);
+    const advance = advanceFor({ score: risk.score, silverSubtotalMinor, totalMinor: totals.totalMinor }, cod);
+
     const costs = new Map(
       (await tx.variant.findMany({ where: { id: { in: priced.map((l) => l.variantId) } }, select: { id: true, costMinor: true } })).map((v) => [v.id, v.costMinor]),
     );
@@ -312,6 +340,9 @@ export async function placeCodOrder(input: { cartId: string; lines: LineInput[];
         giftWrap: shopper.giftWrap,
         giftNote: shopper.giftWrap ? shopper.giftNote : null,
         customerNote: shopper.note,
+        riskScore: risk.score,
+        riskReasons: risk.reasons,
+        advanceMinor: advance.advanceMinor,
         items: {
           create: priced.map((l) => ({
             productId: l.productId,
@@ -326,8 +357,20 @@ export async function placeCodOrder(input: { cartId: string; lines: LineInput[];
             lineTotalMinor: l.priceMinor * l.quantity,
           })),
         },
-        payments: { create: { method: "COD", status: "PENDING", amountMinor: totals.totalMinor } },
-        history: { create: { to: "NEW", actor: "customer", note: "Placed online, cash on delivery" } },
+        payments: {
+          create: [
+            { method: "COD" as const, status: "PENDING" as const, amountMinor: totals.totalMinor - advance.advanceMinor },
+            // The advance is paid by bank transfer or wallet before dispatch; staff mark it received.
+            ...(advance.advanceMinor > 0 ? [{ method: "BANK_TRANSFER" as const, status: "PENDING" as const, amountMinor: advance.advanceMinor, provider: ADVANCE_PROVIDER }] : []),
+          ],
+        },
+        history: {
+          create: {
+            to: "NEW",
+            actor: "customer",
+            note: advance.reason ? `Placed online, cash on delivery. Advance asked: ${advance.reason.toLowerCase()}` : "Placed online, cash on delivery",
+          },
+        },
       },
       select: { id: true, number: true },
     });
@@ -382,6 +425,8 @@ export async function getOrderForShopper(orderId: string) {
       discountName: true,
       totalMinor: true,
       giftWrap: true,
+      advanceMinor: true,
+      payments: { where: { provider: ADVANCE_PROVIDER }, select: { status: true }, take: 1 },
       items: { select: { id: true, name: true, variantLabel: true, quantity: true, unitPriceMinor: true, lineTotalMinor: true } },
     },
   });

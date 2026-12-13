@@ -2,9 +2,11 @@
 
 import { useActionState, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { Plus, Trash2 } from "lucide-react";
-import { saveDeliveryAction, saveShopAction, saveTemplatesAction, type SettingsFormState } from "@/app/admin/(dashboard)/settings/actions";
+import { saveCodAction, saveDeliveryAction, saveShopAction, saveTemplatesAction, type SettingsFormState } from "@/app/admin/(dashboard)/settings/actions";
 import { formatPkMobile } from "@/lib/pakistan";
 import {
+  ADVANCE_SCORE_OPTIONS,
+  COD_LIMITS,
   DELIVERY_LIMITS,
   defaultTemplates,
   fillTemplate,
@@ -13,12 +15,13 @@ import {
   TEMPLATE_KEYS,
   TEMPLATE_LABELS,
   TEMPLATE_MAX,
+  type CodRules,
   type DeliverySettings,
   type ShopInfo,
   type TemplateField,
   type Templates,
 } from "@/lib/store-settings";
-import { buttonClass, Notice, TextArea, TextField } from "./form";
+import { buttonClass, Notice, SelectField, TextArea, TextField } from "./form";
 
 /**
  * The settings forms. Each is submitted by hand (not with `action=`) so React does not reset what
@@ -267,6 +270,80 @@ function DaysFields({ prefix, legend, min, max, errorMin, errorMax, className = 
         <TextField label="To" name={`${prefix}Max`} defaultValue={String(max)} error={errorMax} inputMode="numeric" autoComplete="off" />
       </div>
     </fieldset>
+  );
+}
+
+// ─── Cash on delivery rules ──────────────────────────────────────────────────
+
+/** Rupees for a box where 0 means off: shown empty. */
+const offOrRupees = (minor: number) => (minor === 0 ? "" : rupees(minor));
+
+export function CodForm({ cod, version, notice, readOnly }: { cod: CodRules; version: string; notice?: string; readOnly?: string }) {
+  return (
+    <SettingsForm action={saveCodAction} version={version} notice={notice} readOnly={readOnly}>
+      {(f) => (
+        <>
+          <section className="space-y-4" aria-labelledby="advance-heading">
+            <h2 id="advance-heading" className="font-display text-2xl">Advance delivery fee</h2>
+            <p className="text-xs text-stone">
+              Some orders pay a small amount first, by bank transfer or wallet, before the parcel is sent. It comes off the cash the rider collects, so the customer pays the same in total. Staff confirm
+              the order once the advance arrives, or waive it.
+            </p>
+            <TextField
+              label="Advance (Rs)"
+              name="advanceFee"
+              defaultValue={offOrRupees(cod.advanceFeeMinor)}
+              error={f.advanceFee}
+              inputMode="decimal"
+              autoComplete="off"
+              className="max-w-xs"
+              hint="Leave empty to never ask for an advance."
+            />
+            <SelectField
+              label="Ask for it on"
+              name="advanceFromScore"
+              defaultValue={String(cod.advanceFromScore)}
+              error={f.advanceFromScore}
+              options={ADVANCE_SCORE_OPTIONS.map((o) => ({ value: String(o.value), label: o.label }))}
+              className="max-w-sm"
+              hint="Each order gets a risk score from the number's past refusals and cancellations, repeat orders, the address and the order's size."
+            />
+            <TextField
+              label="And on Silver orders from (Rs)"
+              name="advanceSilverFrom"
+              defaultValue={offOrRupees(cod.advanceSilverFromMinor)}
+              error={f.advanceSilverFrom}
+              inputMode="decimal"
+              autoComplete="off"
+              className="max-w-xs"
+              hint="Silver pieces worth this much or more in one order. Leave empty for never."
+            />
+            <TextArea
+              label="How to pay the advance"
+              name="advanceInstructions"
+              defaultValue={cod.advanceInstructions}
+              error={f.advanceInstructions}
+              rows={4}
+              maxLength={COD_LIMITS.instructions}
+              hint="Shown to the customer on their order page: account title, bank and IBAN, or a JazzCash or Easypaisa number. Leave empty and they are asked to message you for the details."
+            />
+          </section>
+          <section className="space-y-4" aria-labelledby="limit-heading">
+            <h2 id="limit-heading" className="font-display text-2xl">Order limit</h2>
+            <TextField
+              label="Largest cash-on-delivery order (Rs)"
+              name="maxCodOrder"
+              defaultValue={offOrRupees(cod.maxCodOrderMinor)}
+              error={f.maxCodOrder}
+              inputMode="decimal"
+              autoComplete="off"
+              className="max-w-xs"
+              hint="Bigger orders are asked to message you on WhatsApp instead. Leave empty for no limit."
+            />
+          </section>
+        </>
+      )}
+    </SettingsForm>
   );
 }
 

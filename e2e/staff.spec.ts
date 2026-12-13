@@ -29,10 +29,21 @@ async function freshCode(page: Page) {
 }
 
 async function signInWithPassword(page: Page, project: string, pw = password()) {
-  await page.goto("/admin/sign-in");
-  await page.getByLabel("Email").fill(email(project));
-  await page.getByLabel("Password").fill(pw);
-  await page.getByRole("button", { name: "Continue" }).click();
+  // Both projects share the sign-in limit (10 a minute per address): with the right password, wait
+  // out "Too many attempts" and try again, rather than wait for a code box that never comes.
+  for (let attempt = 1; ; attempt++) {
+    await page.goto("/admin/sign-in");
+    await page.getByLabel("Email").fill(email(project));
+    await page.getByLabel("Password").fill(pw);
+    await page.getByRole("button", { name: "Continue" }).click();
+    if (pw !== password()) return;
+    const code = page.getByLabel("Code from your authenticator app");
+    const limited = page.getByRole("alert").filter({ hasText: "Too many attempts" });
+    await expect(code.or(limited)).toBeVisible({ timeout: 30_000 });
+    if (await code.isVisible()) return;
+    if (attempt === 3) throw new Error("Sign-in was still limited after three tries");
+    await page.waitForTimeout(61_000);
+  }
 }
 
 /**
@@ -717,12 +728,22 @@ test("settings: refused saves keep what was typed; a delivery zone reaches check
   await attachScreenshot(page, testInfo, "admin-settings-shop");
 
   // Delivery: a typo in money is refused against its own box.
-  await page.getByRole("link", { name: "Delivery" }).click();
+  await page.getByRole("link", { name: "Delivery", exact: true }).click();
   await expect(page.getByLabel("Delivery fee (Rs)")).toHaveValue("250");
   await page.getByLabel("Delivery fee (Rs)").fill("two fifty");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByLabel("Delivery fee (Rs)")).toHaveAttribute("aria-invalid", "true");
   await expect(page.getByLabel("Delivery fee (Rs)")).toHaveValue("two fifty");
+
+  // Cash on delivery rules: a typo in money is refused against its own box, and nothing is saved.
+  await page.getByRole("link", { name: "Cash on delivery" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Advance delivery fee" })).toBeVisible();
+  await page.getByLabel("Advance (Rs)").fill("lots");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByLabel("Advance (Rs)")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByLabel("Advance (Rs)")).toHaveValue("lots");
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "admin-settings-cod");
 
   // WhatsApp messages: only the listed words can go in curly brackets; the preview fills them in.
   await page.getByRole("link", { name: "WhatsApp messages" }).click();

@@ -1,7 +1,7 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
 import { db } from "./db";
-import { parseDelivery, parseShop, parseTemplates, type DeliverySettings, type ShopInfo, type Templates } from "./store-settings";
+import { parseCod, parseDelivery, parseShop, parseTemplates, type CodRules, type DeliverySettings, type ShopInfo, type Templates } from "./store-settings";
 
 /**
  * Store-wide settings the owner changes at /admin/settings (rules in store-settings.ts; the
@@ -21,7 +21,7 @@ export type StoreSettings = {
 export const SETTINGS_TAG = "settings";
 
 /** Setting rows this file owns. The three legacy keys are read until `delivery` is first saved. */
-export const SETTING_KEYS = { delivery: "delivery", shop: "shop", templates: "whatsappTemplates" } as const;
+export const SETTING_KEYS = { delivery: "delivery", shop: "shop", templates: "whatsappTemplates", cod: "codRules" } as const;
 const LEGACY_DELIVERY_KEYS = ["deliveryFeeMinor", "freeShippingThresholdMinor", "reservationMinutes"];
 
 /** Settings with defaults for anything unset or malformed. */
@@ -49,4 +49,13 @@ export async function getTemplates(): Promise<Templates> {
   cacheLife("hours");
   const row = await db.setting.findUnique({ where: { key: SETTING_KEYS.templates } });
   return parseTemplates(row?.value);
+}
+
+/** Cash-on-delivery rules: the advance delivery fee and the COD order limit. */
+export async function getCodRules(): Promise<CodRules> {
+  "use cache";
+  cacheTag(SETTINGS_TAG);
+  cacheLife("hours");
+  const row = await db.setting.findUnique({ where: { key: SETTING_KEYS.cod } });
+  return parseCod(row?.value);
 }

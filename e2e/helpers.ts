@@ -6,6 +6,16 @@ export async function expectAccessible(page: Page) {
   // After a client-side navigation the new page's title streams in a moment after its content;
   // wait for it so axe does not report a missing title that is still on its way.
   await expect.poll(() => page.title()).not.toBe("");
+  // Fades and reveals (300–500 ms) start part-transparent; axe measuring contrast mid-fade reports
+  // text that is fine once it has arrived. Wait for every finite animation to end (looping ones never do).
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+        .map((a) => a.finished.catch(() => undefined)),
+    ),
+  );
   const results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
     .analyze();
@@ -17,7 +27,10 @@ export async function expectAccessible(page: Page) {
 export function watchConsole(page: Page) {
   const errors: string[] = [];
   page.on("console", (msg) => {
-    if (msg.type() === "error" && !/Failed to load resource: .*404/.test(msg.text())) errors.push(msg.text());
+    if (msg.type() !== "error" || /Failed to load resource: .*404/.test(msg.text())) return;
+    // A staff sign-in refused by the shared rate limit (the tests wait it out and try again).
+    if (/status of 429/.test(msg.text()) && msg.location().url.includes("/api/auth/sign-in")) return;
+    errors.push(msg.text());
   });
   page.on("pageerror", (err) => errors.push(err.message));
   return errors;

@@ -3,15 +3,17 @@ import Link from "next/link";
 import { io } from "next/cache";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { Check, CheckCircle2, Package, RefreshCcw, Star, XCircle } from "lucide-react";
+import { Check, CheckCircle2, Landmark, Package, RefreshCcw, Star, XCircle } from "lucide-react";
 import { ClearBag } from "@/components/bag/clear-bag";
 import { ButtonLink } from "@/components/ui/button-link";
 import { courierLabel } from "@/lib/admin/order-flow";
+import { contactFrom, whatsappLink } from "@/lib/contact";
 import { exchangesForShopper } from "@/lib/exchanges/exchanges";
 import { exchangeStatusLabels, reasonLabels, type ExchangeStatus } from "@/lib/exchanges/rules";
 import { formatPKR } from "@/lib/money";
 import { getOrderForShopper, verifyOrderToken } from "@/lib/orders";
 import { reviewablesForShopper } from "@/lib/reviews/reviews";
+import { getCodRules, getStoreSettings } from "@/lib/settings";
 import { ratingText, REVIEW_RULES } from "@/lib/reviews/rules";
 import { formatPkMobile, orderCode } from "@/lib/pakistan";
 
@@ -63,6 +65,9 @@ async function OrderDetails({ params, searchParams }: Pick<PageProps<"/order/[to
   const step = stepOf[order.status];
   const first = order.shipName.split(" ")[0];
   const closed = order.status === "CANCELLED" || order.status === "RETURNED_TO_ORIGIN";
+  // The advance (if any) is part of the total, paid before dispatch; the rider collects the rest.
+  const cash = order.totalMinor - order.advanceMinor;
+  const advanceDue = order.advanceMinor > 0 && order.payments[0]?.status === "PENDING" && order.status === "NEW";
 
   return (
     <>
@@ -76,16 +81,22 @@ async function OrderDetails({ params, searchParams }: Pick<PageProps<"/order/[to
         <p className="mx-auto mt-4 max-w-md text-sm leading-relaxed text-stone">
           {order.status === "NEW" && (
             <>
-              We will call or message {formatPkMobile(order.shipPhone)} to confirm your order, then send it out. Delivery takes 2–5 working days. Pay the rider {formatPKR(order.totalMinor)} in cash when it arrives.
+              We will call or message {formatPkMobile(order.shipPhone)} to confirm your order, then send it out. Delivery takes 2–5 working days. Pay the rider {formatPKR(cash)} in cash when it arrives.
             </>
           )}
-          {(order.status === "CONFIRMED" || order.status === "PACKED") && <>Your order is confirmed and being packed. Pay the rider {formatPKR(order.totalMinor)} in cash when it arrives.</>}
-          {step === 3 && <>With {courierLabel(shipment?.courier ?? "")}. Pay the rider {formatPKR(order.totalMinor)} in cash when it arrives.</>}
+          {(order.status === "CONFIRMED" || order.status === "PACKED") && <>Your order is confirmed and being packed. Pay the rider {formatPKR(cash)} in cash when it arrives.</>}
+          {step === 3 && <>With {courierLabel(shipment?.courier ?? "")}. Pay the rider {formatPKR(cash)} in cash when it arrives.</>}
           {step === 4 && shipment?.deliveredAt && <>Delivered on {longDate.format(shipment.deliveredAt)}. We hope you love it.</>}
           {order.status === "CANCELLED" && <>This order was cancelled. Nothing is owed. Message us if you think this is a mistake.</>}
           {order.status === "RETURNED_TO_ORIGIN" && <>The parcel came back to us. Message us on WhatsApp if you would still like it.</>}
         </p>
       </div>
+
+      {advanceDue && (
+        <Suspense fallback={null}>
+          <AdvanceDue orderCodeText={orderCode(order.number)} advanceMinor={order.advanceMinor} cashMinor={cash} />
+        </Suspense>
+      )}
 
       {!closed && (
         <ol aria-label="Order progress" className="mt-10 grid grid-cols-5 gap-1 text-center text-xs">
@@ -150,10 +161,27 @@ async function OrderDetails({ params, searchParams }: Pick<PageProps<"/order/[to
             <dt className="text-stone">Delivery{order.discountName && order.discountMinor === 0 && order.shippingMinor === 0 ? ` (${order.discountName})` : ""}</dt>
             <dd className="text-ink">{order.shippingMinor === 0 ? "Free" : formatPKR(order.shippingMinor)}</dd>
           </div>
-          <div className="flex justify-between border-t border-line pt-3 text-base">
-            <dt className="text-ink">Total, cash on delivery</dt>
-            <dd className="text-ink">{formatPKR(order.totalMinor)}</dd>
-          </div>
+          {order.advanceMinor > 0 ? (
+            <>
+              <div className="flex justify-between border-t border-line pt-3">
+                <dt className="text-ink">Total</dt>
+                <dd className="text-ink">{formatPKR(order.totalMinor)}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-stone">Advance, by bank transfer or wallet{order.payments[0]?.status === "PAID" ? " (received)" : ""}</dt>
+                <dd className="text-ink">−{formatPKR(order.advanceMinor)}</dd>
+              </div>
+              <div className="flex justify-between text-base">
+                <dt className="text-ink">Cash on delivery</dt>
+                <dd className="text-ink">{formatPKR(cash)}</dd>
+              </div>
+            </>
+          ) : (
+            <div className="flex justify-between border-t border-line pt-3 text-base">
+              <dt className="text-ink">Total, cash on delivery</dt>
+              <dd className="text-ink">{formatPKR(order.totalMinor)}</dd>
+            </div>
+          )}
         </dl>
       </section>
 
@@ -181,6 +209,40 @@ async function OrderDetails({ params, searchParams }: Pick<PageProps<"/order/[to
       </div>
       <p className="mt-6 text-center text-xs text-stone">Keep this page&apos;s link to see your order again, or find it any time with Track order.</p>
     </>
+  );
+}
+
+/** How to pay the advance delivery fee: the shop's payment details and a WhatsApp link for the receipt. */
+async function AdvanceDue({ orderCodeText, advanceMinor, cashMinor }: { orderCodeText: string; advanceMinor: number; cashMinor: number }) {
+  const [cod, settings] = await Promise.all([getCodRules(), getStoreSettings()]);
+  const { whatsapp } = contactFrom(settings.shop);
+  const receipt = `Assalam o alaikum, here is the advance receipt for my ZIVAN order ${orderCodeText}.`;
+  return (
+    <section aria-labelledby="advance" className="mt-10 border border-ink bg-ivory p-5 md:p-6">
+      <h2 id="advance" className="flex items-center gap-2 font-display text-2xl text-ink">
+        <Landmark className="h-5 w-5 text-gold" strokeWidth={1.5} aria-hidden /> Pay {formatPKR(advanceMinor)} in advance
+      </h2>
+      <p className="mt-3 text-sm leading-relaxed text-ink">
+        For this order we ask for {formatPKR(advanceMinor)} first, by bank transfer or wallet. It is part of your total, so you pay the rider {formatPKR(cashMinor)} on delivery. We send your
+        order out once the advance arrives.
+      </p>
+      {cod.advanceInstructions ? (
+        <p className="mt-4 whitespace-pre-line border-l-2 border-gold pl-4 text-sm text-ink">{cod.advanceInstructions}</p>
+      ) : (
+        <p className="mt-4 text-sm text-stone">Message us and we will send you the account details.</p>
+      )}
+      <p className="mt-4 text-sm text-stone">Please write {orderCodeText} in the payment note, then send us the receipt.</p>
+      {whatsapp && (
+        <a
+          href={whatsappLink(whatsapp.e164, receipt)}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="label mt-5 inline-flex min-h-12 items-center justify-center border border-ink px-8 text-ink transition-colors duration-300 hover:bg-ink hover:text-paper"
+        >
+          Send the receipt on WhatsApp<span className="sr-only"> (opens WhatsApp)</span>
+        </a>
+      )}
+    </section>
   );
 }
 
