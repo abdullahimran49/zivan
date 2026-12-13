@@ -88,7 +88,13 @@ function searchSql(q: string) {
   const like = `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
   const parts = [Prisma.sql`c.name ILIKE ${like}`, Prisma.sql`c.email ILIKE ${like}`];
   if (full) parts.push(Prisma.sql`c.phone = ${full}`);
-  else if (digits) parts.push(Prisma.sql`c.phone LIKE ${`%${digits}%`}`);
+  else if (digits) {
+    parts.push(Prisma.sql`c.phone LIKE ${`%${digits}%`}`);
+    // "0300 12…" is the start of a local number (stored as +92300 12…), but "0123456" can just as well be
+    // the last digits of one: digits typed with a leading 0 are looked for both ways.
+    const typed = q.replace(/[\s()+-]/g, "");
+    if (typed !== digits) parts.push(Prisma.sql`c.phone LIKE ${`%${typed}%`}`);
+  }
   return Prisma.sql`(${Prisma.join(parts, " OR ")})`;
 }
 
