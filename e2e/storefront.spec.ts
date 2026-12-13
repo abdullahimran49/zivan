@@ -143,3 +143,20 @@ test.describe("Product", () => {
     await expect(page.locator('meta[name="robots"][content*="noindex"]').first()).toBeAttached();
   });
 });
+
+test.describe("Search engines", () => {
+  test("the sitemap lists live pieces at clean addresses, and robots.txt keeps private pages out", async ({ request }) => {
+    const sitemap = await request.get("/sitemap.xml");
+    expect(sitemap.ok()).toBe(true);
+    expect(sitemap.headers()["content-type"]).toContain("xml");
+    const xml = await sitemap.text();
+    expect(xml).toMatch(/<loc>https?:\/\/[^<]+\/fashion\/earrings\/zara-hoops<\/loc>/);
+    expect(xml).toMatch(/<loc>https?:\/\/[^<]+\/silver\/rings<\/loc>/);
+    expect(xml).not.toMatch(/\/(admin|checkout|order\/|account)/);
+
+    const robots = await (await request.get("/robots.txt")).text();
+    expect(robots).toContain("Disallow: /admin");
+    expect(robots).toContain("Disallow: /checkout");
+    expect(robots).toMatch(/Sitemap: https?:\/\/\S+\/sitemap\.xml/);
+  });
+});
