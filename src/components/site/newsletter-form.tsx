@@ -1,18 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
+import { newsletterSignUp } from "./newsletter-actions";
 
-/**
- * Mockup form. It never puts the email in the URL; the real sign-up goes to a
- * Server Action (Resend audience) when the backend is wired.
- */
+/** Email sign-up. Sent by a Server Action (never in the URL); the address stays in the box if it is refused. */
 export function NewsletterForm() {
+  const [email, setEmail] = useState("");
+  const [website, setWebsite] = useState("");
+  const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const [pending, startTransition] = useTransition();
 
   if (done) {
     return (
       <p role="status" className="mt-8 border border-line bg-ivory px-6 py-5 text-sm text-ink">
-        Thank you. Your 10% code is on its way to your inbox.
+        Thank you. You are on the list.
       </p>
     );
   }
@@ -20,27 +22,52 @@ export function NewsletterForm() {
   return (
     <form
       method="post"
-      className="mt-8 flex flex-col gap-3 sm:flex-row"
+      noValidate
+      className="mt-8"
       onSubmit={(e) => {
         e.preventDefault();
-        setDone(true);
+        startTransition(async () => {
+          try {
+            const result = await newsletterSignUp(email, website);
+            if (result.ok) setDone(true);
+            else setError(result.error);
+          } catch {
+            setError("We could not sign you up just now. Please try again in a moment.");
+          }
+        });
       }}
     >
-      <label htmlFor="newsletter-email" className="sr-only">
-        Email address
-      </label>
-      <input
-        id="newsletter-email"
-        name="email"
-        type="email"
-        autoComplete="email"
-        required
-        placeholder="Email address"
-        className="min-h-12 flex-1 border border-line bg-paper px-4 text-sm text-ink placeholder:text-stone focus:border-ink focus:outline-none"
-      />
-      <button type="submit" className="label min-h-12 bg-ink px-8 text-paper transition-colors hover:bg-ink-soft">
-        Subscribe
-      </button>
+      <div className="flex flex-col gap-3 sm:flex-row">
+        <label htmlFor="newsletter-email" className="sr-only">
+          Email address
+        </label>
+        <input
+          id="newsletter-email"
+          name="email"
+          type="email"
+          autoComplete="email"
+          required
+          value={email}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            setError(null);
+          }}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? "newsletter-error" : undefined}
+          placeholder="Email address"
+          className="min-h-12 flex-1 border border-line bg-paper px-4 text-sm text-ink placeholder:text-stone focus:border-ink focus:outline-none aria-invalid:border-alert"
+        />
+        {/* Left empty by people; bots fill every field. */}
+        <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" value={website} onChange={(e) => setWebsite(e.target.value)} className="hidden" />
+        <button type="submit" disabled={pending} className="label min-h-12 bg-ink px-8 text-paper transition-colors hover:bg-ink-soft disabled:bg-ink-soft">
+          {pending ? "Signing up" : "Subscribe"}
+        </button>
+      </div>
+      {error && (
+        <p id="newsletter-error" role="alert" className="mt-3 text-sm text-alert">
+          {error}
+        </p>
+      )}
     </form>
   );
 }

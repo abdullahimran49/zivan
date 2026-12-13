@@ -1,18 +1,18 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { createLimiter } from "@/lib/analytics/limiter";
 import { clientKey } from "@/lib/client-key";
 import { PhotoError, removePhotoFiles, storeReviewPhoto } from "@/lib/media/photos";
 import { verifyOrderToken } from "@/lib/orders";
+import { takeLimits } from "@/lib/rate-limit";
 import { readReview, REVIEW_RULES, type ReviewErrors } from "@/lib/reviews/rules";
 import { submitReview } from "@/lib/reviews/reviews";
 
 export type ReviewFormState = { errors?: ReviewErrors };
 
 // A customer writes a review or two; these stop scripted floods and photo-upload abuse.
-const perClient = createLimiter({ limit: 10, windowMs: 60 * 60_000 });
-const perOrder = createLimiter({ limit: 15, windowMs: 60 * 60_000 });
+const PER_CLIENT = { limit: 10, windowMs: 60 * 60_000 };
+const PER_ORDER = { limit: 15, windowMs: 60 * 60_000 };
 
 /** A photo the browser already shrank; anything bigger was not sent by our form. */
 const MAX_PHOTO_BYTES = 1.25 * 1024 * 1024;
@@ -33,7 +33,7 @@ export async function submitReviewAction(token: string, itemId: string, form: Fo
   if (!read.ok || Object.keys(errors).length > 0) return { errors };
 
   const client = (await clientKey()) ?? "anonymous";
-  if (!perClient.take(client) || !perOrder.take(orderId)) return { errors: { form: "Too many tries. Please wait a while, then try again." } };
+  if (!(await takeLimits(["review:client", client, PER_CLIENT], ["review:order", orderId, PER_ORDER]))) return { errors: { form: "Too many tries. Please wait a while, then try again." } };
 
   const stored: string[] = [];
   try {

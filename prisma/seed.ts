@@ -145,6 +145,9 @@ async function main() {
       rule: extra.rule ?? Prisma.DbNull,
     };
   };
+  // Rate-limit counts (shoppers' and staff sign-in) from earlier runs: every local test comes from one address.
+  await db.rateLimit.deleteMany();
+  await db.staffRateLimit.deleteMany();
   // Collections an interrupted end-to-end run made and could not delete would crowd the menus.
   // Discounts left by interrupted end-to-end runs (before their collections: a discount keeps its collection).
   await db.discountRedemption.deleteMany({ where: { discount: { name: { startsWith: "E2E" } } } });

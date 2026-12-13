@@ -222,8 +222,13 @@ describe("data requests", () => {
     const orderIds = (await db.order.findMany({ where: { customerId: loyal.id }, select: { id: true } })).map((o) => o.id);
     const staffNote = await db.orderNote.create({ data: { orderId: orderIds[0], staffId: owner.id, body: "Lives near the mosque" } });
     const local = `0${loyal.phone.slice(3)}`;
+    const { email } = await db.customer.findUniqueOrThrow({ where: { id: loyal.id }, select: { email: true } });
+    const signup = await db.newsletterSignup.create({ data: { email: email! } });
+    const exported = await customerDataExport(owner, loyal.id);
+    expect(exported.customer.newsletter.map((n) => n.email)).toEqual([email]);
 
     const result = await eraseCustomer(owner, loyal.id, local);
+    expect(await db.newsletterSignup.findUnique({ where: { id: signup.id } })).toBeNull();
     expect(result).toEqual({ orders: 6, keptPhone: false });
 
     const c = await db.customer.findUniqueOrThrow({ where: { id: loyal.id }, include: { addresses: true } });

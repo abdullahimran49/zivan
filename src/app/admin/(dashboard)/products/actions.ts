@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { CATALOG_TAG } from "@/lib/catalog";
 import { db } from "@/lib/db";
 import { fieldErrors, formToProduct, productSchema } from "@/lib/admin/product-input";
+import { parsePkDateTime } from "@/lib/admin/schedule";
 import { bulkSummary, parseBulkRequest } from "@/lib/admin/bulk-edit";
 import { bulkProducts, ProductSaveError, quickEditProduct, saveProduct, type Intent } from "@/lib/admin/products";
 import { PhotoError, removePhotoFiles, storeProductPhoto } from "@/lib/media/photos";
@@ -18,6 +19,7 @@ export type ProductFormState = { error?: string; fields?: Record<string, string>
 const intents: Record<Intent, string> = {
   save: "Saved.",
   publish: "Saved and live on the shop.",
+  schedule: "Saved and scheduled.",
   unpublish: "Saved and hidden from the shop (draft).",
   archive: "Archived. It no longer shows on the shop.",
 };
@@ -34,7 +36,7 @@ export async function saveProductAction(form: FormData): Promise<ProductFormStat
 
   let result;
   try {
-    result = await saveProduct(staff, id, parsed.data, intent, str(form.get("updatedAt")) || null);
+    result = await saveProduct(staff, id, parsed.data, intent, str(form.get("updatedAt")) || null, intent === "schedule" ? parsePkDateTime(str(form.get("publishAt"))) : null);
   } catch (error) {
     if (error instanceof ProductSaveError) return { error: error.message, fields: error.fields };
     throw error;
@@ -136,7 +138,7 @@ export async function deletePhotoAction(mediaId: string): Promise<PhotoResult> {
     // Lock the piece so two removals at once cannot leave a live piece with no photos.
     await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${media.productId} FOR UPDATE`;
     const count = await tx.media.count({ where: { productId: media.productId } });
-    if (media.product.status === "LIVE" && count <= 1) return { error: "A live piece needs at least one photo. Add another first, or hide the piece." };
+    if ((media.product.status === "LIVE" || media.product.status === "SCHEDULED") && count <= 1) return { error: `A ${media.product.status === "LIVE" ? "live" : "scheduled"} piece needs at least one photo. Add another first, or hide the piece.` };
     await tx.media.delete({ where: { id: mediaId } });
     await audit(tx, { staffId: staff.id, action: "photo.remove", entity: "Product", entityId: media.productId, before: { key: media.key, alt: media.alt } });
     return {};

@@ -1,17 +1,14 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { createLimiter } from "@/lib/analytics/limiter";
 import { clientKey } from "@/lib/client-key";
 import { db } from "@/lib/db";
 import { orderToken } from "@/lib/orders";
 import { normalisePkMobile } from "@/lib/pakistan";
+import { takeLimits } from "@/lib/rate-limit";
 import { parseOrderNumber, TRACK_LIMITS, TRACK_NOT_FOUND } from "@/lib/track";
 
 export type TrackState = { error?: string; number?: string; phone?: string };
-
-const perClient = createLimiter(TRACK_LIMITS.perClient);
-const perOrder = createLimiter(TRACK_LIMITS.perOrder);
 
 /** Finds an order by number and the mobile it was placed with, then opens its signed page. */
 export async function trackOrderAction(_prev: TrackState, form: FormData): Promise<TrackState> {
@@ -26,7 +23,7 @@ export async function trackOrderAction(_prev: TrackState, form: FormData): Promi
   if (!phone) return { ...back, error: "Enter the mobile number you ordered with, for example 0300 1234567." };
 
   const client = (await clientKey()) ?? "anonymous";
-  if (!perClient.take(client) || !perOrder.take(String(number))) return { ...back, error: "Too many tries. Please wait 15 minutes, or message us on WhatsApp." };
+  if (!(await takeLimits(["track:client", client, TRACK_LIMITS.perClient], ["track:order", String(number), TRACK_LIMITS.perOrder]))) return { ...back, error: "Too many tries. Please wait 15 minutes, or message us on WhatsApp." };
 
   const order = await db.order.findUnique({ where: { number }, select: { id: true, shipPhone: true } });
   if (!order || order.shipPhone !== phone) return { ...back, error: TRACK_NOT_FOUND };

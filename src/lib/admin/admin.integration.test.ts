@@ -4,7 +4,7 @@ import { db } from "../db";
 import type { Staff } from "../staff/session";
 import type { Role } from "../staff/roles";
 import { productSchema } from "./product-input";
-import { ProductSaveError, saveProduct } from "./products";
+import { ProductSaveError, publishScheduled, saveProduct } from "./products";
 import { setSilverRate } from "./silver";
 import { addStaff, changeRole, resetSignIn, setActive, StaffError } from "./staff";
 
@@ -27,7 +27,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await db.auditLog.deleteMany({ where: { staffId: { in: made.staff } } });
+  await db.auditLog.deleteMany({ where: { OR: [{ staffId: { in: made.staff } }, { entityId: { in: made.products } }] } });
   await db.silverRate.deleteMany({ where: { id: { in: made.rates } } });
   await db.product.deleteMany({ where: { id: { in: made.products } } });
   await db.category.deleteMany({ where: { id: { in: [silverCat.id, fashionCat.id] } } });
@@ -125,6 +125,44 @@ describe("saving pieces", () => {
     await saveProduct(owner, p.id, editOf(p, 5), "publish", null);
     await saveProduct(owner, p.id, editOf(p, 5, { name: "A whole new name" }), "save", null);
     expect((await db.product.findUniqueOrThrow({ where: { id: p.id } })).slug).toBe(p.slug);
+  });
+
+  it("schedules a piece, then puts it live on time with an audit entry and no staff member", async () => {
+    const owner = await staff("OWNER");
+    const uploader = await staff("UPLOADER");
+    const p = await create(owner);
+    const soon = new Date(Date.now() + 60 * 60_000);
+    await expect(saveProduct(owner, p.id, editOf(p, 5), "schedule", null, soon)).rejects.toThrow(/at least one photo/);
+    await db.media.create({ data: { productId: p.id, key: `products/${p.id}/it`, width: 800, height: 1000, alt: "Front" } });
+    await expect(saveProduct(uploader, p.id, editOf(p, 5), "schedule", null, soon)).rejects.toThrow(/Only an Owner or Manager/);
+    const tooSoon = await saveProduct(owner, p.id, editOf(p, 5), "schedule", null, new Date(Date.now() + 60_000)).catch((e) => e);
+    expect(tooSoon).toBeInstanceOf(ProductSaveError);
+    expect(tooSoon.fields.publishAt).toMatch(/5 minutes/);
+
+    await saveProduct(owner, p.id, editOf(p, 5), "schedule", null, soon);
+    expect(await db.product.findUniqueOrThrow({ where: { id: p.id } })).toMatchObject({ status: "SCHEDULED", publishAt: soon });
+
+    // Not yet due: nothing moves. Due: it goes live once, however often the job runs.
+    expect((await publishScheduled(new Date())).map((m) => m.id)).not.toContain(p.id);
+    const later = new Date(soon.getTime() + 60_000);
+    expect((await publishScheduled(later)).map((m) => m.id)).toContain(p.id);
+    expect((await publishScheduled(later)).map((m) => m.id)).not.toContain(p.id);
+    expect((await db.product.findUniqueOrThrow({ where: { id: p.id } })).status).toBe("LIVE");
+    expect(await db.auditLog.findFirst({ where: { entityId: p.id, action: "product.live" } })).toMatchObject({ staffId: null });
+  });
+
+  it("leaves a scheduled piece without photos scheduled, and clears the time when it is hidden", async () => {
+    const owner = await staff("OWNER");
+    const p = await create(owner);
+    const at = new Date(Date.now() + 60 * 60_000);
+    await db.media.create({ data: { productId: p.id, key: `products/${p.id}/it`, width: 800, height: 1000, alt: "Front" } });
+    await saveProduct(owner, p.id, editOf(p, 5), "schedule", null, at);
+    await db.media.deleteMany({ where: { productId: p.id } });
+    expect((await publishScheduled(new Date(at.getTime() + 60_000))).map((m) => m.id)).not.toContain(p.id);
+    expect((await db.product.findUniqueOrThrow({ where: { id: p.id } })).status).toBe("SCHEDULED");
+
+    await saveProduct(owner, p.id, editOf(p, 5), "unpublish", null);
+    expect(await db.product.findUniqueOrThrow({ where: { id: p.id } })).toMatchObject({ status: "DRAFT", publishAt: null });
   });
 
   it("will not remove a size that has been ordered", async () => {

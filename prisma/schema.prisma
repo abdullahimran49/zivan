@@ -822,6 +822,25 @@ model StaffRateLimit {
   lastRequest BigInt
 }
 
+/// Shoppers' rate limits (track order, codes, sign-in, reviews, exchanges), shared by every server
+/// instance. Keys never hold personal data: a hashed address, an order number, a checkout id.
+model RateLimit {
+  key       String   @id
+  count     Int
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
+/// Email sign-ups from the shop's newsletter form. Nothing is sent yet; the list is kept for the shop.
+model NewsletterSignup {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  /// Where the form was (e.g. "home"), for the shop's own records.
+  source    String   @default("home")
+  createdAt DateTime @default(now())
+}
+
 /// Every admin write: who changed what, when, before and after.
 model AuditLog {
   id        String     @id @default(cuid())
