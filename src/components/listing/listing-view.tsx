@@ -3,78 +3,93 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { SlidersHorizontal, X } from "lucide-react";
 import { ProductCard } from "@/components/product/product-card";
-import { rupees } from "@/lib/money";
 import type { CatalogProduct } from "@/lib/catalog-types";
+import {
+  activeCount,
+  applyListing,
+  cleared,
+  DEFAULT_STATE,
+  facetsFor,
+  listingQuery,
+  offersNickelFree,
+  PAGE_SIZE,
+  parseListingState,
+  PRICES,
+  SORTS,
+  togglePick,
+  type Facet,
+  type FacetKey,
+  type ListingState,
+  type Price,
+  type Sort,
+} from "@/lib/listing-filters";
 
-const sorts = [
-  { value: "featured", label: "Featured" },
-  { value: "new", label: "Newest" },
-  { value: "price-asc", label: "Price, low to high" },
-  { value: "price-desc", label: "Price, high to low" },
-] as const;
-type Sort = (typeof sorts)[number]["value"];
-
-const prices = [
-  { value: "any", label: "Any price", max: Infinity },
-  { value: "3000", label: "Under Rs 3,000", max: rupees(3000) },
-  { value: "5000", label: "Under Rs 5,000", max: rupees(5000) },
-  { value: "10000", label: "Under Rs 10,000", max: rupees(10000) },
-] as const;
-type Price = (typeof prices)[number]["value"];
-
-const isPrice = (v: string | null): v is Price => prices.some((p) => p.value === v);
+/** Where the shopper was on this listing, so Back from a piece returns to the same spot. */
+const scrollKey = () => `zv-listing:${window.location.pathname}${window.location.search}`;
 
 /**
- * Filters and sort for a listing. The price band is kept in the address (?price=5000), so the
- * menu's price links open pre-filtered and a filtered view can be shared. It is read after the page
- * loads (the listing itself is cached and the same for every visitor).
+ * Filters, sort and "Load more" for a listing (rules in src/lib/listing-filters.ts). The listing
+ * itself is cached and the same for every visitor; the filters live in the address and are read
+ * once the page is interactive, so the menu's price links, shared links and Back all work.
  */
 export function ListingView({ products }: { products: CatalogProduct[] }) {
-  const [sort, setSort] = useState<Sort>("featured");
-  const [price, setPrice] = useState<Price>("any");
-  const [inStock, setInStock] = useState(false);
+  const [state, setState] = useState<ListingState>(DEFAULT_STATE);
+  const [ready, setReady] = useState(false);
   const [sheet, setSheet] = useState(false);
+  const list = useRef<HTMLUListElement>(null);
+  const focusFrom = useRef<number | null>(null);
 
   useEffect(() => {
-    const fromUrl = new URLSearchParams(window.location.search).get("price");
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the address is only readable after hydration
-    if (isPrice(fromUrl)) setPrice(fromUrl);
-  }, []);
+    setState(parseListingState(window.location.search, products));
+    setReady(true);
+  }, [products]);
 
-  const choosePrice = (value: Price) => {
-    setPrice(value);
-    const url = new URL(window.location.href);
-    if (value === "any") url.searchParams.delete("price");
-    else url.searchParams.set("price", value);
+  // Back from a piece: once the same pieces are showing again, return to where the shopper was.
+  useEffect(() => {
+    if (!ready) return;
+    const saved = Number(sessionStorage.getItem(scrollKey()));
+    sessionStorage.removeItem(scrollKey());
+    if (saved > 0) requestAnimationFrame(() => window.scrollTo(0, saved));
+    const remember = () => sessionStorage.setItem(scrollKey(), String(window.scrollY));
+    window.addEventListener("pagehide", remember);
+    return () => window.removeEventListener("pagehide", remember);
+  }, [ready]);
+
+  const update = (next: ListingState) => {
+    setState(next);
+    const url = `${window.location.pathname}${listingQuery(next)}${window.location.hash}`;
     window.history.replaceState(window.history.state, "", url);
   };
 
-  const shown = useMemo(() => {
-    const max = prices.find((p) => p.value === price)!.max;
-    const list = products.filter((p) => p.priceMinor < max && (!inStock || p.stock > 0));
-    if (sort === "new") return [...list].sort((a, b) => b.newness - a.newness);
-    if (sort === "price-asc") return [...list].sort((a, b) => a.priceMinor - b.priceMinor);
-    if (sort === "price-desc") return [...list].sort((a, b) => b.priceMinor - a.priceMinor);
-    // Featured: in-stock pieces first, keeping the merchandised order.
-    return [...list].sort((a, b) => Number(b.stock > 0) - Number(a.stock > 0));
-  }, [products, sort, price, inStock]);
-
-  const active = (price !== "any" ? 1 : 0) + (inStock ? 1 : 0);
-  const reset = () => {
-    choosePrice("any");
-    setInStock(false);
-  };
+  const shown = useMemo(() => applyListing(products, state), [products, state]);
+  const facets = useMemo(() => facetsFor(products, state), [products, state]);
+  const nickel = offersNickelFree(products, state);
+  const visible = shown.slice(0, state.show);
+  const active = activeCount(state);
   const count = `${shown.length} ${shown.length === 1 ? "piece" : "pieces"}`;
+  const reset = () => update(cleared(state));
 
-  const filters = (
-    <Filters price={price} setPrice={choosePrice} inStock={inStock} setInStock={setInStock} />
-  );
+  // After "Load more", keyboard and screen-reader users land on the first new piece.
+  useEffect(() => {
+    if (focusFrom.current === null) return;
+    const item = list.current?.children[focusFrom.current];
+    focusFrom.current = null;
+    item?.querySelector<HTMLElement>("a")?.focus();
+  }, [state.show]);
+
+  const loadMore = () => {
+    focusFrom.current = visible.length;
+    update({ ...state, show: state.show + PAGE_SIZE });
+  };
+
+  const filters = <Filters state={state} facets={facets} nickel={nickel} onChange={update} />;
 
   return (
     <div className="lg:grid lg:grid-cols-[220px_1fr] lg:gap-14">
       {/* Desktop sidebar */}
       <aside aria-label="Filters" className="hidden lg:block">
-        <div className="sticky top-28 space-y-8">
+        <div className="sticky top-28 max-h-[calc(100dvh-8rem)] space-y-8 overflow-y-auto pb-8 pr-2 [scrollbar-width:thin]">
           {filters}
           {active > 0 && (
             <button type="button" onClick={reset} className="label text-ink underline decoration-gold underline-offset-[6px]">
@@ -86,7 +101,7 @@ export function ListingView({ products }: { products: CatalogProduct[] }) {
 
       <div>
         {/* Toolbar */}
-        <div className="mb-6 flex items-center justify-between gap-4 border-b border-line py-2 lg:pb-3 lg:pt-0">
+        <div className="mb-4 flex items-center justify-between gap-4 border-b border-line py-2 lg:pb-3 lg:pt-0">
           <p className="text-xs text-stone" aria-live="polite">{count}</p>
           <button
             type="button"
@@ -100,29 +115,49 @@ export function ListingView({ products }: { products: CatalogProduct[] }) {
           <label className="hidden items-center gap-3 text-xs text-stone lg:flex">
             Sort by
             <select
-              value={sort}
-              onChange={(e) => setSort(e.target.value as Sort)}
+              value={state.sort}
+              onChange={(e) => update({ ...state, sort: e.target.value as Sort, show: PAGE_SIZE })}
               className="min-h-11 cursor-pointer border border-line bg-paper px-3 text-sm text-ink focus:border-ink"
             >
-              {sorts.map((s) => (
+              {SORTS.map((s) => (
                 <option key={s.value} value={s.value}>{s.label}</option>
               ))}
             </select>
           </label>
         </div>
 
+        {active > 0 && <ActiveFilters state={state} facets={facets} onChange={update} onClear={reset} />}
+
         {shown.length > 0 ? (
-          <ul className="grid grid-cols-2 gap-x-3 gap-y-10 md:grid-cols-3 md:gap-x-6 md:gap-y-14">
-            {shown.map((p) => (
-              <li key={p.slug}>
-                <ProductCard product={p} />
-              </li>
-            ))}
-          </ul>
+          <>
+            <ul
+              ref={list}
+              className="mt-2 grid grid-cols-2 gap-x-3 gap-y-10 md:grid-cols-3 md:gap-x-6 md:gap-y-14"
+              onClickCapture={(e) => {
+                if ((e.target as HTMLElement).closest("a")) sessionStorage.setItem(scrollKey(), String(window.scrollY));
+              }}
+            >
+              {visible.map((p) => (
+                <li key={p.slug}>
+                  <ProductCard product={p} />
+                </li>
+              ))}
+            </ul>
+            {shown.length > visible.length && (
+              <div className="mt-14 flex flex-col items-center gap-4">
+                <p className="text-xs text-stone">
+                  Showing {visible.length} of {shown.length}
+                </p>
+                <button type="button" onClick={loadMore} className="label min-h-12 border border-ink px-10 text-ink transition-colors duration-300 hover:bg-ink hover:text-paper">
+                  Load more
+                </button>
+              </div>
+            )}
+          </>
         ) : (
-          <div className="bg-ivory px-6 py-16 text-center">
+          <div className="mt-2 bg-ivory px-6 py-16 text-center">
             <p className="font-display text-2xl text-ink">Nothing matches these filters</p>
-            <p className="mt-2 text-sm text-stone">Try another price, or clear the filters to see every piece.</p>
+            <p className="mt-2 text-sm text-stone">Remove a filter, or clear them all to see every piece.</p>
             <button type="button" onClick={reset} className="label mt-6 min-h-12 bg-ink px-8 text-paper transition-colors hover:bg-ink-soft">
               Clear filters
             </button>
@@ -135,8 +170,8 @@ export function ListingView({ products }: { products: CatalogProduct[] }) {
           <fieldset>
             <legend className="label mb-4 text-stone">Sort by</legend>
             <div className="space-y-1">
-              {sorts.map((s) => (
-                <Radio key={s.value} name="sort-mobile" checked={sort === s.value} onChange={() => setSort(s.value)} label={s.label} />
+              {SORTS.map((s) => (
+                <Radio key={s.value} name="sort-mobile" checked={state.sort === s.value} onChange={() => update({ ...state, sort: s.value, show: PAGE_SIZE })} label={s.label} />
               ))}
             </div>
           </fieldset>
@@ -147,34 +182,92 @@ export function ListingView({ products }: { products: CatalogProduct[] }) {
   );
 }
 
-function Filters({
-  price,
-  setPrice,
-  inStock,
-  setInStock,
-}: {
-  price: Price;
-  setPrice: (p: Price) => void;
-  inStock: boolean;
-  setInStock: (v: boolean) => void;
-}) {
+/** Every filter that is on, each removable on its own. */
+function ActiveFilters({ state, facets, onChange, onClear }: { state: ListingState; facets: Facet[]; onChange: (s: ListingState) => void; onClear: () => void }) {
+  const chips: { key: string; label: string; remove: () => void }[] = [];
+  for (const facet of facets) {
+    for (const option of facet.options.filter((o) => o.checked)) {
+      chips.push({ key: `${facet.key}:${option.id}`, label: option.label, remove: () => onChange(togglePick(state, facet.key, option.id)) });
+    }
+  }
+  if (state.price !== "any") chips.push({ key: "price", label: PRICES.find((p) => p.value === state.price)!.label, remove: () => onChange({ ...state, price: "any", show: PAGE_SIZE }) });
+  if (state.inStock) chips.push({ key: "stock", label: "In stock", remove: () => onChange({ ...state, inStock: false, show: PAGE_SIZE }) });
+  if (state.nickelFree) chips.push({ key: "nickel", label: "Nickel-free", remove: () => onChange({ ...state, nickelFree: false, show: PAGE_SIZE }) });
+
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-2">
+      <ul aria-label="Filters on" className="contents">
+        {chips.map((c) => (
+          <li key={c.key}>
+            <button
+              type="button"
+              onClick={c.remove}
+              className="inline-flex min-h-10 items-center gap-2 rounded-full border border-ink px-4 text-sm text-ink transition-colors hover:bg-ink hover:text-paper"
+            >
+              {c.label}
+              <X className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden />
+              <span className="sr-only">(remove filter)</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <button type="button" onClick={onClear} className="label ml-1 min-h-10 text-ink underline decoration-gold underline-offset-[6px]">
+        Clear all
+      </button>
+    </div>
+  );
+}
+
+function Filters({ state, facets, nickel, onChange }: { state: ListingState; facets: Facet[]; nickel: boolean; onChange: (s: ListingState) => void }) {
   const name = useId();
+  const sizeLike = (key: FacetKey) => key === "size";
   return (
     <>
+      {facets.map((facet) => (
+        <fieldset key={facet.key}>
+          <legend className="label mb-4 text-stone">{facet.label}</legend>
+          <div className={sizeLike(facet.key) ? "grid grid-cols-3 gap-x-3" : "space-y-1"}>
+            {facet.options.map((o) => (
+              <label
+                key={o.id}
+                className={`flex min-h-11 items-center gap-3 text-sm ${o.count === 0 && !o.checked ? "cursor-not-allowed text-stone" : "cursor-pointer text-ink"}`}
+              >
+                <input
+                  type="checkbox"
+                  checked={o.checked}
+                  disabled={o.count === 0 && !o.checked}
+                  onChange={() => onChange(togglePick(state, facet.key, o.id))}
+                  className="h-4 w-4 shrink-0 accent-ink"
+                />
+                <span>
+                  {o.label}
+                  <span className="ml-1 text-xs text-stone">({o.count})</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      ))}
       <fieldset>
         <legend className="label mb-4 text-stone">Price</legend>
         <div className="space-y-1">
-          {prices.map((p) => (
-            <Radio key={p.value} name={`price-${name}`} checked={price === p.value} onChange={() => setPrice(p.value)} label={p.label} />
+          {PRICES.map((p) => (
+            <Radio key={p.value} name={`price-${name}`} checked={state.price === p.value} onChange={() => onChange({ ...state, price: p.value as Price, show: PAGE_SIZE })} label={p.label} />
           ))}
         </div>
       </fieldset>
       <fieldset>
         <legend className="label mb-4 text-stone">Availability</legend>
         <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-ink">
-          <input type="checkbox" checked={inStock} onChange={(e) => setInStock(e.target.checked)} className="h-4 w-4 accent-ink" />
+          <input type="checkbox" checked={state.inStock} onChange={(e) => onChange({ ...state, inStock: e.target.checked, show: PAGE_SIZE })} className="h-4 w-4 accent-ink" />
           In stock only
         </label>
+        {nickel && (
+          <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-ink">
+            <input type="checkbox" checked={state.nickelFree} onChange={(e) => onChange({ ...state, nickelFree: e.target.checked, show: PAGE_SIZE })} className="h-4 w-4 accent-ink" />
+            Nickel-free only
+          </label>
+        )}
       </fieldset>
     </>
   );
@@ -224,7 +317,7 @@ function FilterSheet({
       onKeyDown={(e) => {
         if (e.key === "Escape") onClose();
         if (e.key !== "Tab") return;
-        const items = e.currentTarget.querySelectorAll<HTMLElement>("button, input");
+        const items = [...e.currentTarget.querySelectorAll<HTMLElement>("button, input")].filter((el) => !(el as HTMLButtonElement).disabled);
         const first = items[0];
         const last = items[items.length - 1];
         if (e.shiftKey && document.activeElement === first) {
