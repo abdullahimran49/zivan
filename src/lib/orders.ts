@@ -9,6 +9,7 @@ import { getCodRules, getStoreSettings } from "./settings";
 import { discountsFor } from "./discount-offers";
 import { discountedTotals, type ShopperDiscount } from "./discounts";
 import { codAllowed, deliveryFeeFor, type DeliverySettings } from "./store-settings";
+import { queueMessage } from "./whatsapp/queue";
 
 /**
  * Checkout on the server: pricing a bag from the database, holding stock while the shopper checks
@@ -374,6 +375,8 @@ export async function placeCodOrder(input: { cartId: string; lines: LineInput[];
       },
       select: { id: true, number: true },
     });
+    // The WhatsApp confirmation, saved with the order so it is sent even if the send that follows fails.
+    await queueMessage(tx, order.id, "CONFIRM");
     return { ...order, duplicate: false };
   }, TX_OPTIONS);
 }

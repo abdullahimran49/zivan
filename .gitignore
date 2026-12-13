@@ -59,3 +59,5 @@ next-env.d.ts
 /.private-uploads/
 /.mail-outbox/
 /.e2e-mail/
+/.whatsapp-outbox/
+/.e2e-whatsapp/

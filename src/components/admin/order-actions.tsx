@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { addNoteAction, logCallAction, moveOrderAction, recordAdvanceAction, setCodAction, waiveAdvanceAction, type OrderActionResult } from "@/app/admin/(dashboard)/orders/actions";
+import { addNoteAction, logCallAction, moveOrderAction, recordAdvanceAction, resendWhatsAppAction, setCodAction, waiveAdvanceAction, type OrderActionResult } from "@/app/admin/(dashboard)/orders/actions";
 import { cancelReasons, courierOptions, steps, type OrderAction } from "@/lib/admin/order-flow";
 import { Notice, SelectField, SubmitButton, TextArea, TextField, buttonClass } from "./form";
 
@@ -166,5 +166,18 @@ export function AdvanceActions({ orderId, amount }: { orderId: string; amount: s
         </form>
       </Disclosure>
     </div>
+  );
+}
+
+/** Sends a failed or skipped WhatsApp message again. */
+export function ResendWhatsApp({ orderId, kind, label }: { orderId: string; kind: "CONFIRM" | "SHIPPED"; label: string }) {
+  const { result, run } = useRun();
+  return (
+    <form action={run(() => resendWhatsAppAction(orderId, kind))} className="mt-2 space-y-2">
+      <Result result={result} />
+      <SubmitButton pendingLabel="Sending…" variant="outline">
+        Send again<span className="sr-only">: {label}</span>
+      </SubmitButton>
+    </form>
   );
 }

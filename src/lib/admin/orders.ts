@@ -5,6 +5,7 @@ import { ADVANCE_PROVIDER } from "@/lib/orders";
 import { normalisePkMobile } from "@/lib/pakistan";
 import { audit } from "@/lib/staff/audit";
 import { can } from "@/lib/staff/roles";
+import { queueMessage } from "@/lib/whatsapp/queue";
 import type { Staff } from "@/lib/staff/session";
 import { canOpen, checkStepInput, ORDER_RULES, queues, queuesFor, statusLabels, steps, type OrderAction, type OrderStatus, type Queue } from "./order-flow";
 
@@ -99,6 +100,8 @@ export async function moveOrder(staff: Staff, orderId: string, action: OrderActi
             bookedAt: now,
           },
         });
+        // Courier and tracking number to the customer on WhatsApp, sent once the booking is saved.
+        await queueMessage(tx, orderId, "SHIPPED");
         break;
       }
       case "deliver":
@@ -119,6 +122,37 @@ export async function moveOrder(staff: Staff, orderId: string, action: OrderActi
     await tx.orderStatusChange.create({ data: { orderId, from, to: step.to, actor: staff.id, note } });
     await audit(tx, { staffId: staff.id, action: `order.${action}`, entity: "Order", entityId: orderId, before: { status: from }, after: { status: step.to, note, refused: input.refused || undefined } });
     return { stockChanged };
+  }, TX);
+}
+
+/**
+ * The customer tapped Confirm on the WhatsApp confirmation. Confirms an order still waiting, unless
+ * its advance is due (staff confirm it once the advance arrives). Returns what happened.
+ */
+export async function confirmByCustomer(orderId: string): Promise<"confirmed" | "advance-due" | "not-waiting"> {
+  return db.$transaction(async (tx) => {
+    const { status } = await lockOrder(tx, orderId);
+    if (status !== "NEW") return "not-waiting";
+    const advance = await tx.payment.findFirst({ where: { orderId, provider: ADVANCE_PROVIDER, status: "PENDING" }, select: { id: true } });
+    if (advance) return "advance-due";
+    await tx.order.update({ where: { id: orderId }, data: { status: "CONFIRMED", confirmedVia: "whatsapp" } });
+    await tx.orderStatusChange.create({ data: { orderId, from: "NEW", to: "CONFIRMED", actor: "customer", note: "Confirmed on WhatsApp" } });
+    return "confirmed";
+  }, TX);
+}
+
+/**
+ * The customer tapped Cancel on the WhatsApp confirmation. Only an order still waiting for
+ * confirmation is cancelled; a confirmed one is left for staff, who see the tap on the order page.
+ * Returns whether stock went back (the shop then refreshes its listings).
+ */
+export async function cancelByCustomer(orderId: string): Promise<{ cancelled: boolean; stockChanged: boolean }> {
+  return db.$transaction(async (tx) => {
+    const { status } = await lockOrder(tx, orderId);
+    if (status !== "NEW") return { cancelled: false, stockChanged: false };
+    const stockChanged = await close(tx, orderId, "CANCELLED", "Customer cancelled");
+    await tx.orderStatusChange.create({ data: { orderId, from: "NEW", to: "CANCELLED", actor: "customer", note: "Cancelled on WhatsApp" } });
+    return { cancelled: true, stockChanged };
   }, TX);
 }
 
@@ -292,6 +326,7 @@ export async function getOrderForStaff(staff: Staff, orderId: string) {
       payments: { orderBy: { createdAt: "asc" } },
       history: { orderBy: { createdAt: "asc" } },
       notes: { orderBy: { createdAt: "asc" }, include: { staff: { select: { name: true } } } },
+      whatsapp: { orderBy: { createdAt: "asc" } },
       customer: { select: { id: true, codBlocked: true, refusalCount: true, createdAt: true, erasedAt: true } },
     },
   });
