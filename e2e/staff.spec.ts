@@ -257,6 +257,66 @@ test("works an order from confirmation to cash received, with a packing slip", a
   expect(errors).toEqual([]);
 });
 
+test("records a courier payout: a report that does not add up is refused, then it settles the order", async ({ page }, testInfo) => {
+  const errors = watchConsole(page);
+  const project = testInfo.project.name;
+
+  // A delivered order, booked with PostEx.
+  await page.goto("/fashion/earrings/zara-hoops");
+  await page.getByRole("button", { name: "Add to bag" }).first().click();
+  await expect(page.getByRole("link", { name: "Bag, 1 item" })).toBeVisible();
+  await page.goto("/checkout");
+  await page.getByLabel("Full name").fill(`Payout ${project}`);
+  await page.getByLabel("Mobile number").fill(`0302 ${String(Math.floor(Math.random() * 1e7)).padStart(7, "0")}`);
+  await page.getByLabel("House number and street").fill("House 3, Street 5");
+  await page.getByLabel("City or town").fill("Lahore");
+  await page.getByRole("button", { name: /^Place order/ }).click();
+  const code = (await page.getByText(/^Order ZV-\d{5,}$/).textContent())!.replace("Order ", "");
+
+  await signIn(page, project);
+  await page.goto(`/admin/orders?queue=confirm&q=${code}`);
+  await page.getByRole("link", { name: new RegExp(code) }).click();
+  await expect(page.getByRole("heading", { level: 1, name: `Order ${code}` })).toBeVisible();
+  const orderUrl = page.url();
+  const step = async (button: string, status: string) => {
+    await page.getByRole("button", { name: button }).click();
+    await expect(page.getByRole("status").filter({ hasText: `Moved to "${status}"` })).toBeVisible();
+  };
+  await step("Confirmed with the customer", "Confirmed");
+  await step("Mark packed", "Packed");
+  const tracking = `PO-${project.toUpperCase()}-${Date.now()}`;
+  await page.getByRole("button", { name: "Booked with the courier" }).click();
+  await page.getByLabel("Tracking number").fill(tracking);
+  await step("Booked with the courier", "Booked");
+  await step("Mark delivered", "Delivered");
+
+  // The payout: Rs 2,100 collected, Rs 180 fee. Rs 1,900 received does not add up.
+  await page.getByRole("navigation", { name: "Dashboard" }).getByRole("link", { name: "Payouts" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Courier payouts" })).toBeVisible();
+  await page.getByRole("link", { name: "Record a payout" }).click();
+  await page.getByLabel("Payout reference").fill(`CPR-${project}-${Date.now()}`);
+  await page.getByLabel("Amount received (Rs)").fill("1900");
+  await page.getByLabel("Parcels in this payout").fill(`Tracking\tCOD\tFee\tTax\n${tracking}\t2100\t180\t0`);
+  await page.getByRole("button", { name: "Check the report" }).click();
+  await expect(page.getByText("The amount received is Rs 20 less than this.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save payout" })).toHaveCount(0);
+
+  await page.getByLabel("Amount received (Rs)").fill("1920");
+  await page.getByRole("button", { name: "Check the report" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Everything matches." })).toBeVisible();
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "admin-payout-check");
+  await page.getByRole("button", { name: "Save payout" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Payout recorded." })).toBeVisible();
+  await expect(page.getByRole("link", { name: code })).toBeVisible();
+  await expectAccessible(page);
+
+  await page.goto(orderUrl);
+  await expect(page.getByText("Nothing left to do on this order.")).toBeVisible();
+  await expect(page.getByRole("region", { name: "History" }).getByText(/^Courier payout CPR-/)).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("a customer finds their order, asks for a refund, and staff settle it with a private receipt", async ({ page, browser, playwright, baseURL }, testInfo) => {
   const errors = watchConsole(page);
   const project = testInfo.project.name;

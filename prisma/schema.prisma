@@ -422,8 +422,8 @@ model Payment {
 }
 
 model Shipment {
-  id               String    @id @default(cuid())
-  order            Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  id               String         @id @default(cuid())
+  order            Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
   orderId          String
   courier          String // "postex", "leopards"...
   trackingNumber   String?
@@ -433,14 +433,18 @@ model Shipment {
   withheldTaxMinor Int?
   remittedAt       DateTime? // cash received from courier
   remittanceRef    String?
+  /// The courier payout that settled this parcel (cash, fee and withheld tax from its payment report).
+  payout           CourierPayout? @relation(fields: [payoutId], references: [id], onDelete: Restrict)
+  payoutId         String?
   bookedAt         DateTime?
   deliveredAt      DateTime?
   returnedAt       DateTime?
   lastSyncedAt     DateTime?
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
 
   @@index([courier, trackingNumber])
+  @@index([payoutId])
 }
 
 model OrderStatusChange {
@@ -744,6 +748,7 @@ model StaffUser {
   silverRates      SilverRate[]
   auditLogs        AuditLog[]
   orderNotes       OrderNote[]
+  courierPayouts   CourierPayout[]
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 }
@@ -871,4 +876,27 @@ model WhatsAppMessage {
 
   @@unique([orderId, kind])
   @@index([status, createdAt])
+}
+
+/// One payment from a courier (plan v2, "COD reconciliation"): the money that reached the bank, and
+/// the parcels it settles with the cash collected, the courier's fees and the tax it withheld.
+/// cash − fees − tax = amount received, checked when it is recorded.
+model CourierPayout {
+  id          String     @id @default(cuid())
+  courier     String // "postex", "leopards"... as on Shipment
+  /// The courier's payment or report number (CPR), so a report is never recorded twice.
+  reference   String
+  receivedAt  DateTime
+  amountMinor Int // what reached the bank
+  cashMinor   Int // cash collected for the parcels
+  feesMinor   Int
+  taxMinor    Int
+  note        String?
+  staff       StaffUser  @relation(fields: [staffId], references: [id])
+  staffId     String
+  shipments   Shipment[]
+  createdAt   DateTime   @default(now())
+
+  @@unique([courier, reference])
+  @@index([receivedAt])
 }
