@@ -1,6 +1,7 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { sendEmail, type SendResult } from "@/lib/email/resend";
+import { siteUrl } from "@/lib/seo";
 import { ORDER_RULES } from "./order-flow";
 import { parsePeriod } from "./report-period";
 import { codOperations, inventory, productPerformance, summary } from "./reports";
@@ -37,10 +38,6 @@ export async function collectDailySummary(now = new Date()): Promise<DailySummar
     runningLow: stock.restock.filter((r) => r.stock > 0).length,
     cashPending: cod.cashPending,
   };
-}
-
-export function siteUrl() {
-  return process.env.NEXT_PUBLIC_SITE_URL ?? (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "http://localhost:3000");
 }
 
 /**

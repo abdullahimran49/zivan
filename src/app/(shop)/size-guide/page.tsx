@@ -5,6 +5,7 @@ import { PrintSizerButton } from "@/components/content/print-sizer-button";
 export const metadata: Metadata = {
   title: "Size guide",
   description: "Find your ring size at home with our chart and printable ring sizer, and choose a chain length.",
+  alternates: { canonical: "/size-guide" },
 };
 
 /** US ring sizes we stock (D7), with inside diameter and circumference in millimetres. */

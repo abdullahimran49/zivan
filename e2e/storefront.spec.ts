@@ -139,8 +139,13 @@ test.describe("Product", () => {
     const errors = watchConsole(page);
     await page.goto("/silver/rings/halo-band-ring");
     await expect(page.getByRole("heading", { level: 1, name: "Halo Band Ring" })).toBeVisible();
-    const jsonLd = JSON.parse((await page.locator('script[type="application/ld+json"]').textContent()) ?? "{}");
+    const blocks = (await page.locator('script[type="application/ld+json"]').allTextContents()).map((t) => JSON.parse(t));
+    const jsonLd = blocks.find((b) => b["@type"] === "Product");
     expect(jsonLd.offers).toMatchObject({ priceCurrency: "PKR", price: "4950" });
+    expect(jsonLd.url).toMatch(/^https?:\/\/[^/]+\/silver\/rings\/halo-band-ring$/);
+    // Breadcrumbs for search results: Home > Silver Jewelry > Rings > the piece.
+    const crumbs = blocks.find((b) => b["@type"] === "BreadcrumbList");
+    expect(crumbs.itemListElement.map((i: { name: string }) => i.name)).toEqual(["Home", "Silver Jewelry", "Rings", "Halo Band Ring"]);
     // Rating and reviews are read from the seeded database, not hard-coded.
     expect(jsonLd.aggregateRating).toMatchObject({ ratingValue: 4.8, reviewCount: 23 });
     await expect(page.getByRole("heading", { name: "4.8 out of 5" })).toBeVisible();
@@ -242,18 +247,34 @@ test.describe("Product", () => {
 });
 
 test.describe("Search engines", () => {
-  test("the sitemap lists live pieces at clean addresses, and robots.txt keeps private pages out", async ({ request }) => {
+  test("the sitemap lists live pieces at clean addresses, and a non-production copy keeps crawlers out", async ({ request }) => {
     const sitemap = await request.get("/sitemap.xml");
     expect(sitemap.ok()).toBe(true);
     expect(sitemap.headers()["content-type"]).toContain("xml");
-    const xml = await sitemap.text();
-    expect(xml).toMatch(/<loc>https?:\/\/[^<]+\/fashion\/earrings\/zara-hoops<\/loc>/);
-    expect(xml).toMatch(/<loc>https?:\/\/[^<]+\/silver\/rings<\/loc>/);
-    expect(xml).not.toMatch(/\/(admin|checkout|order\/|account)/);
+    const urls = [...(await sitemap.text()).matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => new URL(m[1]).pathname);
+    expect(urls).toEqual(expect.arrayContaining(["/", "/silver", "/silver/rings", "/silver/rings/halo-band-ring", "/fashion/earrings/zara-hoops", "/gifts/eid", "/size-guide"]));
+    expect(urls.filter((u) => /^\/(admin|api|checkout|account|bag|order|preview|search|track|wishlist)(\/|$)/.test(u))).toEqual([]);
+    // Collections with a page of their own elsewhere (New in, gift edits) redirect, so they are not listed.
+    expect(urls).not.toContain("/collections/new-in");
+    expect(urls).not.toContain("/collections/eid");
+    expect(new Set(urls).size).toBe(urls.length);
 
+    // The tests run a non-production build: every crawler is kept out (production rules are unit-tested).
     const robots = await (await request.get("/robots.txt")).text();
-    expect(robots).toContain("Disallow: /admin");
-    expect(robots).toContain("Disallow: /checkout");
-    expect(robots).toMatch(/Sitemap: https?:\/\/\S+\/sitemap\.xml/);
+    expect(robots).toMatch(/Disallow: \/\s*$/m);
+    expect(robots).not.toContain("Allow: /");
+  });
+
+  test("pages have one address whatever is appended, and a share image", async ({ page, request }) => {
+    await page.goto("/fashion?metal=brass&utm_source=instagram");
+    expect(new URL((await page.locator('link[rel="canonical"]').getAttribute("href"))!).pathname).toBe("/fashion");
+    await page.goto("/?utm_source=whatsapp");
+    expect(new URL((await page.locator('link[rel="canonical"]').getAttribute("href"))!).pathname).toBe("/");
+    await expect(page.locator('meta[name="robots"][content*="noindex"]')).toBeAttached();
+
+    const image = await page.locator('meta[property="og:image"]').getAttribute("content");
+    const response = await request.get(new URL(image!).pathname + new URL(image!).search);
+    expect(response.status()).toBe(200);
+    expect(response.headers()["content-type"]).toBe("image/png");
   });
 });

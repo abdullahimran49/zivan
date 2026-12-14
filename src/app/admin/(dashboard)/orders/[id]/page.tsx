@@ -3,12 +3,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Gift, Printer } from "lucide-react";
 import { StartExchangeForm } from "@/components/admin/exchange-desk";
-import { AdvanceActions, CodToggle, OrderActions, OrderNoteForm, ResendWhatsApp } from "@/components/admin/order-actions";
+import { Notice } from "@/components/admin/form";
+import { AdvanceActions, CodToggle, OrderActions, OrderNoteForm, RefundAdvance, ResendWhatsApp } from "@/components/admin/order-actions";
 import { OrderStatusBadge } from "@/components/admin/order-status";
 import { actionsFor, ageLabel, courierLabel, hoursSince, ORDER_RULES, queueOf, statusLabels } from "@/lib/admin/order-flow";
-import { siteUrl } from "@/lib/admin/daily-summary";
 import { orderMessages, templateValues } from "@/lib/admin/order-messages";
-import { getOrderForStaff } from "@/lib/admin/orders";
+import { advanceToRefund, getOrderForStaff } from "@/lib/admin/orders";
 import { whatsappLink } from "@/lib/contact";
 import { ADVANCE_PROVIDER, orderToken } from "@/lib/orders";
 import { levelFor, riskLabels } from "@/lib/risk";
@@ -18,6 +18,7 @@ import { db } from "@/lib/db";
 import { EXCHANGE_RULES, exchangeStatusLabels, openStatuses, requestable } from "@/lib/exchanges/rules";
 import { formatPKR } from "@/lib/money";
 import { formatPkMobile, orderCode } from "@/lib/pakistan";
+import { siteUrl } from "@/lib/seo";
 import { can } from "@/lib/staff/roles";
 import { requireStaff } from "@/lib/staff/session";
 
@@ -89,7 +90,7 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[id
       <div className="mt-8 grid gap-6 lg:grid-cols-[1fr_22rem] lg:items-start">
         <div className="space-y-6 lg:sticky lg:top-24 lg:col-start-2 lg:row-start-1">
           <Card title="Next step">
-            <OrderActions orderId={order.id} actions={actions} canCall={manage && order.status === "NEW"} callAttempts={order.callAttempts} />
+            <OrderActions orderId={order.id} actions={actions} canCall={manage && order.status === "NEW"} callAttempts={order.callAttempts} pending={advanceToRefund(order, advance) ? `Refund the ${formatPKR(advance!.amountMinor)} advance (below).` : undefined} />
             {order.status !== "NEW" && order.status !== "CANCELLED" && (
               <Link href={`/admin/print/slips?ids=${order.id}`} target="_blank" className="mt-4 inline-flex min-h-11 items-center gap-2 text-sm underline underline-offset-4">
                 <Printer className="h-4 w-4" aria-hidden strokeWidth={1.5} /> Print packing slip
@@ -102,8 +103,18 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[id
             <Card title="Advance">
               <p className="text-sm text-ink">
                 {formatPKR(advance.amountMinor)} by bank transfer or wallet, before the order is confirmed.{" "}
-                {advance.status === "PAID" ? `Received${advance.reference ? ` (reference ${advance.reference})` : ""}.` : "Not received yet."}
+                {advance.status === "REFUNDED"
+                  ? `Refunded (${advance.reference}).`
+                  : advance.status === "PAID"
+                    ? `Received${advance.reference ? ` (reference ${advance.reference})` : ""}.`
+                    : "Not received yet."}
               </p>
+              {advanceToRefund(order, advance) && (
+                <div className="mt-4 space-y-4">
+                  <Notice tone="error">The order was cancelled after the customer paid this advance. Send {formatPKR(advance.amountMinor)} back, then record it here.</Notice>
+                  <RefundAdvance orderId={order.id} amount={formatPKR(advance.amountMinor)} />
+                </div>
+              )}
               {advance.status === "PENDING" && order.status === "NEW" && (
                 <div className="mt-4">
                   <AdvanceActions orderId={order.id} amount={formatPKR(advance.amountMinor)} />

@@ -96,7 +96,8 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ord
                     {overdue && <Flag>Call overdue</Flag>}
                     {late && <Flag>Not shipped in {ORDER_RULES.notShippedHours} h</Flag>}
                     {o.status === "NEW" && levelFor(o.riskScore) === "high" && <Flag>High risk</Flag>}
-                    {o.status === "NEW" && o.advanceMinor > 0 && o.payments.length > 0 && <span className="label border border-ink px-2 py-1 text-[10px] text-ink">Advance due</span>}
+                    {o.status === "NEW" && o.advanceMinor > 0 && o.payments.some((p) => p.status === "PENDING") && <span className="label border border-ink px-2 py-1 text-[10px] text-ink">Advance due</span>}
+                    {o.status === "CANCELLED" && o.payments.some((p) => p.status === "PAID") && <Flag>Advance to refund</Flag>}
                     {o.callAttempts > 0 && o.status === "NEW" && <span className="text-xs text-stone">Called {o.callAttempts}×</span>}
                     {o.giftWrap && <span className="label border border-line px-2 py-1 text-[10px] text-stone">Gift</span>}
                     {(queue === "transit" || queue === "closed") && <OrderStatusBadge status={o.status} />}

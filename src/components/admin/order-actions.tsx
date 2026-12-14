@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { addNoteAction, logCallAction, moveOrderAction, recordAdvanceAction, resendWhatsAppAction, setCodAction, waiveAdvanceAction, type OrderActionResult } from "@/app/admin/(dashboard)/orders/actions";
+import { addNoteAction, logCallAction, moveOrderAction, recordAdvanceAction, refundAdvanceAction, resendWhatsAppAction, setCodAction, waiveAdvanceAction, type OrderActionResult } from "@/app/admin/(dashboard)/orders/actions";
 import { cancelReasons, courierOptions, steps, type OrderAction } from "@/lib/admin/order-flow";
 import { Notice, SelectField, SubmitButton, TextArea, TextField, buttonClass } from "./form";
 
@@ -34,7 +34,7 @@ function Disclosure({ summary, children, tone = "outline" }: { summary: string; 
   );
 }
 
-export function OrderActions({ orderId, actions, canCall, callAttempts }: { orderId: string; actions: OrderAction[]; canCall: boolean; callAttempts: number }) {
+export function OrderActions({ orderId, actions, canCall, callAttempts, pending }: { orderId: string; actions: OrderAction[]; canCall: boolean; callAttempts: number; pending?: string }) {
   const { result, run } = useRun();
   const move = (action: OrderAction) => run((form) => moveOrderAction(orderId, action, form));
   const forward = actions.filter((a) => a !== "cancel" && a !== "return");
@@ -44,7 +44,7 @@ export function OrderActions({ orderId, actions, canCall, callAttempts }: { orde
     return (
       <div className="space-y-4" aria-live="polite">
         <Result result={result} />
-        <p className="text-sm text-stone">Nothing left to do on this order.</p>
+        <p className="text-sm text-stone">{pending ?? "Nothing left to do on this order."}</p>
       </div>
     );
   }
@@ -165,6 +165,20 @@ export function AdvanceActions({ orderId, amount }: { orderId: string; amount: s
           <SubmitButton pendingLabel="Saving…" variant="outline" className="w-full">Waive it</SubmitButton>
         </form>
       </Disclosure>
+    </div>
+  );
+}
+
+/** A cancelled order's received advance: record that it went back to the customer. */
+export function RefundAdvance({ orderId, amount }: { orderId: string; amount: string }) {
+  const { result, run } = useRun();
+  return (
+    <div className="space-y-4" aria-live="polite">
+      <Result result={result} />
+      <form action={run((form) => refundAdvanceAction(orderId, form))} className="space-y-4">
+        <TextField label="Refund reference" name="reference" required maxLength={80} autoComplete="off" hint={`The transfer id of the ${amount} sent back to the customer.`} />
+        <SubmitButton pendingLabel="Saving…" className="w-full">Advance refunded</SubmitButton>
+      </form>
     </div>
   );
 }
