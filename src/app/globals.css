@@ -43,6 +43,12 @@
     -webkit-text-size-adjust: 100%;
   }
 
+  /* Search fields have their own close or submit buttons; the browser's blue clear cross is not ours. */
+  input[type="search"]::-webkit-search-cancel-button,
+  input[type="search"]::-webkit-search-decoration {
+    appearance: none;
+  }
+
   body {
     font-family: var(--font-sans);
   }

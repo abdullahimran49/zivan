@@ -6,6 +6,7 @@ import { Heart, Menu, Search, ShoppingBag, User, X } from "lucide-react";
 import { Wordmark } from "@/components/brand/logo";
 import { JewelPlaceholder } from "@/components/ui/jewel-placeholder";
 import { useBag } from "@/components/bag/bag-store";
+import { SearchPanel } from "./search-panel";
 import { itemCount } from "@/lib/bag";
 import type { JewelShape, Line } from "@/lib/catalog-types";
 
@@ -40,6 +41,21 @@ export function Header() {
   const closeButton = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const wasOpen = useRef(false);
+  const [searching, setSearching] = useState(false);
+  const searchOpener = useRef<HTMLElement | null>(null);
+
+  // The search buttons are links to /search, so search works before JavaScript loads; once it has, they open the panel.
+  const openSearch = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+    e.preventDefault();
+    searchOpener.current = e.currentTarget;
+    setOpen(null);
+    setSearching(true);
+  };
+  const closeSearch = () => {
+    setSearching(false);
+    searchOpener.current?.focus();
+  };
 
   useEffect(() => {
     document.body.style.overflow = drawer ? "hidden" : "";
@@ -86,9 +102,9 @@ export function Header() {
           <button ref={menuButton} type="button" className="-ml-2 flex h-11 w-11 items-center justify-center lg:hidden" aria-label="Open menu" aria-expanded={drawer} onClick={() => setDrawer(true)}>
             <Menu className="h-5 w-5" strokeWidth={1.25} />
           </button>
-          <button type="button" className="flex h-11 w-11 items-center justify-center lg:hidden" aria-label="Search">
+          <Link href="/search" onClick={openSearch} className="flex h-11 w-11 items-center justify-center lg:hidden" aria-label="Search" aria-haspopup="dialog">
             <Search className="h-5 w-5" strokeWidth={1.25} />
-          </button>
+          </Link>
           <nav aria-label="Main" className="hidden lg:block">
             <ul className="flex items-center gap-8">
               {menuLines.map((l) => (
@@ -123,9 +139,9 @@ export function Header() {
 
         {/* Right: icons */}
         <div className="flex items-center justify-end">
-          <button type="button" className="hidden h-11 w-11 items-center justify-center lg:flex" aria-label="Search">
+          <Link href="/search" onClick={openSearch} className="hidden h-11 w-11 items-center justify-center lg:flex" aria-label="Search" aria-haspopup="dialog">
             <Search className="h-5 w-5" strokeWidth={1.25} />
-          </button>
+          </Link>
           <Link href="/wishlist" className="hidden h-11 w-11 items-center justify-center sm:flex" aria-label="Wishlist">
             <Heart className="h-5 w-5" strokeWidth={1.25} />
           </Link>
@@ -151,6 +167,8 @@ export function Header() {
           </div>
         </div>
       )}
+
+      {searching && <SearchPanel onClose={closeSearch} />}
 
       {/* Mobile drawer */}
       {drawer && (
