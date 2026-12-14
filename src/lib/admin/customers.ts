@@ -168,8 +168,8 @@ export async function customersForExport(staff: Staff) {
 
 /** Locks the customer row and returns it, refusing erased customers. */
 async function lockCustomer(tx: Tx, id: string) {
-  const rows = await tx.$queryRaw<{ id: string; tags: string[]; updatedAt: Date; erasedAt: Date | null; phone: string; codBlocked: boolean }[]>`
-    SELECT id, tags, "updatedAt", "erasedAt", phone, "codBlocked" FROM "Customer" WHERE id = ${id} FOR UPDATE`;
+  const rows = await tx.$queryRaw<{ id: string; tags: string[]; updatedAt: Date; erasedAt: Date | null; phone: string; email: string | null; codBlocked: boolean }[]>`
+    SELECT id, tags, "updatedAt", "erasedAt", phone, email, "codBlocked" FROM "Customer" WHERE id = ${id} FOR UPDATE`;
   const row = rows[0];
   if (!row) throw new CustomerError("This customer no longer exists.");
   if (row.erasedAt) throw new CustomerError("This customer's details were erased.");
@@ -249,6 +249,8 @@ export async function customerDataExport(staff: Staff, id: string) {
       wishlist: { select: { createdAt: true, product: { select: { name: true } } } },
     },
   });
+  const emails = [customer.email, ...accounts.map((a) => a.email)].filter((e): e is string => Boolean(e));
+  const newsletter = emails.length ? await db.newsletterSignup.findMany({ where: { email: { in: emails } }, select: { email: true, source: true, createdAt: true } }) : [];
   await db.auditLog.create({ data: { staffId: staff.id, action: "customer.dataExport", entity: "Customer", entityId: id } });
   return {
     exportedAt: new Date().toISOString(),
@@ -258,6 +260,7 @@ export async function customerDataExport(staff: Staff, id: string) {
       ...customer,
       reviews: customer.reviews.map((r) => ({ piece: r.product.name, rating: r.rating, title: r.title, body: r.body, createdAt: r.createdAt })),
       accounts: accounts.map((a) => ({ ...a, wishlist: a.wishlist.map((w) => ({ piece: w.product.name, addedAt: w.createdAt })) })),
+      newsletter,
     },
   };
 }
@@ -289,6 +292,10 @@ export async function eraseCustomer(staff: Staff, id: string, confirm: string) {
     await tx.address.deleteMany({ where: { customerId: id } });
     // Shopper accounts that placed or claimed these orders go too (sessions, addresses, wishlist).
     const accountIds = (await tx.order.findMany({ where: { customerId: id, accountId: { not: null } }, select: { accountId: true }, distinct: ["accountId"] })).map((o) => o.accountId!);
+    // Newsletter sign-ups under the customer's email or their accounts' emails.
+    const accountEmails = accountIds.length ? (await tx.shopperAccount.findMany({ where: { id: { in: accountIds } }, select: { email: true } })).map((a) => a.email) : [];
+    const emails = [row.email, ...accountEmails].filter((e): e is string => Boolean(e));
+    if (emails.length) await tx.newsletterSignup.deleteMany({ where: { email: { in: emails } } });
     if (accountIds.length) {
       await tx.order.updateMany({ where: { accountId: { in: accountIds } }, data: { accountId: null } });
       await tx.shopperAccount.deleteMany({ where: { id: { in: accountIds } } });

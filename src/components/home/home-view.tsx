@@ -230,7 +230,7 @@ function Newsletter() {
   return (
     <section className="mx-auto max-w-[1440px] px-4 py-20 md:px-10 md:py-28">
       <div className="mx-auto max-w-xl text-center">
-        <h2 className="font-display text-3xl font-light text-ink md:text-4xl">10% off your first order</h2>
+        <h2 className="font-display text-3xl font-light text-ink md:text-4xl">Hear about new pieces first</h2>
         <p className="mt-3 text-sm text-stone">New arrivals, private sales and care tips. No spam.</p>
         <NewsletterForm />
       </div>

@@ -13,6 +13,7 @@ export const metadata: Metadata = { title: "Edit piece" };
 const notices: Record<string, string> = {
   save: "Saved.",
   publish: "Saved and live on the shop.",
+  schedule: "Saved and scheduled. It goes live on its own at the time shown.",
   unpublish: "Saved and hidden from the shop (draft).",
   archive: "Archived. It no longer shows on the shop.",
 };
@@ -54,6 +55,7 @@ export default async function EditProductPage({ params, searchParams }: PageProp
             product={{
               ...product,
               updatedAt: product.updatedAt.toISOString(),
+              publishAt: product.publishAt?.toISOString() ?? null,
               variants: product.variants.map((v) => ({ ...v, costMinor: canSeeCost ? v.costMinor : null })),
             }}
             categories={categories}

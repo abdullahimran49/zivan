@@ -8,6 +8,7 @@ import { can } from "@/lib/staff/roles";
 import type { Staff } from "@/lib/staff/session";
 import { canBulk, endMarkdownVariant, markdownVariant, parseQuickEdit, type BulkOutcome, type BulkRequest } from "./bulk-edit";
 import { addPieces, CollectionError } from "./collections";
+import { scheduleError } from "./schedule";
 import { MAX_STOCK, nextSku, skuPrefix, slugify, type ProductInput } from "./product-input";
 
 /**
@@ -15,7 +16,7 @@ import { MAX_STOCK, nextSku, skuPrefix, slugify, type ProductInput } from "./pro
  * Callers (server actions) check the session, then refresh the storefront with updateTag(CATALOG_TAG).
  */
 
-export type Intent = "save" | "publish" | "unpublish" | "archive";
+export type Intent = "save" | "publish" | "schedule" | "unpublish" | "archive";
 
 export class ProductSaveError extends Error {
   constructor(
@@ -51,11 +52,15 @@ function nextStatus(staff: Staff, current: Prisma.ProductGetPayload<object>["sta
     throw new ProductSaveError("Only an Owner or Manager can change a piece that is live, scheduled or archived.");
   }
   if (intent === "save") return current ?? "DRAFT";
-  if (!publisher) throw new ProductSaveError("Only an Owner or Manager can publish, hide or archive pieces.");
-  return intent === "publish" ? "LIVE" : intent === "unpublish" ? "DRAFT" : "ARCHIVED";
+  if (!publisher) throw new ProductSaveError("Only an Owner or Manager can publish, schedule, hide or archive pieces.");
+  return intent === "publish" ? "LIVE" : intent === "schedule" ? "SCHEDULED" : intent === "unpublish" ? "DRAFT" : "ARCHIVED";
 }
 
-export async function saveProduct(staff: Staff, productId: string | null, input: ProductInput, intent: Intent, updatedAtWas: string | null) {
+/**
+ * Saves a piece. `publishAt` is the go-live time for intent "schedule" (Pakistan time, already parsed);
+ * a scheduled piece goes live through `publishScheduled`, run by a cron job.
+ */
+export async function saveProduct(staff: Staff, productId: string | null, input: ProductInput, intent: Intent, updatedAtWas: string | null, publishAt: Date | null = null) {
   const seeCost = can(staff.role, "catalog.cost");
 
   try {
@@ -70,11 +75,21 @@ export async function saveProduct(staff: Staff, productId: string | null, input:
       if (!category || category.line !== input.line) throw new ProductSaveError("Choose a category from this line.", { categoryId: "Choose a category from this line." });
 
       const status = nextStatus(staff, before?.status ?? null, intent);
-      if (status === "LIVE" && before?.status !== "LIVE") {
+      if ((status === "LIVE" && before?.status !== "LIVE") || intent === "schedule") {
         const photos = before?.media ?? [];
-        if (photos.length === 0) throw new ProductSaveError("Add at least one photo before putting this piece live.");
-        if (photos.some((m) => !m.alt.trim())) throw new ProductSaveError("Describe every photo (alt text) before putting this piece live.");
+        const doing = intent === "schedule" ? "scheduling this piece" : "putting this piece live";
+        if (photos.length === 0) throw new ProductSaveError(`Add at least one photo before ${doing}.`);
+        if (photos.some((m) => !m.alt.trim())) throw new ProductSaveError(`Describe every photo (alt text) before ${doing}.`);
       }
+      if (intent === "schedule") {
+        if (before?.status === "LIVE") throw new ProductSaveError("This piece is already live. Hide it first if it should go live again later.");
+        const problem = scheduleError(publishAt);
+        if (problem) throw new ProductSaveError(problem, { publishAt: problem });
+      }
+      // Go-live time: set when scheduled; "now" when a scheduled piece is put live early (it orders "New in");
+      // cleared when a piece is hidden or archived. Otherwise unchanged.
+      const goLive =
+        intent === "schedule" ? { publishAt } : status === "LIVE" && before?.status === "SCHEDULED" ? { publishAt: new Date() } : status === "DRAFT" || status === "ARCHIVED" ? { publishAt: null } : {};
 
       let rate: number | null = null;
       if (input.pricingMode === "SILVER_RATE") {
@@ -105,6 +120,7 @@ export async function saveProduct(staff: Staff, productId: string | null, input:
         inTheBox: input.inTheBox,
         seoTitle: input.seoTitle,
         seoDescription: input.seoDescription,
+        ...goLive,
       } satisfies Prisma.ProductUncheckedUpdateInput;
 
       const product = before ? await tx.product.update({ where: { id: before.id }, data }) : await tx.product.create({ data });
@@ -322,7 +338,8 @@ export async function bulkProducts(staff: Staff, request: BulkRequest): Promise<
         }
       }
       for (const v of prices) await tx.variant.update({ where: { id: v.id }, data: { priceMinor: v.priceMinor, compareAtMinor: v.compareAtMinor } });
-      await tx.product.update({ where: { id: p.id }, data: { status, updatedAt: new Date() } });
+      const goLive = status === p.status ? {} : status === "LIVE" ? (p.status === "SCHEDULED" ? { publishAt: new Date() } : {}) : { publishAt: null };
+      await tx.product.update({ where: { id: p.id }, data: { status, updatedAt: new Date(), ...goLive } });
       await audit(tx, {
         staffId: staff.id,
         action: `product.bulk.${request.action}`,
@@ -354,3 +371,22 @@ async function bulkAddToCollection(staff: Staff, request: BulkRequest): Promise<
 /** Hand-picked collections pieces can be added to from the products list. */
 export const getHandPickedCollections = () =>
   db.collection.findMany({ where: { kind: "MANUAL" }, orderBy: { name: "asc" }, select: { id: true, name: true } });
+
+/**
+ * Puts live every scheduled piece whose time has come (run by /api/cron/publish-scheduled). Safe to
+ * run twice: a piece only moves while it is still scheduled, and one with no photo stays scheduled.
+ * Each piece gets an audit entry with no staff member (the shop did it). Returns the pieces moved.
+ */
+export async function publishScheduled(now = new Date()) {
+  return db.$transaction(async (tx) => {
+    const moved = await tx.$queryRaw<{ id: string; name: string; publishAt: Date }[]>`
+      UPDATE "Product" p SET status = 'LIVE', "updatedAt" = now()
+      WHERE p.status = 'SCHEDULED' AND p."publishAt" <= ${now}
+        AND EXISTS (SELECT 1 FROM "Media" m WHERE m."productId" = p.id)
+      RETURNING p.id, p.name, p."publishAt"`;
+    for (const p of moved) {
+      await audit(tx, { staffId: null, action: "product.live", entity: "Product", entityId: p.id, before: { status: "SCHEDULED" }, after: { status: "LIVE", scheduledFor: p.publishAt } });
+    }
+    return moved;
+  }, TX);
+}

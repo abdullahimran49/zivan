@@ -6,8 +6,8 @@ import { accountOrders, claimOrder, deleteAccount, deleteAddress, saveAddress, s
 import { maskEmail, normaliseCode, normaliseEmail, safeNext, type AddressErrors } from "@/lib/account/rules";
 import { endSession, getAccount, refreshSessionCookie } from "@/lib/account/session";
 import { startSignIn, verifyCode, verifyLink } from "@/lib/account/sign-in";
-import { createLimiter } from "@/lib/analytics/limiter";
 import { clientKey } from "@/lib/client-key";
+import { takeLimits } from "@/lib/rate-limit";
 import { parseOrderNumber, TRACK_LIMITS } from "@/lib/track";
 
 const str = (form: FormData, key: string, max = 200) => {
@@ -16,11 +16,9 @@ const str = (form: FormData, key: string, max = 200) => {
 };
 const ID = /^[a-z0-9]{10,40}$/;
 
-// Per address, in this server's memory. The per-email limits live in the database (sign-in.ts).
-const sendLimit = createLimiter({ limit: 10, windowMs: 60 * 60_000 });
-const codeLimit = createLimiter({ limit: 20, windowMs: 15 * 60_000 });
-const claimClient = createLimiter(TRACK_LIMITS.perClient);
-const claimOrderLimit = createLimiter(TRACK_LIMITS.perOrder);
+// Per address, shared by every server. The per-email limits are counted in sign-in.ts.
+const SEND_LIMIT = { limit: 10, windowMs: 60 * 60_000 };
+const CODE_LIMIT = { limit: 20, windowMs: 15 * 60_000 };
 
 const client = async () => (await clientKey()) ?? "anonymous";
 
@@ -39,7 +37,7 @@ export async function signInAction(_prev: SignInState, form: FormData): Promise<
     if (!email) return { step: "email", error: "Enter your email address again." };
     const back = { step: "code" as const, email, masked: maskEmail(email) };
     if (!code) return { ...back, error: "Enter the 6-digit code from the email." };
-    if (!codeLimit.take(await client())) return { ...back, error: "Too many tries. Please wait 15 minutes." };
+    if (!(await takeLimits(["signin:code", await client(), CODE_LIMIT]))) return { ...back, error: "Too many tries. Please wait 15 minutes." };
     const result = await verifyCode(email, code, next);
     if (!result.ok) return { ...back, error: result.error };
     redirect(result.next);
@@ -47,7 +45,7 @@ export async function signInAction(_prev: SignInState, form: FormData): Promise<
 
   const email = normaliseEmail(str(form, "email", 300));
   if (!email) return { step: "email", error: "Enter your email address, like name@example.com." };
-  if (!sendLimit.take(await client())) return { step: "email", email, error: "Too many emails from here. Please wait an hour." };
+  if (!(await takeLimits(["signin:send", await client(), SEND_LIMIT]))) return { step: "email", email, error: "Too many emails from here. Please wait an hour." };
   const sent = await startSignIn(email, next);
   if (!sent.ok) {
     const error =
@@ -90,7 +88,7 @@ export async function claimOrderAction(_prev: ClaimState, form: FormData): Promi
   const back = { number: str(form, "number", 30), phone: str(form, "phone", 30) };
   const number = parseOrderNumber(back.number);
   if (!number) return { ...back, error: "Enter your order number, for example ZV-10042." };
-  if (!claimClient.take(await client()) || !claimOrderLimit.take(String(number))) return { ...back, error: "Too many tries. Please wait 15 minutes." };
+  if (!(await takeLimits(["claim:client", await client(), TRACK_LIMITS.perClient], ["claim:order", String(number), TRACK_LIMITS.perOrder]))) return { ...back, error: "Too many tries. Please wait 15 minutes." };
   const result = await claimOrder(account.id, number, back.phone);
   if (!result.ok) return { ...back, error: result.error };
   revalidatePath("/account");

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, useTransition, type FormEvent } from "reac
 import { Plus, Trash2 } from "lucide-react";
 import { saveProductAction, type ProductFormState } from "@/app/admin/(dashboard)/products/actions";
 import { MAX_VARIANTS, gramsValue, rupeesValue } from "@/lib/admin/product-input";
+import { formatPkDateTime, pkDateTimeInput } from "@/lib/admin/schedule";
 import { formatPKR } from "@/lib/money";
 import { Checkbox, Notice, SelectField, TextArea, TextField, buttonClass } from "./form";
 
@@ -12,6 +13,8 @@ export type EditorProduct = {
   id: string;
   updatedAt: string;
   status: "DRAFT" | "LIVE" | "SCHEDULED" | "ARCHIVED";
+  /** ISO time a scheduled piece goes live. */
+  publishAt: string | null;
   slug: string;
   name: string;
   line: "SILVER" | "FASHION";
@@ -283,6 +286,33 @@ export function ProductEditor({
             </a>
           )}
         </div>
+
+        {canPublish && product && (product.status === "DRAFT" || product.status === "SCHEDULED") && (
+          <div className="border border-line bg-paper p-5 sm:p-6">
+            <h2 className="font-display text-2xl">Schedule</h2>
+            {product.status === "SCHEDULED" && product.publishAt ? (
+              <p className="mt-1 text-sm text-ink">Goes live on its own on {formatPkDateTime(new Date(product.publishAt))} (Pakistan time).</p>
+            ) : (
+              <p className="mt-1 text-sm text-stone">Choose when this piece should go live. It appears on the shop on its own at that time.</p>
+            )}
+            <TextField
+              label="Go live on (Pakistan time)"
+              name="publishAt"
+              type="datetime-local"
+              defaultValue={product.publishAt ? pkDateTimeInput(new Date(product.publishAt)) : ""}
+              error={err("publishAt")}
+              className="mt-4 max-w-xs"
+            />
+            <div className="mt-4 flex flex-wrap gap-3">
+              <button type="submit" value="schedule" className={buttonClass("outline")}>
+                {product.status === "SCHEDULED" ? "Change the time" : "Schedule"}
+              </button>
+              {product.status === "SCHEDULED" && (
+                <button type="submit" value="unpublish" className={buttonClass("outline")}>Cancel the schedule</button>
+              )}
+            </div>
+          </div>
+        )}
 
         {canPublish && product && product.status !== "ARCHIVED" && (
           <div className="border border-line bg-paper p-5 sm:p-6">

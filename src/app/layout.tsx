@@ -1,20 +1,6 @@
 import type { Metadata, Viewport } from "next";
-import { Cormorant_Garamond, Jost } from "next/font/google";
+import { fontClasses } from "./fonts";
 import "./globals.css";
-
-const cormorant = Cormorant_Garamond({
-  variable: "--font-cormorant",
-  subsets: ["latin"],
-  weight: ["300", "400", "500"],
-  style: ["normal", "italic"],
-  display: "swap",
-});
-
-const jost = Jost({
-  variable: "--font-jost",
-  subsets: ["latin"],
-  display: "swap",
-});
 
 export const metadata: Metadata = {
   // Absolute base for canonical and social links. Vercel sets VERCEL_PROJECT_PRODUCTION_URL; override with NEXT_PUBLIC_SITE_URL.
@@ -36,7 +22,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${cormorant.variable} ${jost.variable} antialiased`}>
+    <html lang="en" className={fontClasses}>
       <body className="flex min-h-dvh flex-col">{children}</body>
     </html>
   );

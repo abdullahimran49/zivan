@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 import { E2E_WHATSAPP_SECRET, E2E_WHATSAPP_VERIFY_TOKEN } from "./e2e/whatsapp-keys";
 
-const PORT = 3100;
+// E2E_PORT runs the suite beside another server already on 3100 (another checkout's tests).
+const PORT = Number(process.env.E2E_PORT) || 3100;
 
 /**
  * Whether the production build in .next is newer than everything it is built from, so a local

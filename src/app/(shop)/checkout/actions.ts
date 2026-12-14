@@ -7,7 +7,7 @@ import { getAccount } from "@/lib/account/session";
 import { recordOrderPlaced } from "@/lib/analytics/record";
 import { CATALOG_TAG } from "@/lib/catalog";
 import { clientKey } from "@/lib/client-key";
-import { createLimiter } from "@/lib/analytics/limiter";
+import { takeLimits } from "@/lib/rate-limit";
 import { db } from "@/lib/db";
 import { discountsFor } from "@/lib/discount-offers";
 import { DISCOUNT_LIMITS, type ShopperDiscount } from "@/lib/discounts";
@@ -52,7 +52,7 @@ async function quote(lines: PricedLine[]): Promise<BagQuote> {
 }
 
 // Guessing codes is slow: a few tries a minute per address, and per checkout.
-const codeTries = createLimiter({ limit: 8, windowMs: 60_000 });
+const CODE_TRIES = { limit: 8, windowMs: 60_000 };
 
 export type CodeResult = { discount: ShopperDiscount; error?: undefined } | { discount?: undefined; error: string };
 
@@ -65,7 +65,10 @@ export async function applyCode(cartId: unknown, rawLines: unknown, rawCode: unk
   if (!code.trim()) return { error: "Enter a code." };
   if (!isCartId(cartId)) return { error: "Your checkout expired. Please refresh the page." };
   const key = await clientKey();
-  if ((key && !codeTries.take(`ip:${key}`)) || !codeTries.take(`cart:${cartId}`)) {
+  const allowed = key
+    ? await takeLimits(["code:client", key, CODE_TRIES], ["code:cart", cartId, CODE_TRIES])
+    : await takeLimits(["code:cart", cartId, CODE_TRIES]);
+  if (!allowed) {
     return { error: "Too many tries. Wait a minute, then try again." };
   }
   const lines = await priceLines(cleanLines(rawLines), cartId);

@@ -1,17 +1,17 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { createLimiter } from "@/lib/analytics/limiter";
 import { clientKey } from "@/lib/client-key";
 import { requestExchange } from "@/lib/exchanges/exchanges";
 import type { RequestErrors } from "@/lib/exchanges/rules";
 import { verifyOrderToken } from "@/lib/orders";
+import { takeLimits } from "@/lib/rate-limit";
 
 export type ExchangeFormState = { error?: string; errors?: RequestErrors; values?: Record<string, string> };
 
 // A handful of tries an hour is plenty for a real customer; it stops scripted floods.
-const perClient = createLimiter({ limit: 10, windowMs: 60 * 60_000 });
-const perOrder = createLimiter({ limit: 10, windowMs: 60 * 60_000 });
+const PER_CLIENT = { limit: 10, windowMs: 60 * 60_000 };
+const PER_ORDER = { limit: 10, windowMs: 60 * 60_000 };
 
 /** A customer's exchange or refund request, from the signed order link. */
 export async function requestExchangeAction(token: string, _prev: ExchangeFormState, form: FormData): Promise<ExchangeFormState> {
@@ -34,7 +34,7 @@ export async function requestExchangeAction(token: string, _prev: ExchangeFormSt
   if (String(form.get("website") ?? "")) return { error: "Something went wrong. Please try again.", values };
 
   const client = (await clientKey()) ?? "anonymous";
-  if (!perClient.take(client) || !perOrder.take(orderId)) return { error: "Too many tries. Please wait a while, or message us on WhatsApp.", values };
+  if (!(await takeLimits(["exchange:client", client, PER_CLIENT], ["exchange:order", orderId, PER_ORDER]))) return { error: "Too many tries. Please wait a while, or message us on WhatsApp.", values };
 
   const result = await requestExchange(orderId, { quantities, reasonCode: values.reasonCode, reason: values.reason, isRefund: values.kind, wanted: values.wanted }, { kind: "customer" });
   if (!result.ok) return { error: result.message ?? "Please check the highlighted answers.", errors: result.errors, values };
