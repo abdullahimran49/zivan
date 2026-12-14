@@ -147,6 +147,24 @@ test.describe("Product", () => {
     expect(errors).toEqual([]);
   });
 
+  test("shows the delivery fee and arrival days for a city, and remembers the city", async ({ page }) => {
+    const errors = watchConsole(page);
+    await page.goto("/fashion/earrings/zara-hoops");
+    const box = page.getByLabel("Deliver to");
+    const estimate = page.locator(`#${await box.getAttribute("aria-describedby")}`);
+    await expect(estimate).toContainText("Enter your city");
+    await box.fill("lahore");
+    // Rs 1,850 is under the free-delivery size; the date range is two to five working days from today.
+    await expect(estimate).toContainText(/Rs 250 delivery to Lahore\. Usually arrives \w{3} \d{1,2} \w{3} – \w{3} \d{1,2} \w{3}/);
+    await expectAccessible(page);
+
+    // A piece over the free-delivery size, the city kept from the last page.
+    await page.goto("/silver/earrings/noor-drop-earrings");
+    await expect(page.getByLabel("Deliver to")).toHaveValue("Lahore");
+    await expect(page.locator(`#${await page.getByLabel("Deliver to").getAttribute("aria-describedby")}`)).toContainText("Free delivery to Lahore");
+    expect(errors).toEqual([]);
+  });
+
   test("asks for a ring size before adding to the bag", async ({ page }) => {
     await page.goto("/silver/rings/halo-band-ring");
     const add = page.getByRole("button", { name: "Add to bag" }).first();

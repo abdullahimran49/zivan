@@ -6,6 +6,7 @@ import { ProductGallery } from "@/components/product/product-gallery";
 import { photoUrl } from "@/lib/media/url";
 import { ProductRow } from "@/components/product/product-row";
 import { ProductView } from "@/components/analytics/page-views";
+import { DeliveryEstimate } from "@/components/product/delivery-estimate";
 import { PurchasePanel } from "@/components/product/purchase-panel";
 import { SaleNote } from "@/components/product/sale-note";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
@@ -14,6 +15,8 @@ import { getCategory, getProduct, getProductParams, getRelated, getReviews, REVI
 import { lines, productHref, type CatalogProduct } from "@/lib/catalog-types";
 import { ProductReviews, Stars } from "@/components/reviews/product-reviews";
 import { formatPKR } from "@/lib/money";
+import { getStoreSettings } from "@/lib/settings";
+import { daysText, shopperDelivery } from "@/lib/store-settings";
 
 export async function generateStaticParams() {
   return getProductParams();
@@ -45,11 +48,13 @@ async function ProductContent({ params }: Pick<PageProps<"/[line]/[category]/[sl
   if (!product) notFound();
 
   const info = lines[product.line];
-  const [cat, related, reviews] = await Promise.all([
+  const [cat, related, reviews, settings] = await Promise.all([
     getCategory(product.line, product.category),
     getRelated({ slug: product.slug, line: product.line, category: product.category }),
     product.reviewCount ? getReviews(product.id) : Promise.resolve(null),
+    getStoreSettings(),
   ]);
+  const delivery = shopperDelivery(settings.delivery);
   if (!cat) notFound();
 
   return (
@@ -100,10 +105,11 @@ async function ProductContent({ params }: Pick<PageProps<"/[line]/[category]/[sl
             </Suspense>
 
             <PurchasePanel product={product} />
+            <DeliveryEstimate priceMinor={product.priceMinor} delivery={delivery} />
             <ProductView productId={product.id} />
 
             <ul className="mt-8 grid grid-cols-2 gap-x-4 gap-y-5 border-y border-line py-6">
-              <Assurance icon={Truck} title="Delivery in 2–5 days" text="Tracked, across Pakistan" />
+              <Assurance icon={Truck} title={`Delivery in ${daysText(delivery.standardDays)} days`} text="Tracked, across Pakistan" />
               <Assurance icon={Wallet} title="Cash on delivery" text="Pay when it arrives" />
               <Assurance icon={RefreshCcw} title="Easy exchanges" text="Within 7 days" />
               <Assurance icon={ShieldCheck} title={product.line === "silver" ? "Certified 925" : "Nickel-free"} text={product.line === "silver" ? "Stamped and carded" : "Gentle on skin"} />
