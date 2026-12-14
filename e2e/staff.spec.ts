@@ -440,10 +440,11 @@ test("makes a hand-picked collection, features it in the menu, switches it to a 
   // A new hand-picked collection, featured under Silver.
   await page.goto("/admin/collections/new");
   const name = `E2E ${project} edit ${Date.now() % 100000}`;
+  await page.getByLabel("Description").fill("Made by the end-to-end tests.");
   await page.getByRole("button", { name: "Create collection" }).click();
   await expect(page.getByText("Give the collection a name.")).toBeVisible();
+  await expect(page.getByLabel("Description")).toHaveValue("Made by the end-to-end tests."); // a refused save keeps what was typed
   await page.getByLabel("Name", { exact: true }).fill(name);
-  await page.getByLabel("Description").fill("Made by the end-to-end tests.");
   await page.getByLabel("Feature in the shop menu").check();
   await page.getByLabel("Show under").selectOption("SILVER");
   await page.getByRole("button", { name: "Create collection" }).click();
@@ -504,6 +505,92 @@ test("makes a hand-picked collection, features it in the menu, switches it to a 
   await expect(page.getByText("Collection deleted. Its pieces are still in the shop.")).toBeVisible();
   await page.goto(slug);
   await expect(page.getByRole("heading", { name: "This piece has moved on" })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("edits the home page: a refused save keeps what was typed, then upload, preview, publish and put back", async ({ page, request }, testInfo) => {
+  const errors = watchConsole(page);
+  const project = testInfo.project.name;
+  await page.goto("/preview/home");
+  await expect(page).toHaveURL(/\/admin\/sign-in$/); // the preview is for staff only
+  await signInWithPassword(page, project);
+  await page.getByLabel("Code from your authenticator app").fill(await freshCode(page));
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: /^Hello/ })).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("navigation", { name: "Dashboard" }).getByRole("link", { name: "Home page", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Home page" })).toBeVisible();
+
+  // A refused save names the problem and keeps everything typed (no write happens).
+  const stamp = `${project} ${Date.now() % 100000}`;
+  await page.getByLabel("Small line above").first().fill(`E2E edit ${stamp}`);
+  await page.getByLabel("Main button link").fill("https://evil.example");
+  await page.getByLabel("Headline").fill("");
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.getByText("Please check the highlighted fields.")).toBeVisible();
+  await expect(page.getByText("This is needed.")).toBeVisible();
+  await expect(page.getByText(/use a page on this shop/i)).toBeVisible();
+  await expect(page.getByLabel("Small line above").first()).toHaveValue(`E2E edit ${stamp}`);
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "admin-homepage");
+
+  // Mobile and desktop share one home page and run at once: only one project changes it.
+  test.skip(project !== "desktop", "The desktop run edits, publishes and restores the shared home page");
+
+  await page.getByLabel("Headline").fill("Made to be worn,");
+  await page.getByLabel("Main button link").fill("/gifts/eid");
+  await page.getByLabel("Message 1").fill(`E2E notice ${stamp}`);
+  const jpeg = await sharp({ create: { width: 1200, height: 1500, channels: 3, background: { r: 225, g: 222, b: 215 } } }).jpeg().toBuffer();
+  await page.getByLabel("Upload photo").setInputFiles({ name: "hero.jpg", mimeType: "image/jpeg", buffer: jpeg });
+  await expect(page.getByRole("img", { name: "The hero photo" })).toBeVisible({ timeout: 15_000 });
+  await page.getByLabel("Photo description").fill("E2E hero photo");
+  await page.getByLabel("Row 3: collection").selectOption({ label: "Bridal Silver" });
+  await page.getByLabel("Row 3: title").fill(`Bridal ${stamp}`);
+  await page.getByRole("button", { name: "Save and preview" }).click();
+
+  // The preview shows the draft; the shop does not yet.
+  await expect(page).toHaveURL(/\/preview\/home$/);
+  await expect(page.getByRole("region", { name: "Preview" })).toBeVisible();
+  await expect(page.getByText(`E2E edit ${stamp}`)).toBeVisible();
+  await expect(page.getByText(`E2E notice ${stamp}`)).toBeVisible();
+  await expect(page.getByRole("img", { name: "E2E hero photo" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: `Bridal ${stamp}` })).toBeVisible();
+  await attachScreenshot(page, testInfo, "home-preview");
+  expect(await (await request.get("/")).text()).not.toContain(`E2E edit ${stamp}`);
+
+  await page.getByRole("link", { name: "Back to the editor" }).click();
+  await expect(page.getByText(/Unpublished draft/)).toBeVisible();
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.getByText("Published. Shoppers see the new home page now.")).toBeVisible();
+  await expect(page.getByText("No draft.")).toBeVisible();
+
+  // Live: the hero, the bar on every page, the new row. Pages that read data at request time still render.
+  await page.goto("/");
+  await expect(page.getByText(`E2E edit ${stamp}`)).toBeVisible();
+  await expect(page.getByText(`E2E notice ${stamp}`)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Shop Silver" })).toHaveAttribute("href", "/gifts/eid");
+  await expect(page.getByRole("img", { name: "E2E hero photo" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: `Bridal ${stamp}` })).toBeVisible();
+  await expectAccessible(page);
+  for (const path of ["/gifts/eid", "/new", "/silver", "/collections/bridal-silver"]) {
+    const res = await request.get(path);
+    expect(res.status(), path).toBe(200);
+    expect(await res.text(), path).toContain(`E2E notice ${stamp}`);
+  }
+
+  // Put the home page back as it was built.
+  await page.goto("/admin/homepage");
+  await page.getByLabel("Small line above").first().fill("The Silver Edit, 2026");
+  await page.getByLabel("Main button link").fill("/silver");
+  await page.getByLabel("Message 1").fill("Cash on delivery across Pakistan");
+  await page.getByRole("button", { name: "Remove photo" }).click();
+  await page.getByLabel("Row 3: collection").selectOption("");
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.getByText("Draft saved.")).toBeVisible();
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.getByText("Published. Shoppers see the new home page now.")).toBeVisible();
+  await page.goto("/");
+  await expect(page.getByText("The Silver Edit, 2026")).toBeVisible();
+  await expect(page.getByText(`E2E notice ${stamp}`)).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
