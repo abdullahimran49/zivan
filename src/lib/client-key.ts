@@ -11,3 +11,12 @@ export async function clientKey() {
   if (!ip || !process.env.ORDER_LINK_SECRET) return undefined;
   return createHmac("sha256", process.env.ORDER_LINK_SECRET).update(`client:${ip}`).digest("base64url").slice(0, 32);
 }
+
+/**
+ * A keyed hash of another identifier (a mobile number), so a limit can count it without storing it.
+ * Undefined when the secret is not set, like clientKey.
+ */
+export function hashedKey(kind: string, value: string) {
+  if (!process.env.ORDER_LINK_SECRET) return undefined;
+  return createHmac("sha256", process.env.ORDER_LINK_SECRET).update(`${kind}:${value}`).digest("base64url").slice(0, 32);
+}
