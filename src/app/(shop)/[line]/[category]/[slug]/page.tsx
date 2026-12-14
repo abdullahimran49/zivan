@@ -11,7 +11,7 @@ import { PurchasePanel } from "@/components/product/purchase-panel";
 import { SaleNote } from "@/components/product/sale-note";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
 import { ProductSkeleton } from "@/components/ui/skeletons";
-import { getCategory, getProduct, getProductParams, getRelated, getReviews, getStoreRating, REVIEWS_SHOWN } from "@/lib/catalog";
+import { getCategory, getCompleteLook, getProduct, getProductParams, getRelated, getReviews, getStoreRating, REVIEWS_SHOWN } from "@/lib/catalog";
 import { lines, productHref, type CatalogProduct } from "@/lib/catalog-types";
 import { ProductReviews, Stars } from "@/components/reviews/product-reviews";
 import { absoluteUrl } from "@/lib/seo";
@@ -50,9 +50,10 @@ async function ProductContent({ params }: Pick<PageProps<"/[line]/[category]/[sl
   if (!product) notFound();
 
   const info = lines[product.line];
-  const [cat, related, reviews, settings, storeRating] = await Promise.all([
+  const [cat, look, moreRelated, reviews, settings, storeRating] = await Promise.all([
     getCategory(product.line, product.category),
-    getRelated({ slug: product.slug, line: product.line, category: product.category }),
+    getCompleteLook({ slug: product.slug, line: product.line }),
+    getRelated({ slug: product.slug, line: product.line, category: product.category }, 8),
     product.reviewCount ? getReviews(product.id) : Promise.resolve(null),
     getStoreSettings(),
     // Only needed when the piece has no stars of its own yet.
@@ -61,6 +62,9 @@ async function ProductContent({ params }: Pick<PageProps<"/[line]/[category]/[sl
   const delivery = shopperDelivery(settings.delivery);
   const shopWhatsapp = contactFrom(settings.shop).whatsapp;
   const whatsapp = shopWhatsapp ? pieceWhatsapp(shopWhatsapp.e164, product.name, absoluteUrl(productHref(product))) : null;
+  // "You may also like" never repeats what "Complete the look" already suggests.
+  const lookIds = new Set(look.map((p) => p.id));
+  const related = moreRelated.filter((p) => !lookIds.has(p.id)).slice(0, 4);
   if (!cat) notFound();
 
   return (
@@ -167,6 +171,8 @@ async function ProductContent({ params }: Pick<PageProps<"/[line]/[category]/[sl
           </div>
         </div>
       </div>
+
+      <ProductRow eyebrow="Complete the look" title="Wear it with" items={look} />
 
       {product.rating && product.reviewCount && reviews && (
         <ProductReviews rating={product.rating} count={product.reviewCount} stars={reviews.stars} reviews={reviews.reviews} shown={REVIEWS_SHOWN} />

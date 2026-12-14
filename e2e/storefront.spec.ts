@@ -247,6 +247,27 @@ test.describe("Product", () => {
     await expect(page.getByRole("link", { name: "Bag, 1 item" })).toBeVisible();
   });
 
+  test("Complete the look suggests other categories of the line, never repeated below", async ({ page }, testInfo) => {
+    await page.goto("/fashion/earrings/zara-hoops");
+    const look = page.locator("section", { has: page.getByRole("heading", { level: 2, name: "Wear it with" }) });
+    await expect(look.getByText("Complete the look")).toBeVisible();
+    const hrefs = async (section: typeof look) =>
+      [...new Set(await section.locator("a[href]").evaluateAll((as) => as.map((a) => a.getAttribute("href")!)))].filter((h) => /^\/(silver|fashion)\/[^/]+\/[^/]+$/.test(h));
+    const lookPieces = await hrefs(look);
+    expect(lookPieces.length).toBeGreaterThanOrEqual(2);
+    const categories = lookPieces.map((h) => h.split("/")[2]);
+    expect(lookPieces.every((h) => h.startsWith("/fashion/"))).toBe(true);
+    expect(categories).not.toContain("earrings");
+    expect(new Set(categories).size).toBe(categories.length); // one per category
+
+    const more = page.locator("section", { has: page.getByRole("heading", { level: 2, name: "More to discover" }) });
+    const morePieces = await hrefs(more);
+    expect(morePieces.filter((h) => lookPieces.includes(h))).toEqual([]);
+    await look.scrollIntoViewIfNeeded();
+    await expectAccessible(page);
+    await attachScreenshot(page, testInfo, "product-complete-the-look");
+  });
+
   test("sold-out pieces cannot be added", async ({ page }) => {
     await page.goto("/silver/anklets/mahi-anklet");
     await expect(page.getByRole("button", { name: "Sold out" })).toBeDisabled();
