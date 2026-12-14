@@ -3,13 +3,16 @@
 import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { Minus, Plus, X } from "lucide-react";
-import { refreshBag, type BagQuote } from "@/app/(shop)/checkout/actions";
+import { bagExtras, refreshBag, type BagQuote } from "@/app/(shop)/checkout/actions";
+import { track } from "@/components/analytics/track";
+import type { BagExtra } from "@/lib/catalog";
 import { JewelPlaceholder } from "@/components/ui/jewel-placeholder";
 import { photoUrl } from "@/lib/media/url";
 import { ButtonLink } from "@/components/ui/button-link";
-import { itemCount, MAX_PER_LINE, removeFromBag, setQuantity, type Bag } from "@/lib/bag";
+import { addToBag, itemCount, MAX_PER_LINE, removeFromBag, setQuantity, type Bag } from "@/lib/bag";
 import { formatPKR } from "@/lib/money";
 import { feesVary } from "@/lib/store-settings";
+import { FreeDeliveryBar } from "./free-delivery-bar";
 import { updateBag, useBag, useBagReady, useCartId } from "./bag-store";
 
 const toLines = (bag: Bag) => bag.lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity }));
@@ -59,63 +62,65 @@ export function BagView() {
 
   return (
     <div className="lg:grid lg:grid-cols-[1fr_380px] lg:gap-16">
-      <section aria-label="Items in your bag">
-        <ul className="divide-y divide-line border-y border-line">
-          {bag.lines.map((l) => {
-            const p = priced.get(l.variantId);
-            const gone = quote !== null && !p;
-            const max = Math.min(p?.available ?? l.quantity, MAX_PER_LINE);
-            const price = p?.priceMinor ?? l.snapshot.priceMinor;
-            return (
-              <li key={l.variantId} className="flex gap-4 py-5">
-                <Link href={l.snapshot.href} className="block w-24 shrink-0 md:w-28">
-                  {l.snapshot.photo ? (
-                    // eslint-disable-next-line @next/next/no-img-element -- pre-sized WebP from R2
-                    <img src={photoUrl(l.snapshot.photo, 480)} alt={l.snapshot.name} width={112} height={140} className="aspect-[4/5] w-full bg-ivory object-cover" />
-                  ) : (
-                    <JewelPlaceholder shape={l.snapshot.shape} line={l.snapshot.line} label={l.snapshot.name} className="aspect-[4/5]" />
-                  )}
-                </Link>
-                <div className="flex min-w-0 flex-1 flex-col">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <Link href={l.snapshot.href} className="font-display text-lg leading-snug text-ink hover:underline">{l.snapshot.name}</Link>
-                      {l.snapshot.variantLabel && <p className="text-xs text-stone">{l.snapshot.variantLabel}</p>}
+      <div>
+        <section aria-label="Items in your bag">
+          <ul className="divide-y divide-line border-y border-line">
+            {bag.lines.map((l) => {
+              const p = priced.get(l.variantId);
+              const gone = quote !== null && !p;
+              const max = Math.min(p?.available ?? l.quantity, MAX_PER_LINE);
+              const price = p?.priceMinor ?? l.snapshot.priceMinor;
+              return (
+                <li key={l.variantId} className="flex gap-4 py-5">
+                  <Link href={l.snapshot.href} className="block w-24 shrink-0 md:w-28">
+                    {l.snapshot.photo ? (
+                      // eslint-disable-next-line @next/next/no-img-element -- pre-sized WebP from R2
+                      <img src={photoUrl(l.snapshot.photo, 480)} alt={l.snapshot.name} width={112} height={140} className="aspect-[4/5] w-full bg-ivory object-cover" />
+                    ) : (
+                      <JewelPlaceholder shape={l.snapshot.shape} line={l.snapshot.line} label={l.snapshot.name} className="aspect-[4/5]" />
+                    )}
+                  </Link>
+                  <div className="flex min-w-0 flex-1 flex-col">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <Link href={l.snapshot.href} className="font-display text-lg leading-snug text-ink hover:underline">{l.snapshot.name}</Link>
+                        {l.snapshot.variantLabel && <p className="text-xs text-stone">{l.snapshot.variantLabel}</p>}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => updateBag((b) => removeFromBag(b, l.variantId))}
+                        aria-label={`Remove ${l.snapshot.name}${l.snapshot.variantLabel ? `, ${l.snapshot.variantLabel}` : ""} from your bag`}
+                        className="-mr-2 -mt-2 flex h-11 w-11 shrink-0 items-center justify-center text-stone hover:text-ink"
+                      >
+                        <X className="h-4 w-4" strokeWidth={1.5} aria-hidden />
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => updateBag((b) => removeFromBag(b, l.variantId))}
-                      aria-label={`Remove ${l.snapshot.name}${l.snapshot.variantLabel ? `, ${l.snapshot.variantLabel}` : ""} from your bag`}
-                      className="-mr-2 -mt-2 flex h-11 w-11 shrink-0 items-center justify-center text-stone hover:text-ink"
-                    >
-                      <X className="h-4 w-4" strokeWidth={1.5} aria-hidden />
-                    </button>
-                  </div>
 
-                  {gone ? (
-                    <p className="mt-2 text-sm text-alert">No longer available. Please remove it to check out.</p>
-                  ) : (
-                    <div className="mt-auto flex items-end justify-between gap-3 pt-3">
-                      <Stepper
-                        name={l.snapshot.name}
-                        quantity={l.quantity}
-                        max={max}
-                        onChange={(q) => updateBag((b) => setQuantity(b, l.variantId, q, Math.max(max, 1)))}
-                      />
-                      <p className="text-sm text-ink">{formatPKR(price * l.quantity)}</p>
-                    </div>
-                  )}
-                  {p && p.available > 0 && p.available < l.quantity && (
-                    <p className="mt-2 text-sm text-alert">Only {p.available} left. Please lower the quantity.</p>
-                  )}
-                  {p && p.available === 0 && <p className="mt-2 text-sm text-alert">Sold out. Please remove it to check out.</p>}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-        <Link href="/" className="label mt-6 inline-block border-b border-ink pb-1 text-ink">Continue shopping</Link>
-      </section>
+                    {gone ? (
+                      <p className="mt-2 text-sm text-alert">No longer available. Please remove it to check out.</p>
+                    ) : (
+                      <div className="mt-auto flex items-end justify-between gap-3 pt-3">
+                        <Stepper
+                          name={l.snapshot.name}
+                          quantity={l.quantity}
+                          max={max}
+                          onChange={(q) => updateBag((b) => setQuantity(b, l.variantId, q, Math.max(max, 1)))}
+                        />
+                        <p className="text-sm text-ink">{formatPKR(price * l.quantity)}</p>
+                      </div>
+                    )}
+                    {p && p.available > 0 && p.available < l.quantity && (
+                      <p className="mt-2 text-sm text-alert">Only {p.available} left. Please lower the quantity.</p>
+                    )}
+                    {p && p.available === 0 && <p className="mt-2 text-sm text-alert">Sold out. Please remove it to check out.</p>}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <Link href="/" className="label mt-6 inline-block border-b border-ink pb-1 text-ink">Continue shopping</Link>
+        </section>
+      </div>
 
       <aside aria-label="Order summary" className="mt-10 lg:mt-0">
         <div className="bg-ivory p-6 lg:sticky lg:top-28">
@@ -143,9 +148,7 @@ export function BagView() {
           {quote && quote.shippingMinor > 0 && feesVary(quote.delivery) && (
             <p className="mt-4 text-xs text-stone">Delivery depends on your city. You will see the exact fee at checkout.</p>
           )}
-          {quote && toFree > 0 && (
-            <p className="mt-4 text-xs text-stone">Add {formatPKR(toFree)} more for free delivery.</p>
-          )}
+          {quote && <FreeDeliveryBar subtotalMinor={quote.subtotalMinor} thresholdMinor={quote.freeShippingThresholdMinor} className="mt-5" />}
           <p aria-live="polite" className="mt-4 text-xs text-stone">
             {priceChanged ? "Some prices have changed since you added these pieces. The prices shown are current." : ""}
           </p>
@@ -159,6 +162,8 @@ export function BagView() {
           <p className="mt-4 text-center text-xs text-stone">Cash on delivery across Pakistan</p>
         </div>
       </aside>
+      {/* Below the summary on a phone, so the way to checkout comes first; full width on a computer. */}
+      <div className="lg:col-span-2">{quote && <BagExtras linesKey={key} toFreeMinor={Math.max(0, toFree)} />}</div>
     </div>
   );
 }
@@ -180,5 +185,74 @@ function Stepper({ name, quantity, max, onChange }: { name: string; quantity: nu
         <Plus className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden />
       </button>
     </div>
+  );
+}
+
+/**
+ * "Add to your order": small extras that go with the bag, each added in one tap (rule in
+ * src/lib/upsell.ts). Pieces that would make delivery free come first. Asked again whenever the
+ * bag changes, so a piece just added drops out of the row.
+ */
+function BagExtras({ linesKey, toFreeMinor }: { linesKey: string; toFreeMinor: number }) {
+  const [extras, setExtras] = useState<BagExtra[]>([]);
+  const [added, setAdded] = useState("");
+
+  useEffect(() => {
+    let live = true;
+    bagExtras(JSON.parse(linesKey), toFreeMinor).then((x) => live && setExtras(x)).catch(() => live && setExtras([]));
+    return () => {
+      live = false;
+    };
+  }, [linesKey, toFreeMinor]);
+
+  const add = (x: BagExtra) => {
+    updateBag((b) =>
+      addToBag(
+        b,
+        { variantId: x.variantId, quantity: 1, snapshot: { productId: x.productId, name: x.name, href: x.href, line: x.line, shape: x.shape, variantLabel: null, priceMinor: x.priceMinor, photo: x.photo?.key } },
+        x.stock,
+      ),
+    );
+    track("add_to_cart", { productId: x.productId });
+    setAdded(`${x.name} added to your bag.`);
+  };
+
+  return (
+    <>
+      <p role="status" className="sr-only">{added}</p>
+      {extras.length > 0 && (
+        <section aria-labelledby="bag-extras-title" className="mt-12">
+          <h2 id="bag-extras-title" className="font-display text-2xl text-ink">Add to your order</h2>
+          <ul className="mt-5 grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-4">
+            {extras.map((x) => (
+              <li key={x.variantId} className="flex flex-col">
+                <Link href={x.href} className="block" tabIndex={-1} aria-hidden>
+                  {x.photo ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- pre-sized WebP from R2
+                    <img src={photoUrl(x.photo.key, 480)} alt="" width={240} height={300} className="aspect-[4/5] w-full bg-ivory object-cover" />
+                  ) : (
+                    <JewelPlaceholder shape={x.shape} line={x.line} label="" className="aspect-[4/5]" />
+                  )}
+                </Link>
+                <Link href={x.href} className="mt-3 font-display text-base leading-snug text-ink hover:underline">{x.name}</Link>
+                <p className="text-xs text-stone">{x.material}</p>
+                <p className="mt-1 text-sm text-ink">
+                  {formatPKR(x.priceMinor)}
+                  {x.compareAtMinor && <span className="ml-2 text-xs text-stone line-through"><span className="sr-only">was </span>{formatPKR(x.compareAtMinor)}</span>}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => add(x)}
+                  aria-label={`Add ${x.name} to your bag`}
+                  className="label mt-3 min-h-11 border border-ink text-ink transition-colors hover:bg-ink hover:text-paper"
+                >
+                  Add
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
   );
 }
