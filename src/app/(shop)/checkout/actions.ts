@@ -6,7 +6,7 @@ import { after } from "next/server";
 import { getAccount } from "@/lib/account/session";
 import { recordOrderPlaced } from "@/lib/analytics/record";
 import { CATALOG_TAG } from "@/lib/catalog";
-import { clientKey } from "@/lib/client-key";
+import { clientKey, hashedKey } from "@/lib/client-key";
 import { takeLimits } from "@/lib/rate-limit";
 import { db } from "@/lib/db";
 import { discountsFor } from "@/lib/discount-offers";
@@ -53,6 +53,16 @@ async function quote(lines: PricedLine[]): Promise<BagQuote> {
 
 // Guessing codes is slow: a few tries a minute per address, and per checkout.
 const CODE_TRIES = { limit: 8, windowMs: 60_000 };
+
+/**
+ * Orders placed (each one holds stock and sends a WhatsApp message). Generous per address, since
+ * Pakistani mobile networks put many phones behind one; tighter per mobile number, since nobody
+ * places more than a few real cash-on-delivery orders a day.
+ */
+const ORDER_LIMITS = {
+  perClient: { limit: 30, windowMs: 60 * 60_000 },
+  perPhone: { limit: 5, windowMs: 24 * 60 * 60_000 },
+};
 
 export type CodeResult = { discount: ShopperDiscount; error?: undefined } | { discount?: undefined; error: string };
 
@@ -134,6 +144,15 @@ export async function placeOrder(_prev: CheckoutState, form: FormData): Promise<
   if (values.city.length < 2) fields.city = "Enter your city or town.";
   if (values.line1.length < 5) fields.line1 = "Enter your house number and street.";
   if (Object.keys(fields).length > 0) return { error: "Please check the highlighted fields.", fields, values };
+
+  const client = await clientKey();
+  const phoneKey = hashedKey("phone", phone!);
+  const checks: [string, string, typeof ORDER_LIMITS.perClient][] = [];
+  if (client) checks.push(["order:client", client, ORDER_LIMITS.perClient]);
+  if (phoneKey) checks.push(["order:phone", phoneKey, ORDER_LIMITS.perPhone]);
+  if (!(await takeLimits(...checks))) {
+    return { error: "Too many orders from here today. Please message us on WhatsApp and we will help.", values };
+  }
 
   let lines: unknown;
   try {
