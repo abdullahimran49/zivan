@@ -33,6 +33,32 @@ test.describe("Bag", () => {
   });
 });
 
+test.describe("Add to your order", () => {
+  test("offers one-tap extras under the bag; an added piece moves into the bag", async ({ page }, testInfo) => {
+    const errors = watchConsole(page);
+    await addZaraHoops(page);
+    await page.goto("/bag");
+    await expect(page.getByText("Add Rs 3,150 more for free delivery.")).toBeVisible();
+    const extras = page.getByRole("region", { name: "Add to your order" });
+    await expect(extras.getByRole("listitem").first()).toBeVisible();
+    const count = await extras.getByRole("listitem").count();
+    expect(count).toBeGreaterThan(0);
+    expect(count).toBeLessThanOrEqual(4);
+    await expect(extras.getByRole("button", { name: "Add Zara Hoops to your bag" })).toHaveCount(0); // never what is in the bag
+    await expectAccessible(page);
+    await attachScreenshot(page, testInfo, "bag-extras");
+
+    const first = extras.getByRole("button", { name: /^Add .+ to your bag$/ }).first();
+    const name = (await first.getAttribute("aria-label"))!.replace(/^Add (.+) to your bag$/, "$1");
+    await first.click();
+    await expect(page.getByRole("status").filter({ hasText: `${name} added to your bag.` })).toBeAttached();
+    await expect(page.getByRole("link", { name: "Bag, 2 items" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Items in your bag" }).getByRole("link", { name, exact: true }).first()).toBeVisible();
+    await expect(extras.getByRole("button", { name: `Add ${name} to your bag` })).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+});
+
 test.describe("Slide-out bag", () => {
   test("opens on Add to bag and from the header, removes pieces, and leads to checkout", async ({ page }, testInfo) => {
     const errors = watchConsole(page);

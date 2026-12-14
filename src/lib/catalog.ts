@@ -2,10 +2,12 @@ import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
 import type { Prisma, ProductLine } from "@/generated/prisma/client";
 import { completeLookFrom } from "./complete-look";
+import { upsellFrom } from "./upsell";
 import { db } from "./db";
 import {
   badgeFor,
   materialLine,
+  productHref,
   publicName,
   relatedFrom,
   shapeFor,
@@ -383,6 +385,41 @@ export async function getPopularSearches() {
 export async function getLiveProductsByIds(ids: string[]): Promise<CatalogProduct[]> {
   const byId = new Map((await liveProducts()).map((l) => [l.product.id, l.product]));
   return ids.map((id) => byId.get(id)).filter((p): p is CatalogProduct => Boolean(p));
+}
+
+/** A piece offered under the bag ("Add to your order"): what a one-tap Add needs, and no more. */
+export type BagExtra = {
+  productId: string;
+  variantId: string;
+  name: string;
+  href: string;
+  line: Line;
+  shape: CatalogProduct["shape"];
+  material: string;
+  priceMinor: number;
+  compareAtMinor?: number;
+  stock: number;
+  photo?: { key: string; alt: string };
+};
+
+/** "Add to your order" for a bag, by its variant ids (rule in src/lib/upsell.ts). */
+export async function getBagExtras(variantIds: string[], toFreeMinor: number): Promise<BagExtra[]> {
+  const pool = (await liveProducts()).map((l) => l.product);
+  const inBagVariants = new Set(variantIds);
+  const inBag = pool.filter((p) => p.variants.some((v) => inBagVariants.has(v.id)));
+  return upsellFrom(inBag, pool, toFreeMinor).map((p) => ({
+    productId: p.id,
+    variantId: p.variants[0].id,
+    name: p.name,
+    href: productHref(p),
+    line: p.line,
+    shape: p.shape,
+    material: p.material,
+    priceMinor: p.priceMinor,
+    compareAtMinor: p.compareAtMinor,
+    stock: p.variants[0].stock,
+    photo: p.photos?.[0] ? { key: p.photos[0].key, alt: p.photos[0].alt } : undefined,
+  }));
 }
 
 /**

@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { getAccount } from "@/lib/account/session";
 import { recordOrderPlaced } from "@/lib/analytics/record";
-import { CATALOG_TAG } from "@/lib/catalog";
+import { CATALOG_TAG, getBagExtras, type BagExtra } from "@/lib/catalog";
 import { clientKey, hashedKey } from "@/lib/client-key";
 import { takeLimits } from "@/lib/rate-limit";
 import { db } from "@/lib/db";
@@ -93,6 +93,17 @@ export async function applyCode(cartId: unknown, rawLines: unknown, rawCode: unk
 /** Fresh prices and stock for the bag page. */
 export async function refreshBag(rawLines: unknown, cartId?: unknown): Promise<BagQuote> {
   return quote(await priceLines(cleanLines(rawLines), isCartId(cartId) ? cartId : undefined));
+}
+
+/**
+ * "Add to your order" for the bag page. The distance to free delivery comes from the page's own
+ * quote: it only changes which extras come first, so a wrong value costs nothing.
+ */
+export async function bagExtras(rawLines: unknown, rawToFreeMinor: unknown): Promise<BagExtra[]> {
+  const lines = cleanLines(rawLines);
+  if (lines.length === 0) return [];
+  const toFree = typeof rawToFreeMinor === "number" && Number.isInteger(rawToFreeMinor) ? Math.min(Math.max(rawToFreeMinor, 0), 100_000_000) : 0;
+  return getBagExtras(lines.map((l) => l.variantId), toFree);
 }
 
 /** Holds stock for this checkout and returns the quote the shopper will pay. */

@@ -17,7 +17,7 @@ type Piece = Pick<CatalogProduct, "id" | "slug" | "line" | "category" | "stock" 
 
 const same = (a: string | null, b: string | null) => a !== null && b !== null && a.toLowerCase() === b.toLowerCase();
 
-export function lookScore(piece: Piece, other: Piece) {
+export function lookScore(piece: Pick<Piece, "facets">, other: Pick<Piece, "facets">) {
   const w = LOOK_RULES.weights;
   const a = piece.facets;
   const b = other.facets;

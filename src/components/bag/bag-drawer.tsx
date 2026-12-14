@@ -10,6 +10,7 @@ import { ButtonLink } from "@/components/ui/button-link";
 import { itemCount, removeFromBag, type Bag } from "@/lib/bag";
 import { photoUrl } from "@/lib/media/url";
 import { formatPKR } from "@/lib/money";
+import { FreeDeliveryBar } from "./free-delivery-bar";
 import { closeBagDrawer, updateBag, useBag, useBagDrawer, useBagReady, useCartId } from "./bag-store";
 
 const toLines = (bag: Bag) => bag.lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity }));
@@ -67,7 +68,6 @@ function DrawerBody({ added, onClose }: { added: string | null; onClose: () => v
   const priced = new Map(quote?.lines.map((l) => [l.variantId, l]));
   const subtotal = quote?.subtotalMinor ?? bag.lines.reduce((n, l) => n + l.snapshot.priceMinor * l.quantity, 0);
   const threshold = quote?.freeShippingThresholdMinor ?? null;
-  const toFree = threshold === null ? null : Math.max(0, threshold - subtotal);
 
   return (
     <>
@@ -127,14 +127,7 @@ function DrawerBody({ added, onClose }: { added: string | null; onClose: () => v
           </ul>
 
           <div className="border-t border-line px-5 py-4">
-            {toFree !== null && threshold !== null && threshold > 0 && (
-              <div className="mb-4">
-                <p className="text-sm text-ink">{toFree === 0 ? "Your order delivers free." : `Add ${formatPKR(toFree)} more for free delivery.`}</p>
-                <div className="mt-2 h-1 bg-line" aria-hidden>
-                  <div className="h-1 bg-gold transition-[width] duration-500" style={{ width: `${Math.min(100, Math.round((subtotal / threshold) * 100))}%` }} />
-                </div>
-              </div>
-            )}
+            {threshold !== null && <FreeDeliveryBar subtotalMinor={subtotal} thresholdMinor={threshold} className="mb-4" />}
             <dl className="flex justify-between text-base">
               <dt>Subtotal</dt>
               <dd className="tabular-nums">{formatPKR(subtotal)}</dd>
