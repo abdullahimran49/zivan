@@ -26,6 +26,8 @@ export const permissions = {
   "orders.pack": ["OWNER", "MANAGER", "PACKER"],
   /** Confirm, cancel, mark delivered or returned, record cash; log calls; switch cash on delivery back on. */
   "orders.manage": ["OWNER", "MANAGER"],
+  /** See sales, product and inventory reports, and export them. */
+  "sales.view": ["OWNER", "MANAGER"],
   /** See customers' phone numbers. */
   "orders.contact": ["OWNER", "MANAGER"],
   /** Add staff, change roles, deactivate accounts. */
