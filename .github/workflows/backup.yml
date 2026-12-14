@@ -1,0 +1,52 @@
+name: Database backup
+
+# Nightly at 02:00 Pakistan time (21:00 UTC). Encrypted copies go to the private R2 backup bucket,
+# whose lifecycle rule keeps them 30 days. Setup and restore steps: docs/runbook.md.
+on:
+  schedule:
+    - cron: "0 21 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    name: Dump, encrypt and upload
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PG_MAJOR: ${{ vars.BACKUP_PG_MAJOR || '17' }}
+      NEXT_PUBLIC_SENTRY_DSN: ${{ vars.SENTRY_DSN }}
+      SCHEDULE: "0 21 * * *"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tell Sentry the backup started
+        run: scripts/ops/sentry-checkin.sh database-backup in_progress "$SCHEDULE"
+
+      - name: Install the Postgres client and age
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common age
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq "postgresql-client-${PG_MAJOR}"
+          echo "/usr/lib/postgresql/${PG_MAJOR}/bin" >> "$GITHUB_PATH"
+
+      - name: Back up
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          BACKUP_AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
+          R2_BACKUP_ENDPOINT: ${{ vars.R2_BACKUP_ENDPOINT }}
+          R2_BACKUP_BUCKET: ${{ vars.R2_BACKUP_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_BACKUP_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_BACKUP_SECRET_ACCESS_KEY }}
+        run: scripts/ops/backup.sh
+
+      - name: Tell Sentry how it went
+        if: always()
+        run: scripts/ops/sentry-checkin.sh database-backup "${{ job.status == 'success' && 'ok' || 'error' }}" "$SCHEDULE"

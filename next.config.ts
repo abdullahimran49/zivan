@@ -1,3 +1,4 @@
+import { withSentryConfig } from "@sentry/nextjs/config";
 import type { NextConfig } from "next";
 
 /**
@@ -41,4 +42,30 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+/**
+ * Sentry's build step uploads source maps (so error reports show real file and line numbers) when
+ * SENTRY_AUTH_TOKEN, SENTRY_ORG and SENTRY_PROJECT are set, then deletes them from the build so
+ * they are never served. Without them it changes nothing. Runtime setup: src/instrumentation*.ts.
+ */
+export default withSentryConfig(nextConfig, {
+  org: process.env.SENTRY_ORG,
+  project: process.env.SENTRY_PROJECT,
+  authToken: process.env.SENTRY_AUTH_TOKEN,
+  silent: !process.env.CI,
+  telemetry: false,
+  widenClientFileUpload: true,
+  sourcemaps: { disable: !process.env.SENTRY_AUTH_TOKEN, deleteSourcemapsAfterUpload: true },
+  // Vercel bills a prerender write only when the page changed: keep Sentry from changing them.
+  deterministicPrerenders: true,
+  // The browser SDK loads when the page is idle (src/instrumentation-client.ts), without tracing.
+  suppressOnRouterTransitionStartWarning: true,
+  routeManifestInjection: false,
+  // Errors only: leave out tracing, replay and debug code, so shoppers on slow phones download less.
+  bundleSizeOptimizations: {
+    excludeDebugStatements: true,
+    excludeTracing: true,
+    excludeReplayIframe: true,
+    excludeReplayShadowDom: true,
+    excludeReplayWorker: true,
+  },
+});

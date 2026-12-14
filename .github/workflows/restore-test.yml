@@ -1,0 +1,61 @@
+name: Backup restore test
+
+# Monthly, on the 1st at 05:00 Pakistan time: restores the newest backup into a throwaway
+# database and checks it, so a backup that cannot be restored is found long before it is needed.
+on:
+  schedule:
+    - cron: "0 0 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  restore:
+    name: Restore the newest backup and check it
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PG_MAJOR: ${{ vars.BACKUP_PG_MAJOR || '17' }}
+      NEXT_PUBLIC_SENTRY_DSN: ${{ vars.SENTRY_DSN }}
+      SCHEDULE: "0 0 1 * *"
+    services:
+      postgres:
+        image: postgres:${{ vars.BACKUP_PG_MAJOR || '17' }}
+        env:
+          POSTGRES_PASSWORD: restore
+          POSTGRES_DB: restored
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tell Sentry the restore test started
+        run: scripts/ops/sentry-checkin.sh backup-restore-test in_progress "$SCHEDULE"
+
+      - name: Install the Postgres client and age
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common age
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq "postgresql-client-${PG_MAJOR}"
+          echo "/usr/lib/postgresql/${PG_MAJOR}/bin" >> "$GITHUB_PATH"
+
+      - name: Restore and check
+        env:
+          BACKUP_AGE_IDENTITY: ${{ secrets.BACKUP_AGE_IDENTITY }}
+          RESTORE_DATABASE_URL: postgresql://postgres:restore@localhost:5432/restored
+          R2_BACKUP_ENDPOINT: ${{ vars.R2_BACKUP_ENDPOINT }}
+          R2_BACKUP_BUCKET: ${{ vars.R2_BACKUP_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_RESTORE_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_RESTORE_SECRET_ACCESS_KEY }}
+        run: scripts/ops/restore-test.sh
+
+      - name: Tell Sentry how it went
+        if: always()
+        run: scripts/ops/sentry-checkin.sh backup-restore-test "${{ job.status == 'success' && 'ok' || 'error' }}" "$SCHEDULE"
