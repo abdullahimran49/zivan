@@ -27,5 +27,7 @@ export default defineConfig({
     url: `http://localhost:${PORT}`,
     reuseExistingServer: false,
     timeout: 240_000,
+    // Staff sign-in checks requests come from its own address.
+    env: { BETTER_AUTH_URL: `http://localhost:${PORT}` },
   },
 });

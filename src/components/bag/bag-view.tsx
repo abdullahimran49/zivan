@@ -5,6 +5,7 @@ import { useEffect, useState, useTransition } from "react";
 import { Minus, Plus, X } from "lucide-react";
 import { refreshBag, type BagQuote } from "@/app/(shop)/checkout/actions";
 import { JewelPlaceholder } from "@/components/ui/jewel-placeholder";
+import { photoUrl } from "@/lib/media/url";
 import { ButtonLink } from "@/components/ui/button-link";
 import { itemCount, MAX_PER_LINE, removeFromBag, setQuantity, type Bag } from "@/lib/bag";
 import { formatPKR } from "@/lib/money";
@@ -67,7 +68,12 @@ export function BagView() {
             return (
               <li key={l.variantId} className="flex gap-4 py-5">
                 <Link href={l.snapshot.href} className="block w-24 shrink-0 md:w-28">
-                  <JewelPlaceholder shape={l.snapshot.shape} line={l.snapshot.line} label={l.snapshot.name} className="aspect-[4/5]" />
+                  {l.snapshot.photo ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- pre-sized WebP from R2
+                    <img src={photoUrl(l.snapshot.photo, 480)} alt={l.snapshot.name} width={112} height={140} className="aspect-[4/5] w-full bg-ivory object-cover" />
+                  ) : (
+                    <JewelPlaceholder shape={l.snapshot.shape} line={l.snapshot.line} label={l.snapshot.name} className="aspect-[4/5]" />
+                  )}
                 </Link>
                 <div className="flex min-w-0 flex-1 flex-col">
                   <div className="flex items-start justify-between gap-3">

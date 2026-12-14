@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { RefreshCcw, ShieldCheck, Star, Truck, Wallet } from "lucide-react";
 import { ProductGallery } from "@/components/product/product-gallery";
+import { photoUrl } from "@/lib/media/url";
 import { ProductRow } from "@/components/product/product-row";
 import { PurchasePanel } from "@/components/product/purchase-panel";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
@@ -23,6 +24,7 @@ export async function generateMetadata({ params }: PageProps<"/[line]/[category]
     title: p.name,
     description: `${p.description} ${p.material}. ${formatPKR(p.priceMinor)}, cash on delivery across Pakistan.`,
     alternates: { canonical: productHref(p) },
+    ...(p.photos?.length ? { openGraph: { images: p.photos.slice(0, 2).map((ph) => ({ url: photoUrl(ph.key, 1600), alt: ph.alt })) } } : {}),
   };
 }
 
@@ -62,7 +64,7 @@ async function ProductContent({ params }: Pick<PageProps<"/[line]/[category]/[sl
         />
 
         <div className="lg:grid lg:grid-cols-[1.35fr_1fr] lg:gap-14 xl:gap-20">
-          <ProductGallery name={product.name} shape={product.shape} line={product.line} />
+          <ProductGallery name={product.name} shape={product.shape} line={product.line} photos={product.photos} />
 
           <div className="px-4 pt-7 md:px-0 lg:sticky lg:top-28 lg:self-start lg:pt-0">
             <p className="label text-stone">{info.name}</p>
@@ -222,6 +224,10 @@ function ProductJsonLd({ product }: { product: CatalogProduct }) {
     material: product.material,
     brand: { "@type": "Brand", name: "ZIVAN" },
     url: productHref(product),
+    // Absolute photo URLs only (R2 in production); local development photos are relative.
+    ...(product.photos?.length && photoUrl(product.photos[0].key, 1600).startsWith("http")
+      ? { image: product.photos.slice(0, 4).map((ph) => photoUrl(ph.key, 1600)) }
+      : {}),
     offers: {
       "@type": "Offer",
       priceCurrency: "PKR",

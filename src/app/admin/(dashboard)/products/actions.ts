@@ -1,0 +1,147 @@
+"use server";
+
+import { updateTag } from "next/cache";
+import { redirect } from "next/navigation";
+import { CATALOG_TAG } from "@/lib/catalog";
+import { db } from "@/lib/db";
+import { fieldErrors, formToProduct, productSchema } from "@/lib/admin/product-input";
+import { ProductSaveError, saveProduct, type Intent } from "@/lib/admin/products";
+import { PhotoError, removePhotoFiles, storeProductPhoto } from "@/lib/media/photos";
+import { StorageUnavailableError } from "@/lib/media/storage";
+import { audit } from "@/lib/staff/audit";
+import { can } from "@/lib/staff/roles";
+import { requireStaff, type Staff } from "@/lib/staff/session";
+
+export type ProductFormState = { error?: string; fields?: Record<string, string>; saved?: string };
+
+const intents: Record<Intent, string> = {
+  save: "Saved.",
+  publish: "Saved and live on the shop.",
+  unpublish: "Saved and hidden from the shop (draft).",
+  archive: "Archived. It no longer shows on the shop.",
+};
+
+const str = (v: FormDataEntryValue | null) => (typeof v === "string" ? v : "");
+
+export async function saveProductAction(form: FormData): Promise<ProductFormState> {
+  const staff = await requireStaff("catalog.edit");
+  const id = str(form.get("id")) || null;
+  const intentRaw = str(form.get("intent"));
+  const intent: Intent = intentRaw in intents ? (intentRaw as Intent) : "save";
+  const parsed = productSchema.safeParse(formToProduct(form));
+  if (!parsed.success) return { error: "Please check the highlighted fields.", fields: fieldErrors(parsed.error) };
+
+  let result;
+  try {
+    result = await saveProduct(staff, id, parsed.data, intent, str(form.get("updatedAt")) || null);
+  } catch (error) {
+    if (error instanceof ProductSaveError) return { error: error.message, fields: error.fields };
+    throw error;
+  }
+  updateTag(CATALOG_TAG);
+  if (!id) redirect(`/admin/products/${result.id}?created=1`);
+  return { saved: intents[intent] };
+}
+
+export type PhotoResult = { error?: string };
+const MAX_PHOTOS = 12;
+
+/** The product, if this staff member may change its photos. */
+async function photoTarget(staff: Staff, productId: string) {
+  const product = await db.product.findUnique({ where: { id: productId }, select: { id: true, status: true, name: true } });
+  if (!product) return { error: "This piece no longer exists." } as const;
+  if (product.status !== "DRAFT" && !can(staff.role, "catalog.publish")) return { error: "Only an Owner or Manager can change photos on a live piece." } as const;
+  return { product } as const;
+}
+
+export async function uploadPhotoAction(productId: string, form: FormData): Promise<PhotoResult> {
+  const staff = await requireStaff("catalog.edit");
+  const target = await photoTarget(staff, productId);
+  if ("error" in target) return { error: target.error };
+  const file = form.get("photo");
+  if (!(file instanceof Blob) || file.size === 0) return { error: "Choose a photo." };
+  if (file.size > 4 * 1024 * 1024) return { error: "That photo is too large to upload. Try again; it is made smaller first." };
+  const count = await db.media.count({ where: { productId } });
+  if (count >= MAX_PHOTOS) return { error: `A piece can have up to ${MAX_PHOTOS} photos.` };
+
+  let stored;
+  try {
+    stored = await storeProductPhoto(productId, file);
+  } catch (error) {
+    if (error instanceof PhotoError || error instanceof StorageUnavailableError) return { error: error.message };
+    throw error;
+  }
+  const worn = form.get("isWorn") === "on";
+  const alt = str(form.get("alt")).trim().slice(0, 200) || `${target.product.name}${worn ? ", worn" : ""}`;
+  try {
+    await db.$transaction(async (tx) => {
+      const last = await tx.media.findFirst({ where: { productId }, orderBy: { sortOrder: "desc" }, select: { sortOrder: true } });
+      const media = await tx.media.create({
+        data: { productId, key: stored.key, width: stored.width, height: stored.height, alt, isWorn: worn, sortOrder: (last?.sortOrder ?? -1) + 1 },
+      });
+      await audit(tx, { staffId: staff.id, action: "photo.add", entity: "Product", entityId: productId, after: { mediaId: media.id, key: media.key, alt } });
+    });
+  } catch (error) {
+    await stored.remove().catch(() => undefined); // no row, so no orphaned files either
+    throw error;
+  }
+  updateTag(CATALOG_TAG);
+  return {};
+}
+
+export async function updatePhotoAction(mediaId: string, alt: string, isWorn: boolean): Promise<PhotoResult> {
+  const staff = await requireStaff("catalog.edit");
+  const media = await db.media.findUnique({ where: { id: mediaId } });
+  if (!media) return { error: "This photo was already removed." };
+  const target = await photoTarget(staff, media.productId);
+  if ("error" in target) return { error: target.error };
+  const text = alt.trim().slice(0, 200);
+  if (!text) return { error: "Describe the photo for people who cannot see it." };
+  await db.$transaction(async (tx) => {
+    await tx.media.update({ where: { id: mediaId }, data: { alt: text, isWorn } });
+    await audit(tx, { staffId: staff.id, action: "photo.update", entity: "Product", entityId: media.productId, before: { alt: media.alt, isWorn: media.isWorn }, after: { alt: text, isWorn } });
+  });
+  updateTag(CATALOG_TAG);
+  return {};
+}
+
+export async function movePhotoAction(mediaId: string, direction: -1 | 1): Promise<PhotoResult> {
+  const staff = await requireStaff("catalog.edit");
+  const media = await db.media.findUnique({ where: { id: mediaId } });
+  if (!media) return { error: "This photo was already removed." };
+  const target = await photoTarget(staff, media.productId);
+  if ("error" in target) return { error: target.error };
+  await db.$transaction(async (tx) => {
+    const photos = await tx.media.findMany({ where: { productId: media.productId }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }], select: { id: true } });
+    const ids = photos.map((p) => p.id);
+    const from = ids.indexOf(mediaId);
+    const to = from + (direction === -1 ? -1 : 1);
+    if (from < 0 || to < 0 || to >= ids.length) return;
+    [ids[from], ids[to]] = [ids[to], ids[from]];
+    for (const [i, id] of ids.entries()) await tx.media.update({ where: { id }, data: { sortOrder: i } });
+    await audit(tx, { staffId: staff.id, action: "photo.reorder", entity: "Product", entityId: media.productId, after: { order: ids } });
+  });
+  updateTag(CATALOG_TAG);
+  return {};
+}
+
+export async function deletePhotoAction(mediaId: string): Promise<PhotoResult> {
+  const staff = await requireStaff("catalog.edit");
+  const media = await db.media.findUnique({ where: { id: mediaId }, include: { product: { select: { status: true } } } });
+  if (!media) return {};
+  const target = await photoTarget(staff, media.productId);
+  if ("error" in target) return { error: target.error };
+  const result = await db.$transaction(async (tx) => {
+    // Lock the piece so two removals at once cannot leave a live piece with no photos.
+    await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${media.productId} FOR UPDATE`;
+    const count = await tx.media.count({ where: { productId: media.productId } });
+    if (media.product.status === "LIVE" && count <= 1) return { error: "A live piece needs at least one photo. Add another first, or hide the piece." };
+    await tx.media.delete({ where: { id: mediaId } });
+    await audit(tx, { staffId: staff.id, action: "photo.remove", entity: "Product", entityId: media.productId, before: { key: media.key, alt: media.alt } });
+    return {};
+  });
+  if (result.error) return result;
+  await removePhotoFiles([media.key]);
+  updateTag(CATALOG_TAG);
+  return {};
+}

@@ -11,6 +11,8 @@ export type JewelShape = "ring" | "earring" | "necklace" | "bracelet" | "anklet"
 export type Badge = "New" | "Bestseller" | "Low stock";
 
 /** What the storefront needs to show a product. Prices are integer paisa, weights integer milligrams. */
+export type CatalogPhoto = { key: string; alt: string; worn: boolean; width: number; height: number };
+
 export type CatalogProduct = {
   id: string;
   slug: string;
@@ -32,6 +34,8 @@ export type CatalogProduct = {
   /** Silver weight in milligrams, shown on Silver pieces. */
   weightMg?: number;
   description: string;
+  /** Uploaded photos in display order (keys for src/lib/media/url.ts). Empty: placeholder art is shown. */
+  photos?: CatalogPhoto[];
   rating?: number;
   reviewCount?: number;
   /** Publish time in ms since epoch. Higher is newer; used by the "Newest" sort. */

@@ -43,3 +43,14 @@ describe("deliveryFor", () => {
     expect(deliveryFor(0, settings)).toBe(0);
   });
 });
+
+describe("photo keys kept in the bag", () => {
+  it("keeps keys we made and drops anything else", () => {
+    const line = (photo: unknown) =>
+      JSON.stringify({ lines: [{ variantId: "v1", quantity: 1, snapshot: { productId: "p", name: "Ring", href: "/x", line: "silver", shape: "ring", variantLabel: null, priceMinor: 100, photo } }] });
+    expect(parseBag(line("products/cm0abc/x7y8z9")).lines[0].snapshot.photo).toBe("products/cm0abc/x7y8z9");
+    for (const bad of ["https://evil.example/a.webp", "../../etc/passwd", "products/a/b\"onerror=", 42]) {
+      expect(parseBag(line(bad)).lines[0].snapshot.photo).toBeUndefined();
+    }
+  });
+});

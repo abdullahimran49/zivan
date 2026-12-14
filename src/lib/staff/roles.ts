@@ -1,0 +1,46 @@
+/**
+ * What each staff role may do. Pure, so the same rules gate pages, server actions and tests.
+ * Plan v2: Owner, Manager, Uploader, Packer. Uploaders add pieces and edit drafts, but cannot put a
+ * piece live, change a live piece, or see costs. Packers work orders only (Phase 4).
+ */
+export const roles = ["OWNER", "MANAGER", "UPLOADER", "PACKER"] as const;
+export type Role = (typeof roles)[number];
+
+export const isRole = (value: unknown): value is Role => typeof value === "string" && (roles as readonly string[]).includes(value);
+
+export const permissions = {
+  /** See the product list and open a piece. */
+  "catalog.view": ["OWNER", "MANAGER", "UPLOADER"],
+  /** Create pieces and edit drafts: text, photos, variants, prices, stock. */
+  "catalog.edit": ["OWNER", "MANAGER", "UPLOADER"],
+  /** Put a piece live, hide it, or archive it; edit a live piece. */
+  "catalog.publish": ["OWNER", "MANAGER"],
+  /** See and edit the private cost price used for margins. */
+  "catalog.cost": ["OWNER", "MANAGER"],
+  /** Set the daily silver rate. */
+  "silver.set": ["OWNER", "MANAGER"],
+  /** Orders (Phase 4). */
+  "orders.view": ["OWNER", "MANAGER", "PACKER"],
+  /** Add staff, change roles, deactivate accounts. */
+  "staff.manage": ["OWNER"],
+  /** Read the audit log. */
+  "audit.view": ["OWNER"],
+} as const satisfies Record<string, readonly Role[]>;
+
+export type Permission = keyof typeof permissions;
+
+export function can(role: Role, permission: Permission): boolean {
+  return (permissions[permission] as readonly Role[]).includes(role);
+}
+
+export const roleLabels: Record<Role, string> = {
+  OWNER: "Owner",
+  MANAGER: "Manager",
+  UPLOADER: "Uploader",
+  PACKER: "Packer",
+};
+
+/** Where a role lands after signing in. */
+export function homeFor(role: Role) {
+  return can(role, "catalog.view") ? "/admin/products" : "/admin";
+}
