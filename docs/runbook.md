@@ -63,6 +63,7 @@ only once the page is idle, so it never slows a shopper's phone.
 5. Run **Database backup**, then **Backup restore test**, by hand from the Actions tab. Both must pass.
 
 Notes:
+- Both workflows are skipped until the `R2_BACKUP_BUCKET` variable is set, so nothing fails before setup.
 - The backup job cannot delete anything. Old copies go only by the bucket's lifecycle rule.
 - GitHub pauses scheduled workflows in a repository with no activity for 60 days. The Sentry `database-backup` monitor alerts when that happens. Re-enable the workflow in the Actions tab.
 
