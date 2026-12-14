@@ -4,7 +4,7 @@ import { updateTag } from "next/cache";
 import { after } from "next/server";
 import { CATALOG_TAG } from "@/lib/catalog";
 import { isOrderAction, statusLabels, steps } from "@/lib/admin/order-flow";
-import { addOrderNote, logMissedCall, moveOrder, OrderError, recordAdvance, setCodBlocked, waiveAdvance } from "@/lib/admin/orders";
+import { addOrderNote, logMissedCall, moveOrder, OrderError, recordAdvance, refundAdvance, setCodBlocked, waiveAdvance } from "@/lib/admin/orders";
 import { requireStaff } from "@/lib/staff/session";
 import { deliverMessage, resendMessage } from "@/lib/whatsapp/messages";
 
@@ -79,6 +79,14 @@ export async function waiveAdvanceAction(orderId: string, form: FormData): Promi
   return attempt(async () => {
     await waiveAdvance(staff, orderId, str(form.get("reason")));
     return "Advance waived. The rider collects the whole total.";
+  });
+}
+
+export async function refundAdvanceAction(orderId: string, form: FormData): Promise<OrderActionResult> {
+  const staff = await requireStaff("orders.manage");
+  return attempt(async () => {
+    await refundAdvance(staff, orderId, str(form.get("reference")));
+    return "Advance marked refunded.";
   });
 }
 

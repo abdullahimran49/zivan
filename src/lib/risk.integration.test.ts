@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { recordAdvance, moveOrder, OrderError, waiveAdvance } from "./admin/orders";
+import { advanceToRefund, cancelByCustomer, recordAdvance, moveOrder, OrderError, refundAdvance, waiveAdvance } from "./admin/orders";
 import { db } from "./db";
 import { ADVANCE_PROVIDER, CheckoutError, placeCodOrder, priceLines, totalsFor } from "./orders";
 import { RISK_RULES } from "./risk";
@@ -145,6 +145,35 @@ describe("the advance on the orders desk", () => {
     expect(row.payments).toMatchObject([{ method: "COD", amountMinor: o.total }]);
     await moveOrder(staff, o.id, "confirm");
     await expect(waiveAdvance(staff, o.id, "again")).rejects.toThrow(OrderError);
+  });
+
+  it("flags a received advance for refund when the order is cancelled, and records the refund once", async () => {
+    const staff = await owner();
+    const o = await risky();
+    await expect(refundAdvance(staff, o.id, "TX1")).rejects.toThrow(/Only a cancelled order/);
+    await recordAdvance(staff, o.id, "JazzCash 7001");
+    // The customer paid, then tapped Cancel on WhatsApp.
+    expect(await cancelByCustomer(o.id)).toMatchObject({ cancelled: true });
+    let row = await saved(o.id);
+    let advance = row.payments.find((x) => x.provider === ADVANCE_PROVIDER);
+    expect(advance?.status).toBe("PAID");
+    expect(advanceToRefund(row, advance)).toBe(true);
+
+    await expect(refundAdvance(staff, o.id, " ")).rejects.toThrow(/reference/);
+    await refundAdvance(staff, o.id, "Refund TX 4410");
+    row = await saved(o.id);
+    advance = row.payments.find((x) => x.provider === ADVANCE_PROVIDER);
+    expect(advance).toMatchObject({ status: "REFUNDED" });
+    expect(advance?.reference).toContain("Refund TX 4410");
+    expect(advanceToRefund(row, advance)).toBe(false);
+    expect(await db.auditLog.count({ where: { entityId: o.id, action: "order.advanceRefunded" } })).toBe(1);
+    await expect(refundAdvance(staff, o.id, "again")).rejects.toThrow(/no received advance/);
+  });
+
+  it("keeps the advance of a parcel that came back (it covers the courier's fee)", () => {
+    expect(advanceToRefund({ status: "RETURNED_TO_ORIGIN" }, { status: "PAID" })).toBe(false);
+    expect(advanceToRefund({ status: "CANCELLED" }, { status: "PENDING" })).toBe(false);
+    expect(advanceToRefund({ status: "CANCELLED" }, null)).toBe(false);
   });
 
   it("books the courier for the cash left after the advance", async () => {

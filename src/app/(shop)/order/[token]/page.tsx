@@ -67,7 +67,8 @@ async function OrderDetails({ params, searchParams }: Pick<PageProps<"/order/[to
   const closed = order.status === "CANCELLED" || order.status === "RETURNED_TO_ORIGIN";
   // The advance (if any) is part of the total, paid before dispatch; the rider collects the rest.
   const cash = order.totalMinor - order.advanceMinor;
-  const advanceDue = order.advanceMinor > 0 && order.payments[0]?.status === "PENDING" && order.status === "NEW";
+  const advanceStatus = order.advanceMinor > 0 ? order.payments[0]?.status : undefined;
+  const advanceDue = advanceStatus === "PENDING" && order.status === "NEW";
 
   return (
     <>
@@ -87,7 +88,14 @@ async function OrderDetails({ params, searchParams }: Pick<PageProps<"/order/[to
           {(order.status === "CONFIRMED" || order.status === "PACKED") && <>Your order is confirmed and being packed. Pay the rider {formatPKR(cash)} in cash when it arrives.</>}
           {step === 3 && <>With {courierLabel(shipment?.courier ?? "")}. Pay the rider {formatPKR(cash)} in cash when it arrives.</>}
           {step === 4 && shipment?.deliveredAt && <>Delivered on {longDate.format(shipment.deliveredAt)}. We hope you love it.</>}
-          {order.status === "CANCELLED" && <>This order was cancelled. Nothing is owed. Message us if you think this is a mistake.</>}
+          {order.status === "CANCELLED" &&
+            (advanceStatus === "PAID" ? (
+              <>This order was cancelled. We will send your {formatPKR(order.advanceMinor)} advance back to you. Message us on WhatsApp if you have any questions.</>
+            ) : advanceStatus === "REFUNDED" ? (
+              <>This order was cancelled and your {formatPKR(order.advanceMinor)} advance has been sent back to you.</>
+            ) : (
+              <>This order was cancelled. Nothing is owed. Message us if you think this is a mistake.</>
+            ))}
           {order.status === "RETURNED_TO_ORIGIN" && <>The parcel came back to us. Message us on WhatsApp if you would still like it.</>}
         </p>
       </div>

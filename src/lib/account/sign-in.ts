@@ -25,6 +25,10 @@ function secret() {
 
 const codeHash = (signInId: string, code: string) => createHmac("sha256", secret()).update(`shopper-code:${signInId}:${code}`).digest("base64url");
 
+/**
+ * Where sign-in links point. Unlike the shop's `siteUrl` (src/lib/seo.ts), BETTER_AUTH_URL comes first:
+ * the link must reach the server that issued the code (the end-to-end tests run on their own port).
+ */
 export function siteUrl() {
   return (process.env.BETTER_AUTH_URL ?? process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/$/, "");
 }

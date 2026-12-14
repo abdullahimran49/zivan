@@ -175,6 +175,33 @@ export async function recordAdvance(staff: Staff, orderId: string, reference: st
 }
 
 /**
+ * Whether a cancelled order still owes the customer their advance: it was received, and the order was
+ * cancelled before dispatch. A parcel that came back keeps its advance (that is what the advance is
+ * for: the courier's fee on a refusal).
+ */
+export const advanceToRefund = (order: { status: string }, advance: { status: string } | null | undefined) =>
+  order.status === "CANCELLED" && advance?.status === "PAID";
+
+/**
+ * The advance of a cancelled order went back to the customer. Needs the refund's reference (the
+ * transfer id) so it can be found again; recorded with an audit entry.
+ */
+export async function refundAdvance(staff: Staff, orderId: string, reference: string) {
+  if (!can(staff.role, "orders.manage")) throw new OrderError("Your role cannot do this.");
+  const ref = reference.trim().slice(0, 80);
+  if (!ref) throw new OrderError("Enter the refund's reference, so it can be found again.");
+  return db.$transaction(async (tx) => {
+    const { status } = await lockOrder(tx, orderId);
+    if (status !== "CANCELLED") throw new OrderError("Only a cancelled order's advance is refunded. A returned parcel keeps its advance.");
+    const advance = await tx.payment.findFirst({ where: { orderId, provider: ADVANCE_PROVIDER, status: "PAID" } });
+    if (!advance) throw new OrderError("This order has no received advance to refund.");
+    await tx.payment.update({ where: { id: advance.id }, data: { status: "REFUNDED", reference: `${advance.reference ?? ""} / refund ${ref}`.replace(/^ \/ /, "refund ").slice(0, 190) } });
+    await tx.orderNote.create({ data: { orderId, staffId: staff.id, body: `Advance refunded (reference ${ref})` } });
+    await audit(tx, { staffId: staff.id, action: "order.advanceRefunded", entity: "Order", entityId: orderId, before: { status: "PAID" }, after: { status: "REFUNDED", amountMinor: advance.amountMinor, reference: ref } });
+  }, TX);
+}
+
+/**
  * Drops the advance: the rider collects the whole total instead. For a customer staff trust after a
  * call, or one who cannot transfer. Needs a reason, kept on the order.
  */
@@ -309,7 +336,8 @@ export async function listOrders(staff: Staff, queue: Queue, query: string, page
         closedReason: true,
         riskScore: true,
         advanceMinor: true,
-        payments: { where: { provider: ADVANCE_PROVIDER, status: "PENDING" }, select: { id: true } },
+        // The advance, if any: "due" while it is pending, "to refund" once a paid one's order is cancelled.
+        payments: { where: { provider: ADVANCE_PROVIDER, status: { in: ["PENDING", "PAID"] } }, select: { id: true, status: true } },
         items: { select: { quantity: true } },
       },
     }),

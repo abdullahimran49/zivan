@@ -3,6 +3,7 @@ import Link from "next/link";
 import { db } from "@/lib/db";
 import { LOW_STOCK } from "@/lib/catalog-types";
 import { ORDER_RULES } from "@/lib/admin/order-flow";
+import { ADVANCE_PROVIDER } from "@/lib/orders";
 import { can } from "@/lib/staff/roles";
 import { requireStaff } from "@/lib/staff/session";
 
@@ -18,12 +19,14 @@ export default async function AdminHome() {
   const reviews = can(staff.role, "reviews.manage");
 
   // One grouped count for the queues, plus the two time-based ones. The local database serves one connection at a time.
-  const [byStatus, overdue, late, exchanges, reviewsWaiting] = await Promise.all([
+  const [byStatus, overdue, late, exchanges, reviewsWaiting, advancesToRefund] = await Promise.all([
     pack ? db.order.groupBy({ by: ["status"], where: { status: { in: ["NEW", "CONFIRMED", "PACKED", "DELIVERED"] } }, _count: { _all: true } }) : [],
     manage ? db.order.count({ where: { status: "NEW", createdAt: { lt: hoursAgo(ORDER_RULES.confirmOverdueHours) } } }) : 0,
     manage ? db.order.count({ where: { status: { in: ["CONFIRMED", "PACKED"] }, createdAt: { lt: hoursAgo(ORDER_RULES.notShippedHours) } } }) : 0,
     manage ? db.exchange.groupBy({ by: ["status"], where: { status: { in: ["REQUESTED", "RECEIVED"] } }, _count: { _all: true } }) : [],
     reviews ? db.review.count({ where: { status: "PENDING" } }) : 0,
+    // Advances received on orders that were then cancelled: the customer is owed their money back.
+    manage ? db.payment.count({ where: { provider: ADVANCE_PROVIDER, status: "PAID", order: { status: "CANCELLED" } } }) : 0,
   ]);
   const exchangeCount = (status: string) => exchanges.find((g) => g.status === status)?._count._all ?? 0;
   const count = (status: string) => byStatus.find((g) => g.status === status)?._count._all ?? 0;
@@ -53,6 +56,7 @@ export default async function AdminHome() {
             {manage && <Stat label="Exchange requests to decide" value={exchangeCount("REQUESTED")} href="/admin/exchanges?queue=requested" alert />}
             {manage && <Stat label="Returned pieces to settle" value={exchangeCount("RECEIVED")} href="/admin/exchanges?queue=received" />}
             {reviews && <Stat label="Reviews waiting" value={reviewsWaiting} href="/admin/reviews" />}
+            {manage && advancesToRefund > 0 && <Stat label="Advances to refund" value={advancesToRefund} href="/admin/orders?queue=closed" alert />}
           </ul>
         </section>
       )}
