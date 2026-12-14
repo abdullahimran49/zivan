@@ -1,3 +1,4 @@
+import { execSync } from "node:child_process";
 import { expect, test, type Cookie, type Page } from "@playwright/test";
 import sharp from "sharp";
 import { attachScreenshot, expectAccessible, watchConsole } from "./helpers";
@@ -13,6 +14,15 @@ const password = () => {
   if (!p) throw new Error("Global setup did not create the staff password");
   return p;
 };
+
+/** As e2e/global-setup.ts does: the Owner for this project with the run's password and no 2FA. */
+function resetOwner(project: string) {
+  execSync("npx tsx scripts/staff-owner.ts", {
+    stdio: "inherit",
+    env: { ...process.env, STAFF_OWNER_EMAIL: email(project), STAFF_OWNER_NAME: `E2E ${project}`, STAFF_OWNER_PASSWORD: password() },
+  });
+  sessions.delete(project);
+}
 
 let secret = "";
 let lastCode = "";
@@ -92,6 +102,9 @@ test("staff pages need a signed-in account", async ({ page, request }) => {
 test("first sign-in sets up two-step sign-in before anything else", async ({ page }, testInfo) => {
   const errors = watchConsole(page);
   const project = testInfo.project.name;
+  // These tests run in order, so a failure later on retries them all. 2FA was turned on in the
+  // first try: reset the Owner (password kept, 2FA off, signed out) so this tests a first sign-in again.
+  if (testInfo.retry > 0) resetOwner(project);
 
   await signInWithPassword(page, project, "not-the-password-123");
   await expect(page.getByRole("alert").filter({ hasText: "do not match" })).toBeVisible();
@@ -575,15 +588,20 @@ test("makes a hand-picked collection, features it in the menu, switches it to a 
   await page.goto(slug);
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
   await expect(page.getByRole("heading", { level: 3 })).toHaveText(["Seher Pendant Necklace", "Halo Band Ring"]);
-  let menu = page.locator("header");
-  if ((page.viewportSize()?.width ?? 0) >= 1024) {
-    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Silver" }).hover();
-  } else {
-    await page.getByRole("button", { name: "Open menu" }).click();
-    menu = page.getByRole("dialog", { name: "Menu" });
-    await menu.getByText("Silver Jewelry").click();
-  }
-  await expect(menu.getByRole("link", { name })).toHaveAttribute("href", slug);
+  // The menu's list is cached and refreshed in the background after an edit, so it may take a
+  // reload or two to show the new collection.
+  await expect(async () => {
+    await page.reload();
+    let menu = page.locator("header");
+    if ((page.viewportSize()?.width ?? 0) >= 1024) {
+      await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Silver" }).hover();
+    } else {
+      await page.getByRole("button", { name: "Open menu" }).click();
+      menu = page.getByRole("dialog", { name: "Menu" });
+      await menu.getByText("Silver Jewelry").click();
+    }
+    await expect(menu.getByRole("link", { name })).toHaveAttribute("href", slug, { timeout: 3_000 });
+  }).toPass({ timeout: 30_000 });
 
   // Switched to a rule: Fashion pieces under Rs 2,000.
   await page.goto(editUrl);
