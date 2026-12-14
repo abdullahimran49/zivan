@@ -341,9 +341,11 @@ export async function getOrderForShopper(orderId: string) {
   return db.order.findUnique({
     where: { id: orderId },
     select: {
+      id: true,
       number: true,
       status: true,
       createdAt: true,
+      shipments: { orderBy: { createdAt: "desc" }, take: 1, select: { courier: true, trackingNumber: true, deliveredAt: true } },
       shipName: true,
       shipPhone: true,
       shipLine1: true,

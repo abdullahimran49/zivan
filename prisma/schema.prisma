@@ -287,13 +287,15 @@ model Order {
   /// Returned because the customer refused the parcel (counts towards switching off cash on delivery).
   refused      Boolean   @default(false)
 
-  items     OrderItem[]
-  payments  Payment[]
-  shipments Shipment[]
-  history   OrderStatusChange[]
-  exchanges Exchange[]
-  reviews   Review[]
-  notes     OrderNote[]
+  items          OrderItem[]
+  payments       Payment[]
+  shipments      Shipment[]
+  history        OrderStatusChange[]
+  exchanges      Exchange[]          @relation("OrderExchanges")
+  /// Set when this order sends out the replacement for an exchange.
+  replacementFor Exchange?           @relation("ExchangeReplacement")
+  reviews        Review[]
+  notes          OrderNote[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -307,12 +309,12 @@ model Order {
 
 /// Frozen at order time: never recalculated from the product.
 model OrderItem {
-  id             String      @id @default(cuid())
-  order          Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  id             String         @id @default(cuid())
+  order          Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
   orderId        String
-  product        Product?    @relation(fields: [productId], references: [id], onDelete: SetNull)
+  product        Product?       @relation(fields: [productId], references: [id], onDelete: SetNull)
   productId      String?
-  variant        Variant?    @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  variant        Variant?       @relation(fields: [variantId], references: [id], onDelete: SetNull)
   variantId      String?
   sku            String
   name           String
@@ -322,6 +324,7 @@ model OrderItem {
   unitCostMinor  Int?
   quantity       Int
   lineTotalMinor Int
+  exchangeItems  ExchangeItem[]
 }
 
 model Payment {
@@ -385,25 +388,93 @@ model OrderNote {
   @@index([orderId, createdAt])
 }
 
+/// An exchange or refund request on a delivered order. The customer asks (Track order) or staff
+/// record a request made on WhatsApp; staff approve and book the pickup, mark the piece received
+/// (putting sellable pieces back in stock), then settle with a refund or a replacement order.
 enum ExchangeStatus {
   REQUESTED
-  APPROVED
-  REJECTED
-  PICKED_UP
+  APPROVED // pickup booked; waiting for the piece to come back
+  RECEIVED // back at the shop and checked; to settle
   COMPLETED
+  REJECTED
+}
+
+enum ExchangeReason {
+  WRONG_SIZE
+  FAULTY
+  WRONG_ITEM
+  CHANGED_MIND
+  OTHER
+}
+
+enum RefundMethod {
+  BANK
+  JAZZCASH
+  EASYPAISA
+  RAAST
+  OTHER
 }
 
 model Exchange {
   id          String         @id @default(cuid())
-  order       Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order       Order          @relation("OrderExchanges", fields: [orderId], references: [id], onDelete: Cascade)
   orderId     String
   status      ExchangeStatus @default(REQUESTED)
-  reason      String
+  /// The customer wants their money back rather than another piece.
   isRefund    Boolean        @default(false)
-  refundMinor Int?
-  refundProof String? // R2 key of the transfer receipt
-  createdAt   DateTime       @default(now())
-  updatedAt   DateTime       @updatedAt
+  reasonCode  ExchangeReason @default(OTHER)
+  /// The customer's own words.
+  reason      String
+  /// For an exchange: the size or piece they would like instead.
+  wanted      String?
+  /// "customer" (Track order) or the id of the staff member who recorded it.
+  requestedBy String         @default("customer")
+
+  /// ZIVAN pays the delivery both ways when the piece was faulty or wrong (client question O8).
+  shopPaysDelivery Boolean @default(false)
+  /// Delivery fee the customer pays for the exchange or refund, frozen when approved.
+  feeMinor         Int     @default(0)
+  /// What the returned pieces were paid for (order-level discount shared out), frozen at request time.
+  creditMinor      Int
+
+  pickupCourier  String?
+  pickupTracking String?
+  approvedAt     DateTime?
+  receivedAt     DateTime?
+  inspectionNote String?
+  rejectReason   String?
+  closedAt       DateTime?
+
+  refundMinor     Int?
+  refundMethod    RefundMethod?
+  refundReference String?
+  /// Private storage key of the transfer receipt (never public: it can show account numbers).
+  refundProof     String?
+  refundedAt      DateTime?
+
+  /// For an exchange: the new order that sends the replacement out.
+  replacementOrder   Order?  @relation("ExchangeReplacement", fields: [replacementOrderId], references: [id], onDelete: SetNull)
+  replacementOrderId String? @unique
+
+  items     ExchangeItem[]
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  @@index([status, createdAt])
+  @@index([orderId])
+}
+
+model ExchangeItem {
+  id          String    @id @default(cuid())
+  exchange    Exchange  @relation(fields: [exchangeId], references: [id], onDelete: Cascade)
+  exchangeId  String
+  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  orderItemId String
+  quantity    Int
+  /// Put back in stock when received (unworn and sellable).
+  restocked   Boolean   @default(false)
+
+  @@unique([exchangeId, orderItemId])
 }
 
 /// Stock held while a checkout is in progress; released after 15 minutes.

@@ -56,3 +56,4 @@ next-env.d.ts
 
 # photos uploaded in development (production uses Cloudflare R2)
 /.uploads/
+/.private-uploads/

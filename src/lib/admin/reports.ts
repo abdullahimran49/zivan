@@ -102,6 +102,15 @@ export async function salesBreakdown(period: Period, line: Line) {
   };
 }
 
+/** Refunds sent in the period (by when they were sent) and exchange requests opened in it. */
+export async function refunds(period: Period) {
+  const [sent, opened] = await Promise.all([
+    db.exchange.aggregate({ where: { refundedAt: { gte: period.from, lt: period.to } }, _count: { _all: true }, _sum: { refundMinor: true } }),
+    db.exchange.count({ where: { createdAt: { gte: period.from, lt: period.to } } }),
+  ]);
+  return { count: sent._count._all, amount: sent._sum.refundMinor ?? 0, requests: opened };
+}
+
 /** How orders were paid (cash on delivery for now; card and wallets arrive in Phase 2). */
 export async function paymentMix(period: Period) {
   const rows = await db.$queryRaw<{ method: string; orders: number }[]>`

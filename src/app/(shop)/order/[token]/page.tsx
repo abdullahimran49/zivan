@@ -1,31 +1,47 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { io } from "next/cache";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { CheckCircle2 } from "lucide-react";
+import { Check, CheckCircle2, Package, RefreshCcw, XCircle } from "lucide-react";
 import { ClearBag } from "@/components/bag/clear-bag";
 import { ButtonLink } from "@/components/ui/button-link";
+import { courierLabel } from "@/lib/admin/order-flow";
+import { exchangesForShopper } from "@/lib/exchanges/exchanges";
+import { exchangeStatusLabels, reasonLabels, type ExchangeStatus } from "@/lib/exchanges/rules";
 import { formatPKR } from "@/lib/money";
 import { getOrderForShopper, verifyOrderToken } from "@/lib/orders";
 import { formatPkMobile, orderCode } from "@/lib/pakistan";
 
 /** Private: only someone holding the signed link sees the order. Never indexed, never cached. */
 export const metadata: Metadata = {
-  title: "Order placed",
+  title: "Your order",
   robots: { index: false, follow: false },
   referrer: "no-referrer",
 };
 
-export default function OrderPage({ params }: PageProps<"/order/[token]">) {
+const longDate = new Intl.DateTimeFormat("en-PK", { day: "numeric", month: "long", timeZone: "Asia/Karachi" });
+
+/** What the customer sees of the order's progress (staff statuses folded into five steps). */
+const progress = ["Placed", "Confirmed", "Packed", "On its way", "Delivered"] as const;
+const stepOf: Record<string, number> = { NEW: 0, CONFIRMED: 1, PACKED: 2, BOOKED: 3, IN_TRANSIT: 3, DELIVERED: 4, CASH_RECEIVED: 4 };
+
+/** Within half an hour of checkout (the page is dynamic, so this runs per request). */
+function placedRecently(createdAt: Date) {
+  return Date.now() - createdAt.getTime() < 30 * 60_000;
+}
+
+export default function OrderPage({ params, searchParams }: PageProps<"/order/[token]">) {
   return (
     <div className="mx-auto max-w-3xl px-4 pb-20 pt-10 md:px-10 md:pb-28 md:pt-16">
       <Suspense fallback={<p className="py-16 text-center text-sm text-stone">Loading your order…</p>}>
-        <OrderDetails params={params} />
+        <OrderDetails params={params} searchParams={searchParams} />
       </Suspense>
     </div>
   );
 }
 
-async function OrderDetails({ params }: Pick<PageProps<"/order/[token]">, "params">) {
+async function OrderDetails({ params, searchParams }: Pick<PageProps<"/order/[token]">, "params" | "searchParams">) {
   const { token } = await params;
   let decoded = "";
   try {
@@ -37,18 +53,64 @@ async function OrderDetails({ params }: Pick<PageProps<"/order/[token]">, "param
   const order = orderId ? await getOrderForShopper(orderId) : null;
   if (!order) notFound();
 
+  // Only straight after checkout: a later visit (from Track order) must not empty a new bag.
+  const justPlaced = (await searchParams).placed === "1" && placedRecently(order.createdAt);
+  const shipment = order.shipments[0];
+  const step = stepOf[order.status];
+  const first = order.shipName.split(" ")[0];
+  const closed = order.status === "CANCELLED" || order.status === "RETURNED_TO_ORIGIN";
+
   return (
     <>
-      <ClearBag />
+      {justPlaced && <ClearBag />}
       <div className="text-center">
-        <CheckCircle2 className="mx-auto h-10 w-10 text-gold" strokeWidth={1} aria-hidden />
+        {closed ? <XCircle className="mx-auto h-10 w-10 text-stone" strokeWidth={1} aria-hidden /> : <CheckCircle2 className="mx-auto h-10 w-10 text-gold" strokeWidth={1} aria-hidden />}
         <p className="label mt-6 text-stone">Order {orderCode(order.number)}</p>
-        <h1 className="mt-3 font-display text-4xl font-light text-ink md:text-5xl">Thank you, {order.shipName.split(" ")[0]}</h1>
+        <h1 className="mt-3 font-display text-4xl font-light text-ink md:text-5xl">
+          {order.status === "NEW" ? `Thank you, ${first}` : closed ? "This order is closed" : step === 4 ? "Delivered" : step === 3 ? "On its way" : "Being prepared"}
+        </h1>
         <p className="mx-auto mt-4 max-w-md text-sm leading-relaxed text-stone">
-          We will call or message {formatPkMobile(order.shipPhone)} to confirm your order, then send it out. Delivery takes 2–5 working days. Pay the rider{" "}
-          {formatPKR(order.totalMinor)} in cash when it arrives.
+          {order.status === "NEW" && (
+            <>
+              We will call or message {formatPkMobile(order.shipPhone)} to confirm your order, then send it out. Delivery takes 2–5 working days. Pay the rider {formatPKR(order.totalMinor)} in cash when it arrives.
+            </>
+          )}
+          {(order.status === "CONFIRMED" || order.status === "PACKED") && <>Your order is confirmed and being packed. Pay the rider {formatPKR(order.totalMinor)} in cash when it arrives.</>}
+          {step === 3 && <>With {courierLabel(shipment?.courier ?? "")}. Pay the rider {formatPKR(order.totalMinor)} in cash when it arrives.</>}
+          {step === 4 && shipment?.deliveredAt && <>Delivered on {longDate.format(shipment.deliveredAt)}. We hope you love it.</>}
+          {order.status === "CANCELLED" && <>This order was cancelled. Nothing is owed. Message us if you think this is a mistake.</>}
+          {order.status === "RETURNED_TO_ORIGIN" && <>The parcel came back to us. Message us on WhatsApp if you would still like it.</>}
         </p>
       </div>
+
+      {!closed && (
+        <ol aria-label="Order progress" className="mt-10 grid grid-cols-5 gap-1 text-center text-xs">
+          {progress.map((label, i) => (
+            <li key={label} aria-current={i === step ? "step" : undefined} className={i <= step ? "text-ink" : "text-stone"}>
+              <span className={`mx-auto flex h-7 w-7 items-center justify-center rounded-full border ${i <= step ? "border-ink bg-ink text-paper" : "border-line bg-paper"}`}>
+                {i < step || (i === step && step === 4) ? <Check className="h-3.5 w-3.5" aria-hidden /> : <span aria-hidden>{i + 1}</span>}
+              </span>
+              <span className="mt-2 block">
+                {label}
+                <span className="sr-only">{i < step ? ", done" : i === step ? ", current step" : ", to come"}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+
+      {shipment?.trackingNumber && step === 3 && (
+        <p className="mt-6 flex items-center justify-center gap-2 text-sm text-ink">
+          <Package className="h-4 w-4 text-gold" strokeWidth={1.5} aria-hidden />
+          {courierLabel(shipment.courier)} tracking number <span className="font-medium tabular-nums">{shipment.trackingNumber}</span>
+        </p>
+      )}
+
+      {step === 4 && (
+        <Suspense fallback={null}>
+          <Exchanges orderId={order.id} token={decoded} />
+        </Suspense>
+      )}
 
       <section aria-labelledby="items" className="mt-12 border-t border-line pt-8">
         <h2 id="items" className="font-display text-2xl text-ink">What you ordered</h2>
@@ -107,7 +169,59 @@ async function OrderDetails({ params }: Pick<PageProps<"/order/[token]">, "param
         <ButtonLink href="/">Continue shopping</ButtonLink>
         <ButtonLink href="/contact" variant="outline">Questions? Contact us</ButtonLink>
       </div>
-      <p className="mt-6 text-center text-xs text-stone">Keep this page&apos;s link to see your order again.</p>
+      <p className="mt-6 text-center text-xs text-stone">Keep this page&apos;s link to see your order again, or find it any time with Track order.</p>
     </>
+  );
+}
+
+const shopperStatus: Record<ExchangeStatus, (e: { isRefund: boolean; pickupTracking: string | null }) => string> = {
+  REQUESTED: () => "We have your request. We will message you within a working day to arrange collection.",
+  APPROVED: (e) => `A courier will collect the piece${e.pickupTracking ? ` (pickup ${e.pickupTracking})` : ""}. Please pack it in its box.`,
+  RECEIVED: (e) => (e.isRefund ? "The piece is back with us. We are sending your refund." : "The piece is back with us. We are preparing your replacement."),
+  COMPLETED: () => "Done.",
+  REJECTED: () => "We could not accept this request.",
+};
+
+async function Exchanges({ orderId, token }: { orderId: string; token: string }) {
+  await io(); // the 7-day window is read against the time of this request
+  const { exchanges, window } = await exchangesForShopper(orderId);
+  const open = exchanges.find((e) => e.status === "REQUESTED" || e.status === "APPROVED" || e.status === "RECEIVED");
+  const href = `/order/${encodeURIComponent(token)}/exchange`;
+  return (
+    <section aria-labelledby="exchanges" className="mt-12 border border-line bg-ivory p-5 md:p-6">
+      <h2 id="exchanges" className="flex items-center gap-2 font-display text-2xl text-ink">
+        <RefreshCcw className="h-5 w-5 text-gold" strokeWidth={1.5} aria-hidden /> Exchanges and refunds
+      </h2>
+      {exchanges.length > 0 && (
+        <ul className="mt-4 space-y-4">
+          {exchanges.map((e) => (
+            <li key={e.id} className="border-t border-line pt-4 text-sm">
+              <p className="text-ink">
+                {e.isRefund ? "Refund" : "Exchange"}: {e.items.map((i) => `${i.orderItem.name}${i.orderItem.variantLabel ? `, ${i.orderItem.variantLabel.toLowerCase()}` : ""}${i.quantity > 1 ? ` × ${i.quantity}` : ""}`).join("; ")}
+                <span className="label ml-2 text-stone">{exchangeStatusLabels[e.status as ExchangeStatus]}</span>
+              </p>
+              <p className="mt-1 text-stone">{reasonLabels[e.reasonCode]}{e.wanted ? ` · Would like: ${e.wanted}` : ""}</p>
+              <p className="mt-2 text-ink">{shopperStatus[e.status as ExchangeStatus](e)}</p>
+              {e.status === "REJECTED" && e.rejectReason && <p className="mt-1 text-stone">{e.rejectReason}</p>}
+              {e.status === "COMPLETED" && e.refundMinor && e.refundedAt && (
+                <p className="mt-1 text-stone">Refunded {formatPKR(e.refundMinor)} on {longDate.format(e.refundedAt)}.</p>
+              )}
+              {e.replacementOrder && <p className="mt-1 text-stone">Your replacement is order {orderCode(e.replacementOrder.number)}.</p>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {!open && window.open && window.closesAt && (
+        <div className="mt-4">
+          <p className="text-sm text-stone">Unworn pieces can be exchanged or refunded until {longDate.format(window.closesAt)}.</p>
+          <Link href={href} className="label mt-4 inline-flex min-h-12 items-center justify-center border border-ink px-8 text-ink transition-colors duration-300 hover:bg-ink hover:text-paper">
+            Exchange or return a piece
+          </Link>
+        </div>
+      )}
+      {!open && !window.open && window.closesAt && exchanges.length === 0 && (
+        <p className="mt-4 text-sm text-stone">The 7 days for exchanges closed on {longDate.format(window.closesAt)}. Message us on WhatsApp if something is wrong with your piece.</p>
+      )}
+    </section>
   );
 }
