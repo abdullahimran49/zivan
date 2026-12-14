@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/nextjs";
 import { z } from "zod";
 import { createLimiter } from "@/lib/analytics/limiter";
 import { AssistantBusy, assistantProvider } from "@/lib/assistant/provider";
@@ -91,7 +92,10 @@ export async function POST(request: Request) {
         send(reply);
       } catch (e) {
         const busy = e instanceof AssistantBusy;
-        if (!busy && !request.signal.aborted) console.error("[assistant] answer failed", e instanceof Error ? e.message.slice(0, 300) : e);
+        // A failed answer is an error to look at (Sentry, scrubbed of personal data); a busy provider
+        // is the free tier's limit and only logged, or a busy day would flood the alerts.
+        if (busy) console.warn("[assistant] provider busy");
+        else if (!request.signal.aborted) Sentry.captureException(e, { tags: { area: "assistant", provider: provider.name } });
         send({
           type: "error",
           text: busy ? "I'm busy right now. Please try again in a minute, or message our team." : "Sorry, I couldn't answer that just now. Please try again, or message our team.",
