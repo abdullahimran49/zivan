@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, Suspense } from "react";
 import { Heart, Menu, Search, ShoppingBag, User, X } from "lucide-react";
 import { Wordmark } from "@/components/brand/logo";
 import { JewelPlaceholder } from "@/components/ui/jewel-placeholder";
@@ -9,6 +9,7 @@ import { useBag } from "@/components/bag/bag-store";
 import { SearchPanel } from "./search-panel";
 import { useWishlist } from "@/components/wishlist/wishlist-store";
 import { WishlistAnnouncer } from "@/components/wishlist/wishlist-button";
+import { WishlistSync } from "@/components/wishlist/wishlist-sync";
 import { itemCount } from "@/lib/bag";
 import type { JewelShape, Line } from "@/lib/catalog-types";
 
@@ -211,6 +212,10 @@ export function Header() {
       )}
 
       <WishlistAnnouncer />
+      {/* Reads the page address, which is only known at request time: a Suspense hole keeps pages prerendered. */}
+      <Suspense fallback={null}>
+        <WishlistSync />
+      </Suspense>
       {searching && <SearchPanel onClose={closeSearch} />}
 
       {/* Mobile drawer */}

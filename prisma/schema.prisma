@@ -180,23 +180,22 @@ model SilverRate {
 // ─── Customers ──────────────────────────────────────────────────────────────
 
 model Customer {
-  id              String         @id @default(cuid())
-  phone           String         @unique // E.164, e.g. +923001234567. Primary identity for COD.
-  email           String?        @unique
+  id              String    @id @default(cuid())
+  phone           String    @unique // E.164, e.g. +923001234567. Primary identity for COD.
+  email           String?   @unique
   name            String?
   phoneVerifiedAt DateTime?
-  codBlocked      Boolean        @default(false)
-  refusalCount    Int            @default(0)
+  codBlocked      Boolean   @default(false)
+  refusalCount    Int       @default(0)
   /// Staff tags ("Wholesale"). VIP, Repeat and Risky are worked out from orders, never stored.
-  tags            String[]       @default([])
+  tags            String[]  @default([])
   /// Set when the customer's personal details were erased at their request. Orders keep amounts and city only.
   erasedAt        DateTime?
   addresses       Address[]
   orders          Order[]
   reviews         Review[]
-  wishlist        WishlistItem[]
-  createdAt       DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 }
 
 model Address {
@@ -215,13 +214,79 @@ model Address {
 }
 
 model WishlistItem {
-  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  customerId String
-  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-  productId  String
-  createdAt  DateTime @default(now())
+  account   ShopperAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  accountId String
+  product   Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  productId String
+  createdAt DateTime       @default(now())
 
-  @@id([customerId, productId])
+  @@id([accountId, productId])
+}
+
+// ─── Shopper accounts ───────────────────────────────────────────────────────
+// Optional: checkout never needs one. Separate from Customer (the phone number orders are
+// placed with) because an email sign-in proves the email, not the phone: an account sees only
+// the orders placed while signed in, or claimed with their order number and mobile.
+
+model ShopperAccount {
+  id           String           @id @default(cuid())
+  /// Lower case. Proven by the sign-in email.
+  email        String           @unique
+  name         String?
+  /// Typed by the shopper to fill checkout; not verified, so it never links Customer records.
+  phone        String?
+  lastSignInAt DateTime?
+  sessions     ShopperSession[]
+  addresses    ShopperAddress[]
+  wishlist     WishlistItem[]
+  orders       Order[]
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+}
+
+model ShopperSession {
+  id         String         @id @default(cuid())
+  account    ShopperAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  accountId  String
+  /// SHA-256 of the cookie's token: the database never holds a usable session.
+  tokenHash  String         @unique
+  expiresAt  DateTime
+  lastSeenAt DateTime       @default(now())
+  createdAt  DateTime       @default(now())
+
+  @@index([accountId])
+}
+
+/// One emailed sign-in: a link and a 6-digit code, single use, short-lived.
+model ShopperSignIn {
+  id        String    @id @default(cuid())
+  email     String
+  /// SHA-256 of the link's token.
+  tokenHash String    @unique
+  /// HMAC of the code with the server secret (6 digits are too few to store as a plain hash).
+  codeHash  String
+  attempts  Int       @default(0)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([email, createdAt])
+}
+
+model ShopperAddress {
+  id        String         @id @default(cuid())
+  account   ShopperAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  accountId String
+  name      String
+  phone     String
+  line1     String
+  area      String?
+  city      String
+  isDefault Boolean        @default(false)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  @@index([accountId])
 }
 
 // ─── Orders ─────────────────────────────────────────────────────────────────
@@ -253,11 +318,14 @@ enum PaymentStatus {
 }
 
 model Order {
-  id         String      @id @default(cuid())
-  number     Int         @unique @default(autoincrement()) // shown as ZV-10042
-  customer   Customer    @relation(fields: [customerId], references: [id])
+  id         String          @id @default(cuid())
+  number     Int             @unique @default(autoincrement()) // shown as ZV-10042
+  customer   Customer        @relation(fields: [customerId], references: [id])
   customerId String
-  status     OrderStatus @default(NEW)
+  /// The shopper account that placed or claimed it, if any.
+  account    ShopperAccount? @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  accountId  String?
+  status     OrderStatus     @default(NEW)
 
   // Frozen copy of the delivery address at order time
   shipName     String
@@ -311,6 +379,7 @@ model Order {
   @@index([status, createdAt])
   @@index([createdAt])
   @@index([customerId])
+  @@index([accountId, createdAt])
   @@index([checkoutKey])
   @@index([shipPhone, createdAt])
 }

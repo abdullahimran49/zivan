@@ -60,6 +60,7 @@ export default defineConfig({
     reuseExistingServer: false,
     timeout: 240_000,
     // Staff sign-in checks requests come from its own address.
-    env: { BETTER_AUTH_URL: `http://localhost:${PORT}` },
+    // Sign-in emails are written to this folder, where the tests read the code (see e2e/mail.ts).
+    env: { BETTER_AUTH_URL: `http://localhost:${PORT}`, MAIL_OUTBOX_DIR: ".e2e-mail" },
   },
 });
