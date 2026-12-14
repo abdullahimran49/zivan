@@ -17,6 +17,8 @@ concurrency:
 jobs:
   backup:
     name: Dump, encrypt and upload
+    # Skipped until backups are set up (docs/runbook.md), so an unconfigured repository raises no alarms.
+    if: vars.R2_BACKUP_BUCKET != ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
