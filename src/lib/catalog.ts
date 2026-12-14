@@ -1,6 +1,7 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
 import type { Prisma, ProductLine } from "@/generated/prisma/client";
+import { completeLookFrom } from "./complete-look";
 import { db } from "./db";
 import {
   badgeFor,
@@ -215,6 +216,16 @@ export async function getRelated(product: Pick<CatalogProduct, "slug" | "line" |
   cacheTag(CATALOG_TAG);
   cacheLife("hours");
   return relatedFrom(product, await load({ line: LINE[product.line] }), count) as CatalogProduct[];
+}
+
+/** "Complete the look" for a piece: other categories of its line that wear well with it (src/lib/complete-look.ts). */
+export async function getCompleteLook(product: Pick<CatalogProduct, "slug" | "line">) {
+  "use cache";
+  cacheTag(CATALOG_TAG);
+  cacheLife("hours");
+  const pool = (await load({ line: LINE[product.line] })) as CatalogProduct[];
+  const piece = pool.find((p) => p.slug === product.slug);
+  return piece ? completeLookFrom(piece, pool) : [];
 }
 
 /** Categories of a line, in menu order. */
