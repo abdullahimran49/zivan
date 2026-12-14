@@ -8,7 +8,9 @@ import { fieldErrors, formToProduct, productSchema } from "@/lib/admin/product-i
 import { parsePkDateTime } from "@/lib/admin/schedule";
 import { bulkSummary, parseBulkRequest } from "@/lib/admin/bulk-edit";
 import { bulkProducts, ProductSaveError, quickEditProduct, saveProduct, type Intent } from "@/lib/admin/products";
-import { PhotoError, removePhotoFiles, storeProductPhoto } from "@/lib/media/photos";
+import { PhotoError, removePhotoFiles, storePosterPhoto, storeProductPhoto } from "@/lib/media/photos";
+import { confirmUploadedVideo, removeVideoFiles, startVideoUpload, VideoError } from "@/lib/media/videos";
+import { isVideoKeyFor } from "@/lib/media/video-rules";
 import { StorageUnavailableError } from "@/lib/media/storage";
 import { audit } from "@/lib/staff/audit";
 import { can } from "@/lib/staff/roles";
@@ -145,6 +147,94 @@ export async function deletePhotoAction(mediaId: string): Promise<PhotoResult> {
   });
   if (result.error) return result;
   await removePhotoFiles([media.key]);
+  updateTag(CATALOG_TAG);
+  return {};
+}
+
+export type VideoStart = { error?: string; key?: string; url?: string };
+
+/** Step 1 of adding a video: where the browser uploads the file (straight to storage, not through us). */
+export async function startVideoUploadAction(productId: string, type: string, bytes: number): Promise<VideoStart> {
+  const staff = await requireStaff("catalog.edit");
+  const target = await photoTarget(staff, productId);
+  if ("error" in target) return { error: target.error };
+  try {
+    return await startVideoUpload(productId, String(type).slice(0, 50), Number(bytes));
+  } catch (error) {
+    if (error instanceof VideoError || error instanceof StorageUnavailableError) return { error: error.message };
+    throw error;
+  }
+}
+
+/**
+ * Step 2: once the file is uploaded, its poster frame (taken in the browser) and description are
+ * saved and the piece shows the video. A piece has one video: an earlier one is replaced and its
+ * files removed.
+ */
+export async function saveVideoAction(productId: string, form: FormData): Promise<PhotoResult> {
+  const staff = await requireStaff("catalog.edit");
+  const target = await photoTarget(staff, productId);
+  if ("error" in target) return { error: target.error };
+  const key = str(form.get("key"));
+  const bytes = Number(str(form.get("bytes")));
+  const alt = str(form.get("alt")).trim().slice(0, 200);
+  const width = Math.round(Number(str(form.get("width"))));
+  const height = Math.round(Number(str(form.get("height"))));
+  const poster = form.get("poster");
+  if (!isVideoKeyFor(key, productId)) return { error: "That upload is not for this piece. Please try again." };
+  if (!alt) return { error: "Describe the video for people who cannot see it." };
+  if (!(poster instanceof Blob) || poster.size === 0 || poster.size > 4 * 1024 * 1024) return { error: "The video's first frame could not be read. Please try again." };
+  if (!(width > 0 && height > 0 && width <= 8000 && height <= 8000)) return { error: "The video's size could not be read. Please try again." };
+  if (!(await confirmUploadedVideo(key, bytes))) return { error: "The video did not finish uploading. Please try again." };
+  try {
+    await storePosterPhoto(key, poster);
+  } catch (error) {
+    await removeVideoFiles(key);
+    if (error instanceof PhotoError) return { error: "The video is too small. Use one at least 600 pixels on its shorter side." };
+    throw error;
+  }
+  const previous = await db.$transaction(async (tx) => {
+    const [row] = await tx.$queryRaw<{ videoKey: string | null; videoAlt: string }[]>`SELECT "videoKey", "videoAlt" FROM "Product" WHERE id = ${productId} FOR UPDATE`;
+    await tx.product.update({ where: { id: productId }, data: { videoKey: key, videoAlt: alt, videoWidth: width, videoHeight: height } });
+    await audit(tx, { staffId: staff.id, action: "video.set", entity: "Product", entityId: productId, before: row?.videoKey ? { key: row.videoKey, alt: row.videoAlt } : undefined, after: { key, alt } });
+    return row?.videoKey ?? null;
+  });
+  if (previous && previous !== key) await removeVideoFiles(previous);
+  updateTag(CATALOG_TAG);
+  return {};
+}
+
+/** Changes the video's description. */
+export async function updateVideoAltAction(productId: string, alt: string): Promise<PhotoResult> {
+  const staff = await requireStaff("catalog.edit");
+  const target = await photoTarget(staff, productId);
+  if ("error" in target) return { error: target.error };
+  const text = String(alt).trim().slice(0, 200);
+  if (!text) return { error: "Describe the video for people who cannot see it." };
+  const done = await db.$transaction(async (tx) => {
+    const [row] = await tx.$queryRaw<{ videoKey: string | null; videoAlt: string }[]>`SELECT "videoKey", "videoAlt" FROM "Product" WHERE id = ${productId} FOR UPDATE`;
+    if (!row?.videoKey) return false;
+    await tx.product.update({ where: { id: productId }, data: { videoAlt: text } });
+    await audit(tx, { staffId: staff.id, action: "video.update", entity: "Product", entityId: productId, before: { alt: row.videoAlt }, after: { alt: text } });
+    return true;
+  });
+  if (!done) return { error: "This video was already removed." };
+  updateTag(CATALOG_TAG);
+  return {};
+}
+
+export async function removeVideoAction(productId: string): Promise<PhotoResult> {
+  const staff = await requireStaff("catalog.edit");
+  const target = await photoTarget(staff, productId);
+  if ("error" in target) return { error: target.error };
+  const key = await db.$transaction(async (tx) => {
+    const [row] = await tx.$queryRaw<{ videoKey: string | null; videoAlt: string }[]>`SELECT "videoKey", "videoAlt" FROM "Product" WHERE id = ${productId} FOR UPDATE`;
+    if (!row?.videoKey) return null;
+    await tx.product.update({ where: { id: productId }, data: { videoKey: null, videoAlt: "", videoWidth: null, videoHeight: null } });
+    await audit(tx, { staffId: staff.id, action: "video.remove", entity: "Product", entityId: productId, before: { key: row.videoKey, alt: row.videoAlt } });
+    return row.videoKey;
+  });
+  await removeVideoFiles(key);
   updateTag(CATALOG_TAG);
   return {};
 }

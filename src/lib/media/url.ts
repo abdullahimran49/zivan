@@ -12,3 +12,6 @@ export const photoUrl = (key: string, width: PhotoWidth) => `${base()}/${key}-${
 
 /** srcSet for an <img>, smallest first. */
 export const photoSrcSet = (key: string) => PHOTO_WIDTHS.map((w) => `${photoUrl(key, w)} ${w}w`).join(", ");
+
+/** A product video's file; its poster frame is photoUrl(key, width). */
+export const videoUrl = (key: string) => `${base()}/${key}.mp4`;

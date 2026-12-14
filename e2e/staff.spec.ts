@@ -24,6 +24,34 @@ function resetOwner(project: string) {
   sessions.delete(project);
 }
 
+/** A 1.5 s, 720 x 900 MP4 recorded in the browser from a changing canvas: a real, playable test video. */
+async function recordClip(page: Page) {
+  const base64 = await page.evaluate(async () => {
+    const canvas = Object.assign(document.createElement("canvas"), { width: 720, height: 900 });
+    const g = canvas.getContext("2d")!;
+    let frame = 0;
+    const timer = setInterval(() => {
+      g.fillStyle = `hsl(${(frame += 12)}, 40%, 75%)`;
+      g.fillRect(0, 0, 720, 900);
+    }, 40);
+    const type = ["video/mp4;codecs=avc1", "video/mp4"].find((t) => MediaRecorder.isTypeSupported(t))!;
+    const recorder = new MediaRecorder(canvas.captureStream(25), { mimeType: type });
+    const chunks: Blob[] = [];
+    recorder.ondataavailable = (e) => chunks.push(e.data);
+    recorder.start();
+    await new Promise((r) => setTimeout(r, 1500));
+    const stopped = new Promise((r) => (recorder.onstop = r));
+    recorder.stop();
+    await stopped;
+    clearInterval(timer);
+    const bytes = new Uint8Array(await new Blob(chunks).arrayBuffer());
+    let binary = "";
+    for (const b of bytes) binary += String.fromCharCode(b);
+    return btoa(binary);
+  });
+  return Buffer.from(base64, "base64");
+}
+
 let secret = "";
 let lastCode = "";
 
@@ -169,13 +197,23 @@ test("signs in with a code, then adds, photographs and publishes a piece", async
 
   // Upload a photo (made here: 900 x 1125 JPEG).
   const jpeg = await sharp({ create: { width: 900, height: 1125, channels: 3, background: { r: 214, g: 200, b: 178 } } }).jpeg().toBuffer();
-  await page.locator('input[type="file"]').setInputFiles({ name: "anklet.jpg", mimeType: "image/jpeg", buffer: jpeg });
+  await page.locator('input[type="file"][accept^="image/"]').setInputFiles({ name: "anklet.jpg", mimeType: "image/jpeg", buffer: jpeg });
   await expect(page.getByRole("status").filter({ hasText: "1 uploaded." })).toBeVisible({ timeout: 30_000 });
   const thumb = page.getByRole("img", { name });
   await expect(thumb).toBeVisible();
   // The earlier "add a photo" error no longer applies.
   await expect(page.getByRole("alert").filter({ hasText: "at least one photo" })).toHaveCount(0);
   expect(await thumb.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBe(480);
+
+  // A short video (recorded here, in the browser: 720 x 900 MP4). Described first.
+  const video = page.getByRole("region", { name: "Video" });
+  await video.locator('input[type="file"]').setInputFiles({ name: "clip.mp4", mimeType: "video/mp4", buffer: await recordClip(page) });
+  await video.getByRole("button", { name: "Upload video" }).click();
+  await expect(video.getByText("Describe the video for people who cannot see it.")).toBeVisible();
+  await video.getByLabel("Describe the video").fill("The anklet turning in daylight");
+  await video.getByRole("button", { name: "Upload video" }).click();
+  await expect(video.getByRole("status").filter({ hasText: "Video added." })).toBeVisible({ timeout: 30_000 });
+  await expect(video.getByLabel("The anklet turning in daylight, video")).toBeVisible();
 
   await expectAccessible(page);
   await attachScreenshot(page, testInfo, "staff-product-editor");
@@ -192,6 +230,19 @@ test("signs in with a code, then adds, photographs and publishes a piece", async
   const photo = zoomButton.locator("img");
   await expect(photo).toBeVisible();
   expect(await photo.getAttribute("srcset")).toMatch(/-480\.webp 480w, .*-960\.webp 960w, .*-1600\.webp 1600w/);
+  // The video is second in the gallery: its poster frame, nothing loaded until played, and it
+  // answers byte ranges (Safari plays nothing without them).
+  const clip = page.getByLabel("The anklet turning in daylight, video");
+  await expect(clip).toBeVisible();
+  await expect(clip).toHaveAttribute("preload", "none");
+  await expect(clip).toHaveAttribute("poster", /-960\.webp$/);
+  expect(await clip.evaluate((v: HTMLVideoElement) => v.autoplay)).toBe(false);
+  const clipSrc = await clip.locator("source").getAttribute("src");
+  expect(clipSrc).toMatch(/\.mp4$/);
+  const part = await page.request.get(clipSrc!, { headers: { range: "bytes=0-99" } });
+  expect(part.status()).toBe(206);
+  expect(part.headers()["content-range"]).toMatch(/^bytes 0-99\/\d+$/);
+  expect((await part.body()).length).toBe(100);
   // Full screen, the largest size.
   await zoomButton.click();
   await expect(page.getByRole("dialog").locator("img")).toHaveAttribute("src", /-1600\.webp$/);
