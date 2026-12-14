@@ -34,6 +34,7 @@ async function StaffHeader() {
   const links = [
     { href: "/admin/orders", label: "Orders", show: can(staff.role, "orders.view") },
     { href: "/admin/exchanges", label: "Exchanges", show: can(staff.role, "orders.manage") },
+    { href: "/admin/payouts", label: "Payouts", show: can(staff.role, "orders.manage") },
     { href: "/admin/sales", label: "Sales", show: can(staff.role, "sales.view") },
     { href: "/admin/customers", label: "Customers", show: can(staff.role, "customers.view") },
     { href: "/admin/reviews", label: "Reviews", show: can(staff.role, "reviews.manage") },
