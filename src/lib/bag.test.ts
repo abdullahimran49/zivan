@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addToBag, deliveryFor, emptyBag, itemCount, MAX_PER_LINE, parseBag, removeFromBag, setQuantity, type BagLine } from "./bag";
+import { addToBag, emptyBag, itemCount, MAX_PER_LINE, parseBag, removeFromBag, setQuantity, type BagLine } from "./bag";
 
 const line = (variantId: string, quantity = 1): BagLine => ({
   variantId,
@@ -32,15 +32,6 @@ describe("bag", () => {
     expect(parseBag("not json")).toEqual(emptyBag);
     expect(parseBag(JSON.stringify({ lines: [{ variantId: 1 }, line("a", 2), { ...line("b"), quantity: -1 }] })).lines).toHaveLength(1);
     expect(parseBag(JSON.stringify({ lines: [line("a", 40)] })).lines[0].quantity).toBe(MAX_PER_LINE);
-  });
-});
-
-describe("deliveryFor", () => {
-  const settings = { deliveryFeeMinor: 25_000, freeShippingThresholdMinor: 500_000 };
-  it("charges the flat fee below the threshold and nothing at or above it", () => {
-    expect(deliveryFor(499_900, settings)).toBe(25_000);
-    expect(deliveryFor(500_000, settings)).toBe(0);
-    expect(deliveryFor(0, settings)).toBe(0);
   });
 });
 

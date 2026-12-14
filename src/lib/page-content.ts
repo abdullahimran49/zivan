@@ -7,6 +7,7 @@ import { db } from "./db";
 import { EXCHANGE_RULES } from "./exchanges/rules";
 import { formatPKR } from "./money";
 import { getStoreSettings } from "./settings";
+import { daysText, feesSentence } from "./store-settings";
 
 /**
  * Published content pages and journal posts for the shop. Publishing, unpublishing or deleting
@@ -57,6 +58,8 @@ export async function getPlaceholderValues(): Promise<PlaceholderValues> {
   const settings = await getStoreSettings();
   return {
     delivery_fee: formatPKR(settings.deliveryFeeMinor),
+    delivery_fees: feesSentence(settings.delivery),
+    delivery_days: daysText(settings.delivery.standardDays),
     free_delivery_over: formatPKR(settings.freeShippingThresholdMinor),
     exchange_days: String(EXCHANGE_RULES.windowDays),
     hold_minutes: String(settings.reservationMinutes),

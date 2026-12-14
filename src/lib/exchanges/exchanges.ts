@@ -4,6 +4,7 @@ import { courierOptions } from "@/lib/admin/order-flow";
 import { db } from "@/lib/db";
 import { priceLines } from "@/lib/orders";
 import { getStoreSettings } from "@/lib/settings";
+import { cityFee } from "@/lib/store-settings";
 import { audit } from "@/lib/staff/audit";
 import type { Staff } from "@/lib/staff/session";
 import {
@@ -105,7 +106,7 @@ async function lockExchange(tx: Tx, id: string) {
   if (!rows[0]) throw new ExchangeError("This request no longer exists.");
   return tx.exchange.findUniqueOrThrow({
     where: { id },
-    include: { items: { include: { orderItem: { select: { variantId: true, name: true } } } }, order: { select: { id: true, number: true } } },
+    include: { items: { include: { orderItem: { select: { variantId: true, name: true } } } }, order: { select: { id: true, number: true, shipCity: true } } },
   });
 }
 
@@ -118,11 +119,12 @@ export async function approveExchange(staff: Staff, id: string, input: { shopPay
   if (!courierOptions.some((c) => c.value === input.courier)) throw new ExchangeError("Choose the courier collecting the piece.");
   const tracking = input.trackingNumber.trim();
   if (!TRACKING_PATTERN.test(tracking)) throw new ExchangeError("Enter the pickup's tracking number (letters, numbers and dashes).");
-  const { deliveryFeeMinor } = await getStoreSettings();
+  const { delivery } = await getStoreSettings();
   return db.$transaction(async (tx) => {
     const e = await lockExchange(tx, id);
     expect(e.status, ["REQUESTED"]);
-    const data = { status: "APPROVED" as const, shopPaysDelivery: input.shopPaysDelivery, feeMinor: input.shopPaysDelivery ? 0 : deliveryFeeMinor, pickupCourier: input.courier, pickupTracking: tracking, approvedAt: new Date() };
+    // The pickup costs what delivery to the customer's city costs (O8), never the free-delivery rate.
+    const data = { status: "APPROVED" as const, shopPaysDelivery: input.shopPaysDelivery, feeMinor: input.shopPaysDelivery ? 0 : cityFee(e.order.shipCity, delivery), pickupCourier: input.courier, pickupTracking: tracking, approvedAt: new Date() };
     await tx.exchange.update({ where: { id }, data });
     await audit(tx, { staffId: staff.id, action: "exchange.approve", entity: "Exchange", entityId: id, before: { status: e.status }, after: data });
   }, TX);

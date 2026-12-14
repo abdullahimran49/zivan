@@ -84,8 +84,4 @@ export function parseBag(raw: string | null): Bag {
   }
 }
 
-/** Delivery charge: free at or above the threshold, otherwise the flat fee. Empty bags cost nothing. */
-export function deliveryFor(subtotalMinor: number, settings: { deliveryFeeMinor: number; freeShippingThresholdMinor: number }) {
-  if (subtotalMinor <= 0) return 0;
-  return subtotalMinor >= settings.freeShippingThresholdMinor ? 0 : settings.deliveryFeeMinor;
-}
+

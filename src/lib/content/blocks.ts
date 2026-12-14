@@ -30,7 +30,9 @@ export const PAGE_LIMITS = {
 
 /** Live numbers a page can quote. The shop fills them in, so pages never go out of date. */
 export const PLACEHOLDERS = {
-  delivery_fee: "The delivery fee, like Rs 250",
+  delivery_fee: "The standard delivery fee (cities in no delivery zone), like Rs 250",
+  delivery_fees: "Delivery fees by city, like: Rs 150 in Lahore, and Rs 250 everywhere else",
+  delivery_days: "Usual working days for delivery, like 2 to 5",
   free_delivery_over: "Orders this size or more deliver free, like Rs 5,000",
   exchange_days: "Days after delivery a piece can come back, like 7",
   hold_minutes: "Minutes checkout holds pieces, like 15",

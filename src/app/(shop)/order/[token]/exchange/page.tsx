@@ -12,6 +12,7 @@ import { formatPKR } from "@/lib/money";
 import { verifyOrderToken } from "@/lib/orders";
 import { orderCode } from "@/lib/pakistan";
 import { getStoreSettings } from "@/lib/settings";
+import { cityFee } from "@/lib/store-settings";
 
 export const metadata: Metadata = {
   title: "Exchange or return",
@@ -43,7 +44,7 @@ async function ExchangeRequest({ params }: Pick<PageProps<"/order/[token]/exchan
   const [order, view, settings] = await Promise.all([
     db.order.findUnique({
       where: { id: orderId },
-      select: { number: true, status: true, items: { select: { id: true, name: true, variantLabel: true, quantity: true, unitPriceMinor: true } }, exchanges: { select: { status: true, items: { select: { orderItemId: true, quantity: true } } } } },
+      select: { number: true, status: true, shipCity: true, items: { select: { id: true, name: true, variantLabel: true, quantity: true, unitPriceMinor: true } }, exchanges: { select: { status: true, items: { select: { orderItemId: true, quantity: true } } } } },
     }),
     exchangesForShopper(orderId),
     getStoreSettings(),
@@ -80,7 +81,7 @@ async function ExchangeRequest({ params }: Pick<PageProps<"/order/[token]/exchan
           <p className="mt-4 text-sm leading-relaxed text-stone">Tell us what you would like to send back. We reply within a working day to arrange collection.</p>
           <ExchangeForm
             token={decoded}
-            fee={formatPKR(settings.deliveryFeeMinor)}
+            fee={formatPKR(cityFee(order.shipCity, settings.delivery))}
             items={order.items.map((i) => ({ id: i.id, name: i.name, variantLabel: i.variantLabel, available: left.get(i.id) ?? 0, price: formatPKR(i.unitPriceMinor) }))}
           />
         </>

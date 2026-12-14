@@ -43,14 +43,14 @@ ZIVAN is a young brand, and we read every message. If something is not right, or
     "shipping",
     "Shipping",
     "Shipping and delivery",
-    "We deliver across Pakistan with cash on delivery. Delivery is {delivery_fee}, and free on orders of {free_delivery_over} or more.",
-    "Cash on delivery across Pakistan in 2 to 5 working days. Free delivery on larger orders.",
+    "We deliver across Pakistan with cash on delivery. Delivery is {delivery_fees}, and free on orders of {free_delivery_over} or more.",
+    "Cash on delivery across Pakistan in {delivery_days} working days. Free delivery on larger orders.",
     `
 ## How long it takes
-Most orders arrive in **2 to 5 working days**. Large cities are usually quicker; smaller towns can take a day or two longer.
+Most orders arrive in **{delivery_days} working days**. Large cities are usually quicker; smaller towns can take a day or two longer.
 
 ## What it costs
-- Orders under {free_delivery_over}: **{delivery_fee}**, one flat fee anywhere in Pakistan.
+- Orders under {free_delivery_over}: {delivery_fees}. Checkout shows the fee for your city before you order.
 - Orders of {free_delivery_over} or more: **free delivery**.
 - Gift wrap with a handwritten note is free on any order.
 
@@ -159,10 +159,10 @@ Our size guide has a chart and a ring sizer you can print at home. Between two s
 Cash on delivery, anywhere in Pakistan. You pay the rider when the parcel arrives. Card and wallet payments are coming soon.
 
 ? How much is delivery?
-{delivery_fee} anywhere in Pakistan, and free on orders of {free_delivery_over} or more. [Shipping](/shipping)
+{delivery_fees}, and free on orders of {free_delivery_over} or more. [Shipping](/shipping)
 
 ? How long does delivery take?
-Most orders arrive in 2 to 5 working days. We call or message you to confirm the order first.
+Most orders arrive in {delivery_days} working days. We call or message you to confirm the order first.
 
 ? Why did you call me?
 We confirm every cash-on-delivery order by phone or WhatsApp before sending it. If we cannot confirm an order within 48 hours, it is cancelled and nothing is owed.

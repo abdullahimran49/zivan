@@ -15,7 +15,7 @@ import {
 } from "./blocks";
 import { EDITABLE_PAGES, RESERVED_SLUGS } from "./default-pages";
 
-const values: PlaceholderValues = { delivery_fee: "Rs 250", free_delivery_over: "Rs 5,000", exchange_days: "7", hold_minutes: "15", visit_days: "400" };
+const values: PlaceholderValues = { delivery_fee: "Rs 250", delivery_fees: "Rs 250 anywhere in Pakistan", delivery_days: "2 to 5", free_delivery_over: "Rs 5,000", exchange_days: "7", hold_minutes: "15", visit_days: "400" };
 const base: PageContent = { title: "About", intro: "", description: "", cover: null, blocks: [] };
 const withBlocks = (blocks: unknown[]): unknown => ({ ...base, blocks });
 

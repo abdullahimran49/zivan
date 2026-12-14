@@ -1,25 +1,20 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { shopContact, whatsappLink } from "./contact";
+import { describe, expect, it } from "vitest";
+import { contactFrom, whatsappLink } from "./contact";
+import { defaultShop, parseShop } from "./store-settings";
 
-afterEach(() => vi.unstubAllEnvs());
-
-describe("shopContact", () => {
+describe("contactFrom", () => {
   it("is empty until the details are set", () => {
-    vi.stubEnv("CONTACT_WHATSAPP", "");
-    vi.stubEnv("CONTACT_EMAIL", "");
-    expect(shopContact()).toEqual({ whatsapp: null, email: null });
+    expect(contactFrom(defaultShop)).toEqual({ whatsapp: null, email: null, instagram: null, hours: null });
   });
-  it("reads a Pakistani mobile and an email", () => {
-    vi.stubEnv("CONTACT_WHATSAPP", "0300 1234567");
-    vi.stubEnv("CONTACT_EMAIL", "hello@zivan.pk");
-    const c = shopContact();
-    expect(c.whatsapp?.e164).toBe("+923001234567");
+  it("shows the saved number the way shoppers write it, and links Instagram", () => {
+    const c = contactFrom({ ...defaultShop, whatsapp: "+923001234567", email: "hello@zivan.pk", instagram: "zivan.pk" });
+    expect(c.whatsapp).toEqual({ e164: "+923001234567", display: "0300 1234567" });
     expect(c.email).toBe("hello@zivan.pk");
+    expect(c.instagram?.url).toBe("https://www.instagram.com/zivan.pk/");
   });
-  it("ignores malformed values", () => {
-    vi.stubEnv("CONTACT_WHATSAPP", "call us");
-    vi.stubEnv("CONTACT_EMAIL", "<script>@x");
-    expect(shopContact()).toEqual({ whatsapp: null, email: null });
+  it("falls back to the environment until shop info is saved, ignoring malformed values", () => {
+    expect(contactFrom(parseShop(undefined, { whatsapp: "0300 1234567", email: "hello@zivan.pk" })).whatsapp?.e164).toBe("+923001234567");
+    expect(contactFrom(parseShop(null, { whatsapp: "call us", email: "<script>@x" }))).toMatchObject({ whatsapp: null, email: null });
   });
 });
 

@@ -9,6 +9,7 @@ import { photoUrl } from "@/lib/media/url";
 import { ButtonLink } from "@/components/ui/button-link";
 import { itemCount, MAX_PER_LINE, removeFromBag, setQuantity, type Bag } from "@/lib/bag";
 import { formatPKR } from "@/lib/money";
+import { feesVary } from "@/lib/store-settings";
 import { updateBag, useBag, useBagReady, useCartId } from "./bag-store";
 
 const toLines = (bag: Bag) => bag.lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity }));
@@ -133,6 +134,9 @@ export function BagView() {
               <dd className="text-ink">{quote ? formatPKR(quote.totalMinor) : "…"}</dd>
             </div>
           </dl>
+          {quote && quote.shippingMinor > 0 && feesVary(quote.delivery) && (
+            <p className="mt-4 text-xs text-stone">Delivery depends on your city. You will see the exact fee at checkout.</p>
+          )}
           {quote && toFree > 0 && (
             <p className="mt-4 text-xs text-stone">Add {formatPKR(toFree)} more for free delivery.</p>
           )}

@@ -6,9 +6,15 @@ import { StartExchangeForm } from "@/components/admin/exchange-desk";
 import { CodToggle, OrderActions, OrderNoteForm } from "@/components/admin/order-actions";
 import { OrderStatusBadge } from "@/components/admin/order-status";
 import { actionsFor, ageLabel, courierLabel, hoursSince, ORDER_RULES, queueOf, statusLabels } from "@/lib/admin/order-flow";
+import { siteUrl } from "@/lib/admin/daily-summary";
+import { orderMessages, templateValues } from "@/lib/admin/order-messages";
 import { getOrderForStaff } from "@/lib/admin/orders";
+import { whatsappLink } from "@/lib/contact";
+import { orderToken } from "@/lib/orders";
+import { getTemplates } from "@/lib/settings";
+import { TEMPLATE_LABELS } from "@/lib/store-settings";
 import { db } from "@/lib/db";
-import { exchangeStatusLabels, openStatuses, requestable } from "@/lib/exchanges/rules";
+import { EXCHANGE_RULES, exchangeStatusLabels, openStatuses, requestable } from "@/lib/exchanges/rules";
 import { formatPKR } from "@/lib/money";
 import { formatPkMobile, orderCode } from "@/lib/pakistan";
 import { can } from "@/lib/staff/roles";
@@ -35,6 +41,19 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[id
   const overdue = order.status === "NEW" && hoursSince(order.createdAt, now) >= ORDER_RULES.confirmOverdueHours;
   const shipment = order.shipments[0];
   const cod = order.totalMinor - order.advanceMinor;
+  // One-tap WhatsApp messages, only for staff who may see the customer's number.
+  const messages = order.shipPhone && can(staff.role, "orders.contact")
+    ? orderMessages(
+        await getTemplates(),
+        order.status,
+        templateValues(order, {
+          courier: shipment ? courierLabel(shipment.courier) : null,
+          tracking: shipment?.trackingNumber,
+          orderLink: `${siteUrl()}/order/${orderToken(order.id)}`,
+          exchangeDays: EXCHANGE_RULES.windowDays,
+        }),
+      )
+    : null;
   const timeline = [
     ...order.history.map((h) => ({ at: h.createdAt, key: h.id, title: statusLabels[h.to], by: h.actorName, body: h.note })),
     ...order.notes.map((n) => ({ at: n.createdAt, key: n.id, title: "Note", by: n.staff.name, body: n.body })),
@@ -170,10 +189,30 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[id
             {order.shipPhone && (
               <p className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm">
                 <a href={`tel:${order.shipPhone}`} className="inline-flex min-h-11 items-center underline underline-offset-4">{formatPkMobile(order.shipPhone)}</a>
-                <a href={`https://wa.me/${order.shipPhone.replace(/\D/g, "")}`} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center underline underline-offset-4">
-                  WhatsApp
+                <a href={whatsappLink(order.shipPhone)} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center underline underline-offset-4">
+                  WhatsApp<span className="sr-only"> (opens WhatsApp)</span>
                 </a>
               </p>
+            )}
+            {order.shipPhone && messages && (
+              <details className="mt-4 border-t border-line pt-3">
+                <summary className="flex min-h-11 cursor-pointer items-center text-sm text-ink">Message on WhatsApp</summary>
+                <p className="mt-1 text-xs text-stone">
+                  Opens WhatsApp with the words filled in. Read them before you press send.{" "}
+                  {can(staff.role, "settings.messages") && <Link href="/admin/settings/messages" className="underline underline-offset-4">Change the words</Link>}
+                </p>
+                <ul className="mt-3 space-y-3">
+                  {messages.map((m) => (
+                    <li key={m.key} className="border border-line p-3">
+                      <a href={whatsappLink(order.shipPhone!, m.text)} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center text-sm text-ink underline underline-offset-4">
+                        {TEMPLATE_LABELS[m.key].title}<span className="sr-only"> (opens WhatsApp)</span>
+                      </a>
+                      {m.suggested && <span className="label ml-2 border border-ink px-1.5 py-0.5 text-[10px] text-ink">Now</span>}
+                      <p className="mt-1 line-clamp-3 whitespace-pre-line text-xs text-stone">{m.text}</p>
+                    </li>
+                  ))}
+                </ul>
+              </details>
             )}
             {order.customerNote && <Quote label="Customer's note">{order.customerNote}</Quote>}
             {order.giftWrap && <Quote label="Gift message">{order.giftNote || "Gift wrap, no message."}</Quote>}

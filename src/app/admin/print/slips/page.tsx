@@ -4,7 +4,10 @@ import { Suspense } from "react";
 import { Wordmark } from "@/components/brand/logo";
 import { PrintButton } from "@/components/admin/print-button";
 import { ordersForSlips } from "@/lib/admin/orders";
+import { contactFrom } from "@/lib/contact";
+import { EXCHANGE_RULES } from "@/lib/exchanges/rules";
 import { formatPKR } from "@/lib/money";
+import { getStoreSettings } from "@/lib/settings";
 import { orderCode } from "@/lib/pakistan";
 import { requireStaff } from "@/lib/staff/session";
 
@@ -29,7 +32,8 @@ async function Slips({ searchParams }: Pick<PageProps<"/admin/print/slips">, "se
   const staff = await requireStaff("orders.view");
   const raw = (await searchParams).ids;
   const ids = (Array.isArray(raw) ? raw.join(",") : (raw ?? "")).split(",").map((s) => s.trim()).filter((s) => /^[a-z0-9]{1,40}$/.test(s));
-  const orders = await ordersForSlips(staff, ids);
+  const [orders, { shop }] = await Promise.all([ordersForSlips(staff, ids), getStoreSettings()]);
+  const contact = contactFrom(shop);
 
   return (
     <main className="mx-auto w-full max-w-3xl flex-1 px-5 py-8 print:max-w-none print:p-0">
@@ -117,7 +121,15 @@ async function Slips({ searchParams }: Pick<PageProps<"/admin/print/slips">, "se
             )}
 
             <footer className="mt-10 border-t border-line pt-4 text-xs text-stone">
-              Thank you for shopping with us. Unworn pieces can be exchanged within 7 days of delivery. Message us on WhatsApp for help.
+              <p>
+                Thank you for shopping with us. Unworn pieces can be exchanged within {EXCHANGE_RULES.windowDays} days of delivery from your order page.
+                {contact.whatsapp ? ` Questions? WhatsApp us on ${contact.whatsapp.display}.` : " Message us on WhatsApp for help."}
+              </p>
+              {shop.returnAddress && (
+                <p className="mt-3">
+                  If undelivered, return to: <span className="whitespace-pre-line text-ink">{shop.returnAddress}</span>
+                </p>
+              )}
             </footer>
           </article>
         );

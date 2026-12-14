@@ -34,6 +34,12 @@ export const permissions = {
   "sales.view": ["OWNER", "MANAGER"],
   /** See customers' phone numbers. */
   "orders.contact": ["OWNER", "MANAGER"],
+  /** See the shop's settings: shop info, delivery zones and fees, WhatsApp messages. */
+  "settings.view": ["OWNER", "MANAGER"],
+  /** Change shop info and delivery zones, fees and holds (they change what customers pay). */
+  "settings.edit": ["OWNER"],
+  /** Change the WhatsApp messages staff send from the order page. */
+  "settings.messages": ["OWNER", "MANAGER"],
   /** Add staff, change roles, deactivate accounts. */
   "staff.manage": ["OWNER"],
   /** Read the audit log. */
