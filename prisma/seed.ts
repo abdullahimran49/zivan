@@ -146,6 +146,9 @@ async function main() {
     };
   };
   // Collections an interrupted end-to-end run made and could not delete would crowd the menus.
+  // Discounts left by interrupted end-to-end runs (before their collections: a discount keeps its collection).
+  await db.discountRedemption.deleteMany({ where: { discount: { name: { startsWith: "E2E" } } } });
+  await db.discount.deleteMany({ where: { name: { startsWith: "E2E" } } });
   await db.collection.deleteMany({ where: { slug: { startsWith: "e2e-" } } });
   await db.page.deleteMany({ where: { slug: { startsWith: "e2e-" }, isJournal: true } }); // journal posts left by interrupted end-to-end runs
   for (const [i, c] of collections.entries()) {

@@ -5,6 +5,8 @@ import { MAX_PER_LINE } from "./bag";
 import { productHref, shapeFor, type JewelShape, type Line } from "./catalog-types";
 import { db } from "./db";
 import { getStoreSettings } from "./settings";
+import { discountsFor } from "./discount-offers";
+import { discountedTotals, type ShopperDiscount } from "./discounts";
 import { deliveryFeeFor, type DeliverySettings } from "./store-settings";
 
 /**
@@ -22,6 +24,8 @@ export type PricedLine = {
   name: string;
   href: string;
   line: Line;
+  /** Category slug, for collection rules (discounts that cover a collection). */
+  category: string;
   shape: JewelShape;
   variantLabel: string | null;
   priceMinor: number;
@@ -77,6 +81,7 @@ export async function priceLines(lines: LineInput[], cartId?: string, tx: Tx | t
         name: v.product.name,
         href: productHref({ line, category: v.product.category.slug, slug: v.product.slug }),
         line,
+        category: v.product.category.slug,
         shape: shapeFor(v.product.category.slug),
         variantLabel: sizedProducts.has(v.productId) && v.size ? `Size ${v.size}` : null,
         priceMinor: v.priceMinor,
@@ -88,10 +93,15 @@ export async function priceLines(lines: LineInput[], cartId?: string, tx: Tx | t
 }
 
 /** Subtotal, delivery and total. Delivery depends on the city (its zone); without one it is the standard fee. */
-export function totalsFor(lines: Pick<PricedLine, "priceMinor" | "quantity">[], settings: { delivery: DeliverySettings }, city?: string | null) {
+export function totalsFor(
+  lines: Pick<PricedLine, "variantId" | "priceMinor" | "quantity">[],
+  settings: { delivery: DeliverySettings },
+  city?: string | null,
+  discounts: ShopperDiscount[] = [],
+) {
   const subtotalMinor = lines.reduce((sum, l) => sum + l.priceMinor * l.quantity, 0);
-  const shippingMinor = deliveryFeeFor(subtotalMinor, city, settings.delivery);
-  return { subtotalMinor, shippingMinor, totalMinor: subtotalMinor + shippingMinor };
+  // Free delivery from a set size is judged on the pieces' prices, before any discount.
+  return discountedTotals(lines, deliveryFeeFor(subtotalMinor, city, settings.delivery), discounts);
 }
 
 /** Returns expired holds to stock. Runs inside checkout transactions and from the cron job. */
@@ -169,7 +179,7 @@ export async function holdStock(cartId: string, lines: LineInput[], clientKey?: 
 export class CheckoutError extends Error {
   constructor(
     message: string,
-    readonly code: "empty" | "unavailable" | "price-changed" | "cod-blocked" | "too-many-open",
+    readonly code: "empty" | "unavailable" | "price-changed" | "cod-blocked" | "too-many-open" | "discount",
   ) {
     super(message);
   }
@@ -201,7 +211,7 @@ const sameLines = (a: { variantId: string | null; quantity: number }[], b: LineI
  * (refusing if any piece sold out meanwhile), and saves the order with a frozen copy of every name
  * and price. `expectedTotalMinor` is what the shopper saw; if prices changed, nothing is saved.
  */
-export async function placeCodOrder(input: { cartId: string; lines: LineInput[]; expectedTotalMinor: number; shopper: ShopperDetails }) {
+export async function placeCodOrder(input: { cartId: string; lines: LineInput[]; expectedTotalMinor: number; shopper: ShopperDetails; code?: string | null }) {
   const settings = await getStoreSettings();
   if (input.lines.length === 0) throw new CheckoutError("Your bag is empty.", "empty");
 
@@ -223,7 +233,11 @@ export async function placeCodOrder(input: { cartId: string; lines: LineInput[];
     if (priced.length !== input.lines.length) {
       throw new CheckoutError("A piece in your bag is no longer available. Please review your bag.", "unavailable");
     }
-    const totals = totalsFor(priced, settings, input.shopper.city);
+    // Discounts are worked out again here, with the code's row locked until this order is saved.
+    const offers = await discountsFor(tx, priced, { code: input.code, phone: input.shopper.phone, lockCode: true });
+    if (offers.codeError) throw new CheckoutError(offers.codeError, "discount");
+    const totals = totalsFor(priced, settings, input.shopper.city, offers.discounts);
+    if (input.code && totals.codeProblem) throw new CheckoutError(totals.codeProblem, "discount");
     if (totals.totalMinor !== input.expectedTotalMinor) {
       throw new CheckoutError("The total changed while you were checking out. Please check the new total.", "price-changed");
     }
@@ -285,8 +299,14 @@ export async function placeCodOrder(input: { cartId: string; lines: LineInput[];
         shipCity: shopper.city,
         checkoutKey: input.cartId,
         subtotalMinor: totals.subtotalMinor,
+        discountMinor: totals.discountMinor,
         shippingMinor: totals.shippingMinor,
         totalMinor: totals.totalMinor,
+        discountCode: totals.applied?.discount.code ?? null,
+        discountName: totals.applied?.discount.name ?? null,
+        redemption: totals.applied
+          ? { create: { discountId: totals.applied.discount.id, phone: shopper.phone, amountMinor: totals.applied.itemsMinor + totals.applied.shippingOffMinor } }
+          : undefined,
         giftWrap: shopper.giftWrap,
         giftNote: shopper.giftWrap ? shopper.giftNote : null,
         customerNote: shopper.note,
@@ -357,6 +377,7 @@ export async function getOrderForShopper(orderId: string) {
       subtotalMinor: true,
       shippingMinor: true,
       discountMinor: true,
+      discountName: true,
       totalMinor: true,
       giftWrap: true,
       items: { select: { id: true, name: true, variantLabel: true, quantity: true, unitPriceMinor: true, lineTotalMinor: true } },

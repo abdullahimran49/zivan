@@ -5,6 +5,10 @@ import { redirect } from "next/navigation";
 import { recordOrderPlaced } from "@/lib/analytics/record";
 import { CATALOG_TAG } from "@/lib/catalog";
 import { clientKey } from "@/lib/client-key";
+import { createLimiter } from "@/lib/analytics/limiter";
+import { db } from "@/lib/db";
+import { discountsFor } from "@/lib/discount-offers";
+import { DISCOUNT_LIMITS, type ShopperDiscount } from "@/lib/discounts";
 import { CheckoutError, cleanLines, holdStock, orderToken, placeCodOrder, priceLines, totalsFor, type PricedLine } from "@/lib/orders";
 import { normaliseCity, normalisePkMobile } from "@/lib/pakistan";
 import { getStoreSettings } from "@/lib/settings";
@@ -18,13 +22,56 @@ export type BagQuote = {
   freeShippingThresholdMinor: number;
   /** Fees and times by city, so checkout shows the right fee as the city is typed (the server works it out again). */
   delivery: ShopperDelivery;
+  /** Automatic sales that are on now, with the pieces of this bag each covers. Never holds a code. */
+  discounts: ShopperDiscount[];
+  discountMinor: number;
+  /** The automatic sale the bag gets now, if any. */
+  discountName: string | null;
 };
 
 const isCartId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
 
 async function quote(lines: PricedLine[]): Promise<BagQuote> {
   const settings = await getStoreSettings();
-  return { lines, ...totalsFor(lines, settings), freeShippingThresholdMinor: settings.freeShippingThresholdMinor, delivery: shopperDelivery(settings.delivery) };
+  const { discounts } = lines.length ? await discountsFor(db, lines) : { discounts: [] };
+  const t = totalsFor(lines, settings, null, discounts);
+  return {
+    lines,
+    subtotalMinor: t.subtotalMinor,
+    discountMinor: t.discountMinor,
+    discountName: t.applied?.discount.name ?? null,
+    shippingMinor: t.shippingMinor,
+    totalMinor: t.totalMinor,
+    freeShippingThresholdMinor: settings.freeShippingThresholdMinor,
+    delivery: shopperDelivery(settings.delivery),
+    discounts,
+  };
+}
+
+// Guessing codes is slow: a few tries a minute per address, and per checkout.
+const codeTries = createLimiter({ limit: 8, windowMs: 60_000 });
+
+export type CodeResult = { discount: ShopperDiscount; error?: undefined } | { discount?: undefined; error: string };
+
+/**
+ * Checks a discount code for this bag. The mobile number, once typed, settles first-order and
+ * once-per-customer codes; everything is checked again when the order is placed.
+ */
+export async function applyCode(cartId: unknown, rawLines: unknown, rawCode: unknown, rawPhone: unknown): Promise<CodeResult> {
+  const code = typeof rawCode === "string" ? rawCode.slice(0, DISCOUNT_LIMITS.code + 10) : "";
+  if (!code.trim()) return { error: "Enter a code." };
+  if (!isCartId(cartId)) return { error: "Your checkout expired. Please refresh the page." };
+  const key = await clientKey();
+  if ((key && !codeTries.take(`ip:${key}`)) || !codeTries.take(`cart:${cartId}`)) {
+    return { error: "Too many tries. Wait a minute, then try again." };
+  }
+  const lines = await priceLines(cleanLines(rawLines), cartId);
+  if (lines.length === 0) return { error: "Your bag is empty." };
+  const phone = typeof rawPhone === "string" ? normalisePkMobile(rawPhone.slice(0, 20)) : null;
+  const found = await discountsFor(db, lines, { code, phone });
+  if (found.codeError) return { error: found.codeError };
+  const discount = found.discounts.find((d) => d.code === found.code);
+  return discount ? { discount } : { error: "We do not recognise that code. Check it and try again." };
 }
 
 /** Fresh prices and stock for the bag page. */
@@ -52,6 +99,8 @@ export type CheckoutState = {
   values?: Record<string, string>;
   /** Set when the bag changed on the server (sold out or new price) and must be reviewed. */
   bagChanged?: boolean;
+  /** Set when the discount code could not be used: shown by the code field. */
+  codeError?: boolean;
 };
 
 const text = (form: FormData, key: string, max: number) => String(form.get(key) ?? "").trim().replace(/\s+/g, " ").slice(0, max);
@@ -96,6 +145,7 @@ export async function placeOrder(_prev: CheckoutState, form: FormData): Promise<
       cartId,
       lines: cleanLines(lines),
       expectedTotalMinor,
+      code: text(form, "code", DISCOUNT_LIMITS.code + 10) || null,
       shopper: {
         name: values.name,
         phone: phone!,
@@ -111,7 +161,7 @@ export async function placeOrder(_prev: CheckoutState, form: FormData): Promise<
     await recordOrderPlaced(order.id);
   } catch (error) {
     if (error instanceof CheckoutError) {
-      return { error: error.message, values, bagChanged: error.code === "unavailable" || error.code === "price-changed" };
+      return { error: error.message, values, bagChanged: error.code === "unavailable" || error.code === "price-changed", codeError: error.code === "discount" };
     }
     console.error("placeOrder failed", error);
     return { error: "We could not place your order. Nothing was charged. Please try again in a moment.", values };

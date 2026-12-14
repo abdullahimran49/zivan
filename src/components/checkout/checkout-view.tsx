@@ -4,9 +4,10 @@ import Link from "next/link";
 import { useActionState, useEffect, useId, useRef, useState, useTransition } from "react";
 import { Lock } from "lucide-react";
 import { track } from "@/components/analytics/track";
-import { placeOrder, startCheckout, type BagQuote, type CheckoutState } from "@/app/(shop)/checkout/actions";
+import { applyCode, placeOrder, startCheckout, type BagQuote, type CheckoutState } from "@/app/(shop)/checkout/actions";
 import { useBag, useBagReady, useCartId } from "@/components/bag/bag-store";
 import { ButtonLink } from "@/components/ui/button-link";
+import { discountedTotals, DISCOUNT_LIMITS, type ShopperDiscount } from "@/lib/discounts";
 import { formatPKR } from "@/lib/money";
 import { cities, normaliseCity } from "@/lib/pakistan";
 import { daysFor, daysText, deliveryFeeFor } from "@/lib/store-settings";
@@ -29,6 +30,34 @@ export function CheckoutView() {
   const [city, setCity] = useState("");
   const linesKey = JSON.stringify(bag.lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity })));
   const [refreshes, setRefreshes] = useState(0);
+  // The discount code the shopper applied, checked by the server for this bag (and again when the order is placed).
+  const [code, setCode] = useState<{ text: string; discount: ShopperDiscount | null; error: string | null }>({ text: "", discount: null, error: null });
+  const [checkingCode, startCheckingCode] = useTransition();
+  const phoneRef = useRef("");
+
+  const checkCode = (text: string) =>
+    startCheckingCode(async () => {
+      const res = await applyCode(cartId(), JSON.parse(linesKey), text, phoneRef.current);
+      setCode(res.discount ? { text: res.discount.code ?? text, discount: res.discount, error: null } : { text, discount: null, error: res.error });
+    });
+
+  // A code covers pieces of this bag: when the bag changes, check it again.
+  const appliedCode = code.discount?.code ?? null;
+  const checkedFor = useRef(linesKey);
+  useEffect(() => {
+    if (!appliedCode || checkedFor.current === linesKey) return;
+    checkedFor.current = linesKey;
+    checkCode(appliedCode);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the bag changes, not when the code does
+  }, [linesKey]);
+
+  // The order was refused because of the code (used up, first orders only...): drop it so the totals show what will be paid.
+  // Done while rendering (once per result), as React recommends for state that follows other state.
+  const [seenState, setSeenState] = useState(state);
+  if (seenState !== state) {
+    setSeenState(state);
+    if (state.codeError) setCode((c) => ({ text: c.text, discount: null, error: state.error ?? null }));
+  }
 
   // Hold stock when checkout opens, whenever the bag changes, when the hold runs out, and after
   // every failed order where the bag changed on the server (each failure is a new `state` object).
@@ -66,8 +95,10 @@ export function CheckoutView() {
   }
 
   const blocked = !quote || quote.lines.length !== bag.lines.length || quote.short.length > 0;
-  const shippingMinor = quote ? deliveryFeeFor(quote.subtotalMinor, city, quote.delivery) : 0;
-  const totalMinor = quote ? quote.subtotalMinor + shippingMinor : 0;
+  const totals = quote
+    ? discountedTotals(quote.lines, deliveryFeeFor(quote.subtotalMinor, city, quote.delivery), code.discount ? [...quote.discounts, code.discount] : quote.discounts)
+    : null;
+  const totalMinor = totals?.totalMinor ?? 0;
 
   return (
     <div className="lg:grid lg:grid-cols-[1fr_400px] lg:gap-16">
@@ -100,6 +131,7 @@ export function CheckoutView() {
             inputMode="tel"
             autoComplete="tel"
             state={state}
+            onChange={(e) => (phoneRef.current = e.currentTarget.value)}
           />
           <Field name="line1" label="House number and street" autoComplete="address-line1" state={state} />
           <Field name="area" label="Area or sector (optional)" autoComplete="address-line2" state={state} />
@@ -139,11 +171,13 @@ export function CheckoutView() {
         <input type="hidden" name="cartId" value={cartId()} />
         <input type="hidden" name="lines" value={linesKey} />
         <input type="hidden" name="expectedTotalMinor" value={quote ? totalMinor : ""} />
+        {/* A code that does not fit the bag (its message shows by the code) is left off, so the order matches the total shown. */}
+        <input type="hidden" name="code" value={appliedCode && !totals?.codeProblem ? appliedCode : ""} />
 
         <div>
           <button
             type="submit"
-            disabled={blocked || placing || loading}
+            disabled={blocked || placing || loading || checkingCode}
             className="label flex min-h-13 w-full items-center justify-center gap-2 bg-ink px-8 text-paper transition-colors hover:bg-ink-soft disabled:cursor-not-allowed disabled:bg-mist disabled:text-stone"
           >
             <Lock className="h-4 w-4" strokeWidth={1.5} aria-hidden />
@@ -156,12 +190,101 @@ export function CheckoutView() {
         </div>
       </form>
 
-      <Summary quote={quote} bagLines={bag.lines.length} city={city} shippingMinor={shippingMinor} totalMinor={totalMinor} />
+      <Summary
+        quote={quote}
+        bagLines={bag.lines.length}
+        city={city}
+        totals={totals}
+        codeField={
+          <CodeField
+            code={code}
+            checking={checkingCode}
+            onApply={checkCode}
+            onRemove={() => setCode({ text: "", discount: null, error: null })}
+            problem={totals?.codeProblem ?? null}
+            outdone={totals?.codeOutdone ?? false}
+            appliedName={totals?.applied?.discount.name ?? null}
+          />
+        }
+      />
     </div>
   );
 }
 
-function Summary({ quote, bagLines, city, shippingMinor, totalMinor }: { quote: Quote | null; bagLines: number; city: string; shippingMinor: number; totalMinor: number }) {
+type Totals = ReturnType<typeof discountedTotals>;
+
+/** The discount code box. Not a form of its own (it sits beside the order form): Enter applies. */
+function CodeField(props: {
+  code: { text: string; discount: ShopperDiscount | null; error: string | null };
+  checking: boolean;
+  onApply: (text: string) => void;
+  onRemove: () => void;
+  problem: string | null;
+  outdone: boolean;
+  appliedName: string | null;
+}) {
+  const { code, checking, onApply, onRemove, problem, outdone, appliedName } = props;
+  const id = useId();
+  const [text, setText] = useState(code.text);
+  const message = code.error ?? (code.discount ? problem : null);
+  if (code.discount) {
+    return (
+      <div className="mt-5">
+        <div className="flex items-center justify-between gap-3 border border-line bg-paper px-4 py-3 text-sm">
+          <p className="min-w-0 text-ink">
+            Code <span className="font-medium">{code.discount.code}</span>
+            <span className="text-stone"> · {code.discount.name}</span>
+          </p>
+          <button type="button" onClick={() => { setText(""); onRemove(); }} className="min-h-11 shrink-0 px-2 text-xs text-stone underline underline-offset-4 hover:text-ink">
+            Remove<span className="sr-only"> code {code.discount.code}</span>
+          </button>
+        </div>
+        <p aria-live="polite" className={`mt-2 text-xs ${message ? "text-alert" : "text-stone"}`}>
+          {message ?? (outdone ? `${appliedName} saves you more, so it is used instead of your code.` : checking ? "Checking your code…" : "")}
+        </p>
+      </div>
+    );
+  }
+  const apply = () => {
+    if (!checking && text.trim()) onApply(text);
+  };
+  return (
+    <div className="mt-5">
+      <label htmlFor={id} className="mb-2 block text-sm text-ink">Discount code</label>
+      <div className="flex gap-2">
+        <input
+          id={id}
+          value={text}
+          onChange={(e) => setText(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              apply();
+            }
+          }}
+          maxLength={DISCOUNT_LIMITS.code + 4}
+          autoComplete="off"
+          autoCapitalize="characters"
+          spellCheck={false}
+          aria-invalid={code.error ? true : undefined}
+          aria-describedby={code.error ? `${id}-error` : undefined}
+          className={`min-h-12 w-full min-w-0 border bg-paper px-4 text-base uppercase text-ink focus:border-ink focus:outline-none ${code.error ? "border-alert" : "border-line"}`}
+        />
+        <button
+          type="button"
+          onClick={apply}
+          disabled={checking}
+          className="label min-h-12 shrink-0 border border-ink px-5 text-ink transition-colors hover:bg-ink hover:text-paper disabled:cursor-not-allowed disabled:border-line disabled:text-stone"
+        >
+          {checking ? "Checking…" : "Apply"}
+        </button>
+      </div>
+      <p id={`${id}-error`} aria-live="polite" className="mt-2 text-xs text-alert">{code.error ?? ""}</p>
+    </div>
+  );
+}
+
+function Summary({ quote, bagLines, city, totals, codeField }: { quote: Quote | null; bagLines: number; city: string; totals: Totals | null; codeField: React.ReactNode }) {
   const shortSet = new Set(quote?.short ?? []);
   const place = city.trim().length >= 2 ? normaliseCity(city) : null;
   const missing = quote ? bagLines - quote.lines.length : 0;
@@ -191,19 +314,29 @@ function Summary({ quote, bagLines, city, shippingMinor, totalMinor }: { quote: 
             </li>
           ))}
         </ul>
-        {quote && (
+        {quote && codeField}
+        {quote && totals && (
           <dl className="mt-4 space-y-2 text-sm">
             <div className="flex justify-between">
               <dt className="text-stone">Subtotal</dt>
-              <dd className="text-ink">{formatPKR(quote.subtotalMinor)}</dd>
+              <dd className="text-ink">{formatPKR(totals.subtotalMinor)}</dd>
             </div>
-            <div className="flex justify-between">
-              <dt className="text-stone">Delivery{place ? ` to ${place}` : ""}</dt>
-              <dd className="text-ink">{shippingMinor === 0 ? "Free" : formatPKR(shippingMinor)}</dd>
+            {totals.discountMinor > 0 && totals.applied && (
+              <div className="flex justify-between gap-4">
+                <dt className="text-stone">{totals.applied.discount.name}</dt>
+                <dd className="shrink-0 text-ink">−{formatPKR(totals.discountMinor)}</dd>
+              </div>
+            )}
+            <div className="flex justify-between gap-4">
+              <dt className="text-stone">
+                Delivery{place ? ` to ${place}` : ""}
+                {totals.applied && totals.applied.shippingOffMinor > 0 && ` (${totals.applied.discount.name})`}
+              </dt>
+              <dd className="shrink-0 text-ink">{totals.shippingMinor === 0 ? "Free" : formatPKR(totals.shippingMinor)}</dd>
             </div>
             <div className="flex justify-between border-t border-line pt-3 text-base">
               <dt className="text-ink">Total to pay on delivery</dt>
-              <dd className="text-ink">{formatPKR(totalMinor)}</dd>
+              <dd className="text-ink">{formatPKR(totals.totalMinor)}</dd>
             </div>
           </dl>
         )}

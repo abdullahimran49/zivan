@@ -1,10 +1,11 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Cookie, type Page } from "@playwright/test";
 import sharp from "sharp";
 import { attachScreenshot, expectAccessible, watchConsole } from "./helpers";
 import { totp } from "./totp";
 
 test.describe.configure({ mode: "serial" });
-test.setTimeout(150_000);
+// Long: both projects share the sign-in limit (10 a minute per address), so a sign-in may wait a minute or two.
+test.setTimeout(300_000);
 
 const email = (project: string) => `e2e-${project}@zivan.test`;
 const password = () => {
@@ -32,6 +33,28 @@ async function signInWithPassword(page: Page, project: string, pw = password()) 
   await page.getByLabel("Email").fill(email(project));
   await page.getByLabel("Password").fill(pw);
   await page.getByRole("button", { name: "Continue" }).click();
+}
+
+/**
+ * Signed in with password and code, reusing the session of an earlier test in this project when it
+ * is still good. Sign-in allows 10 tries a minute per address, and both projects run at once, so
+ * the later tests here do not each sign in again (the sign-in itself is tested above).
+ */
+const sessions = new Map<string, Cookie[]>();
+async function signIn(page: Page, project: string) {
+  const saved = sessions.get(project);
+  if (saved) {
+    await page.context().addCookies(saved);
+    await page.goto("/admin");
+    // The dashboard greets a signed-in account; an expired session lands on the sign-in page instead.
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 15_000 });
+    if (await page.getByRole("heading", { level: 1, name: /^Hello/ }).isVisible()) return;
+  }
+  await signInWithPassword(page, project);
+  await page.getByLabel("Code from your authenticator app").fill(await freshCode(page));
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: /^Hello/ })).toBeVisible({ timeout: 15_000 });
+  sessions.set(project, await page.context().cookies());
 }
 
 test("staff pages need a signed-in account", async ({ page, request }) => {
@@ -514,10 +537,7 @@ test("edits the home page: a refused save keeps what was typed, then upload, pre
   const project = testInfo.project.name;
   await page.goto("/preview/home");
   await expect(page).toHaveURL(/\/admin\/sign-in$/); // the preview is for staff only
-  await signInWithPassword(page, project);
-  await page.getByLabel("Code from your authenticator app").fill(await freshCode(page));
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: /^Hello/ })).toBeVisible({ timeout: 15_000 });
+  await signIn(page, project);
   await page.getByRole("navigation", { name: "Dashboard" }).getByRole("link", { name: "Home page", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Home page" })).toBeVisible();
 
@@ -600,10 +620,7 @@ test("edits pages with blocks: a refused save keeps everything, then a journal p
   const project = testInfo.project.name;
   await page.goto("/preview/page/care");
   await expect(page).toHaveURL(/\/admin\/sign-in$/); // previews are for staff only
-  await signInWithPassword(page, project);
-  await page.getByLabel("Code from your authenticator app").fill(await freshCode(page));
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: /^Hello/ })).toBeVisible({ timeout: 15_000 });
+  await signIn(page, project);
   await page.getByRole("navigation", { name: "Dashboard" }).getByRole("link", { name: "Pages", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Pages" })).toBeVisible();
 
@@ -683,10 +700,7 @@ test("edits pages with blocks: a refused save keeps everything, then a journal p
 test("settings: refused saves keep what was typed; a delivery zone reaches checkout and WhatsApp messages reach the order page", async ({ page }, testInfo) => {
   const errors = watchConsole(page);
   const project = testInfo.project.name;
-  await signInWithPassword(page, project);
-  await page.getByLabel("Code from your authenticator app").fill(await freshCode(page));
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: /^Hello/ })).toBeVisible({ timeout: 15_000 });
+  await signIn(page, project);
   await page.getByRole("navigation", { name: "Dashboard" }).getByRole("link", { name: "Settings", exact: true }).click();
   await expect(page.getByRole("link", { name: "Shop info" })).toHaveAttribute("aria-current", "page");
 
@@ -750,7 +764,13 @@ test("settings: refused saves keep what was typed; a delivery zone reaches check
   // Messages: a marked confirmation, saved.
   const stamp = Date.now();
   await page.goto("/admin/settings/messages");
-  await page.getByLabel("Confirm the order: message").fill(`Hello {name}, please confirm {order} for {city}. E2E ${stamp}`);
+  // Typed once the form is ready: the preview follows the words only after the page has loaded its script.
+  const message = `Hello {name}, please confirm {order} for {city}. E2E ${stamp}`;
+  await expect(async () => {
+    await page.getByLabel("Confirm the order: message").fill(message);
+    await expect(page.getByText(new RegExp(`^Hello Ayesha, please confirm .+ E2E ${stamp}$`))).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+  await expect(page.getByLabel("Confirm the order: message")).toHaveValue(message);
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Saved. Order pages use the new words now." })).toBeVisible({ timeout: 20_000 });
 
@@ -788,6 +808,109 @@ test("settings: refused saves keep what was typed; a delivery zone reaches check
   await page.getByRole("button", { name: "Remove zone 1, E2E far north" }).click();
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("No zones: every city pays the fee above.")).toBeVisible({ timeout: 20_000 });
+  expect(errors).toEqual([]);
+});
+
+test("discounts: a refused save keeps what was typed; a code is applied at checkout, used once, then archived", async ({ page }, testInfo) => {
+  const errors = watchConsole(page);
+  const project = testInfo.project.name;
+  await signIn(page, project);
+  await page.getByRole("navigation", { name: "Dashboard" }).getByRole("link", { name: "Discounts", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Discounts" })).toBeVisible();
+  await page.getByRole("link", { name: "New discount" }).click();
+
+  // Refused: no code, a percentage over the limit, an end before the start. Nothing typed is lost.
+  await page.getByLabel("Name").fill(`E2E kept ${project}`);
+  await page.getByRole("textbox", { name: "Percentage off" }).fill("95");
+  await page.getByLabel("Starts (Pakistan time)").fill("2030-01-02T10:00");
+  await page.getByLabel("Ends (Pakistan time)").fill("2030-01-01T10:00");
+  await page.getByRole("button", { name: "Create discount" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Please check the highlighted fields." })).toBeVisible();
+  await expect(page.getByLabel("Code", { exact: true })).toHaveAttribute("aria-invalid", "true");
+  await page.getByLabel("Code", { exact: true }).fill("e2e-x");
+  await page.getByRole("button", { name: "Create discount" }).click();
+  await expect(page.getByRole("textbox", { name: "Percentage off" })).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByText("Enter a percentage from 0.01 to 90%.")).toBeVisible();
+  await expect(page.getByLabel("Ends (Pakistan time)")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByLabel("Name")).toHaveValue(`E2E kept ${project}`);
+  // An automatic sale has no code or per-customer limits to fill in.
+  await page.getByRole("radio", { name: /^Automatic sale/ }).check();
+  await expect(page.getByLabel("Code", { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel("Once per customer")).toHaveCount(0);
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "admin-discount-refused");
+
+  // A shopper's typo is refused at checkout without changing the total (no write, so both projects).
+  await page.goto("/fashion/earrings/zara-hoops");
+  await page.getByRole("button", { name: "Add to bag" }).first().click();
+  await expect(page.getByRole("link", { name: /^Bag, \d+ items?$/ })).toBeVisible();
+  await page.goto("/checkout");
+  const summary = page.getByRole("complementary", { name: "Order summary" });
+  await summary.getByLabel("Discount code").fill("nope-123");
+  await summary.getByRole("button", { name: "Apply" }).click();
+  await expect(summary.getByText("We do not recognise that code. Check it and try again.")).toBeVisible();
+  await expect(summary.getByLabel("Discount code")).toHaveAttribute("aria-invalid", "true");
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "checkout-code-refused");
+
+  if (project !== "desktop") {
+    expect(errors).toEqual([]);
+    return; // The code below is real and used once, so one project makes it.
+  }
+
+  // A code for 20% off, one order in all.
+  const code = `E2E${String(Date.now()).slice(-8)}`;
+  await page.goto("/admin/discounts/new");
+  await page.getByLabel("Name").fill(`E2E twenty ${code}`);
+  await page.getByLabel("Code", { exact: true }).fill(code.toLowerCase());
+  await page.getByRole("textbox", { name: "Percentage off" }).fill("20");
+  await page.getByLabel("Number of orders").fill("1");
+  await page.getByLabel("Once per customer").check();
+  await page.getByRole("button", { name: "Create discount" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Discount created." })).toBeVisible({ timeout: 20_000 });
+  // Next keeps the page just left mounted but hidden, with its own Code box: look at the shown one.
+  await expect(page.getByLabel("Code", { exact: true }).filter({ visible: true })).toHaveValue(code); // stored upper case
+  await attachScreenshot(page, testInfo, "admin-discount-created");
+
+  // The shopper applies it: the summary shows the saving and the button the new total.
+  await page.goto("/checkout");
+  await page.getByLabel("Full name").fill("Code Shopper");
+  await page.getByLabel("Mobile number").fill(`0303 ${String(Math.floor(Math.random() * 1e7)).padStart(7, "0")}`);
+  await page.getByLabel("House number and street").fill("House 5, Street 9");
+  await page.getByLabel("City or town").fill("Lahore");
+  await summary.getByLabel("Discount code").fill(code.toLowerCase());
+  await summary.getByRole("button", { name: "Apply" }).click();
+  await expect(summary.getByText(`E2E twenty ${code}`, { exact: true })).toBeVisible();
+  await expect(summary.getByText("−Rs 370")).toBeVisible();
+  await expect(summary.getByRole("button", { name: `Remove code ${code}` })).toBeVisible();
+  await attachScreenshot(page, testInfo, "checkout-code-applied");
+  await page.getByRole("button", { name: "Place order, Rs 1,730" }).click();
+  const number = (await page.getByText(/^Order ZV-\d{5,}$/).textContent({ timeout: 25_000 }))!.replace("Order ", "");
+  await expect(page.getByText(`E2E twenty ${code}`)).toBeVisible();
+  await expect(page.getByText("−Rs 370")).toBeVisible();
+
+  // Used up: the next shopper is told so, and the total stays as it was.
+  await page.goto("/fashion/earrings/zara-hoops");
+  await page.getByRole("button", { name: "Add to bag" }).first().click();
+  await page.goto("/checkout");
+  await summary.getByLabel("Discount code").fill(code);
+  await summary.getByRole("button", { name: "Apply" }).click();
+  await expect(summary.getByText("This code has been used up.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Place order, Rs 2,100" })).toBeVisible();
+
+  // Staff see the code on the order, and the use on the discount; then archive it.
+  await page.goto(`/admin/orders?q=${number}`);
+  await page.getByRole("link", { name: new RegExp(number) }).click();
+  await expect(page.getByText(`E2E twenty ${code}, code ${code}`)).toBeVisible();
+  await page.goto("/admin/discounts");
+  await expect(page.getByText(code, { exact: true })).toBeVisible();
+  await expect(page.getByText("1 order of 1 · Rs 370 saved")).toBeVisible();
+  await page.getByRole("link", { name: `E2E twenty ${code}` }).click();
+  await expect(page.getByLabel("Code", { exact: true }).filter({ visible: true })).toHaveCount(0); // used: the code is shown, not editable
+  await expect(page.getByRole("button", { name: "Delete" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Archive" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Archived. Checkout no longer uses it." })).toBeVisible({ timeout: 20_000 });
+  await expectAccessible(page);
   expect(errors).toEqual([]);
 });
 

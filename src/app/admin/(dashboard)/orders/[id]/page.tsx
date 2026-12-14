@@ -164,8 +164,11 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[id
             </ul>
             <dl className="mt-3 space-y-1 border-t border-line pt-3 text-sm">
               <Row label="Subtotal" value={formatPKR(order.subtotalMinor)} />
-              {order.discountMinor > 0 && <Row label={`Discount${order.discountCode ? ` (${order.discountCode})` : ""}`} value={`− ${formatPKR(order.discountMinor)}`} />}
-              <Row label="Delivery" value={order.shippingMinor ? formatPKR(order.shippingMinor) : "Free"} />
+              {order.discountMinor > 0 && <Row label={discountLabel(order)} value={`− ${formatPKR(order.discountMinor)}`} />}
+              <Row
+                label={order.discountName && order.discountMinor === 0 ? `Delivery (${discountLabel(order)})` : "Delivery"}
+                value={order.shippingMinor ? formatPKR(order.shippingMinor) : "Free"}
+              />
               <Row label="Total" value={formatPKR(order.totalMinor)} strong />
               {order.advanceMinor > 0 && <Row label="Paid in advance" value={`− ${formatPKR(order.advanceMinor)}`} />}
               <Row label="Cash to collect" value={formatPKR(cod)} strong />
@@ -266,4 +269,9 @@ function Quote({ label, children }: { label: string; children: React.ReactNode }
       <span className="mt-0.5 block whitespace-pre-line">{children}</span>
     </div>
   );
+}
+
+/** "Eid sale, code EID25": the discount as it was when the order was placed. */
+function discountLabel(order: { discountName: string | null; discountCode: string | null }) {
+  return [order.discountName ?? "Discount", order.discountCode && `code ${order.discountCode}`].filter(Boolean).join(", ");
 }
