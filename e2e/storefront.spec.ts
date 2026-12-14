@@ -220,8 +220,10 @@ test.describe("Product", () => {
     await expect(page.getByText(/^from [\d,]+ reviews across ZIVAN$/)).toBeVisible();
     await expect(page.getByText("Not enough reviews of this piece yet.")).toBeVisible();
     // Structured data carries only the piece's own rating, so here there is none.
-    const jsonLd = JSON.parse((await page.locator('script[type="application/ld+json"]').textContent()) ?? "{}");
-    expect(jsonLd.aggregateRating).toBeUndefined();
+    const blocks = (await page.locator('script[type="application/ld+json"]').allTextContents()).map((t) => JSON.parse(t));
+    const product = blocks.find((b) => b["@type"] === "Product");
+    expect(product).toBeDefined();
+    expect(product.aggregateRating).toBeUndefined();
     await expectAccessible(page);
     await attachScreenshot(page, testInfo, "product-store-rating");
 
