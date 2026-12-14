@@ -77,3 +77,75 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Long-form text on content pages (shipping, returns, care, privacy...). */
+@utility content-prose {
+  color: var(--color-stone);
+  font-size: 0.9375rem;
+  line-height: 1.75;
+
+  & > * + * {
+    margin-top: 1rem;
+  }
+  & h2 {
+    margin-top: 3rem;
+    font-family: var(--font-display);
+    font-size: 1.75rem;
+    font-weight: 400;
+    line-height: 1.2;
+    color: var(--color-ink);
+  }
+  & h3 {
+    margin-top: 2rem;
+    font-size: 1rem;
+    font-weight: 500;
+    color: var(--color-ink);
+  }
+  & strong {
+    font-weight: 500;
+    color: var(--color-ink);
+  }
+  & a {
+    color: var(--color-ink);
+    text-decoration: underline;
+    text-decoration-color: var(--color-gold);
+    text-underline-offset: 4px;
+  }
+  & a:hover {
+    text-decoration-color: var(--color-ink);
+  }
+  & ul {
+    list-style: disc;
+    padding-left: 1.25rem;
+  }
+  & ol {
+    list-style: decimal;
+    padding-left: 1.25rem;
+  }
+  & li + li {
+    margin-top: 0.5rem;
+  }
+  & li::marker {
+    color: var(--color-gold);
+  }
+}
+
+/* The size guide prints only its ring sizer, at true scale. */
+@media print {
+  body:has(#ring-sizer) * {
+    visibility: hidden;
+  }
+  body:has(#ring-sizer) #ring-sizer,
+  body:has(#ring-sizer) #ring-sizer * {
+    visibility: visible;
+  }
+  body:has(#ring-sizer) #ring-sizer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    border: 0;
+  }
+  #ring-sizer svg {
+    max-width: none;
+  }
+}
