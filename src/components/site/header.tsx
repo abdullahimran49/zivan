@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, Suspense } from "react";
 import { Heart, Menu, Search, ShoppingBag, User, X } from "lucide-react";
 import { Wordmark } from "@/components/brand/logo";
 import { JewelPlaceholder } from "@/components/ui/jewel-placeholder";
-import { useBag } from "@/components/bag/bag-store";
+import { openBagDrawer, useBag } from "@/components/bag/bag-store";
 import { SearchPanel } from "./search-panel";
 import { useWishlist } from "@/components/wishlist/wishlist-store";
 import { WishlistAnnouncer } from "@/components/wishlist/wishlist-button";
@@ -299,7 +299,19 @@ function BagLink() {
   const count = itemCount(useBag());
   const label = count === 0 ? "Bag, empty" : `Bag, ${count} ${count === 1 ? "item" : "items"}`;
   return (
-    <Link href="/bag" className="relative -mr-2 flex h-11 w-11 items-center justify-center" aria-label={label}>
+    <Link
+      href="/bag"
+      // Opens the slide-out bag; still a link to the full bag (new tab, no script, or on the bag and checkout pages).
+      onClick={(e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        if (/^\/(bag|checkout)(\/|$)/.test(window.location.pathname)) return;
+        e.preventDefault();
+        openBagDrawer();
+      }}
+      className="relative -mr-2 flex h-11 w-11 items-center justify-center"
+      aria-label={label}
+      aria-haspopup="dialog"
+    >
       <ShoppingBag className="h-5 w-5" strokeWidth={1.25} />
       {count > 0 && (
         <span aria-hidden className="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-ink px-1 text-[0.6rem] text-paper">

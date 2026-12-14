@@ -33,6 +33,45 @@ test.describe("Bag", () => {
   });
 });
 
+test.describe("Slide-out bag", () => {
+  test("opens on Add to bag and from the header, removes pieces, and leads to checkout", async ({ page }, testInfo) => {
+    const errors = watchConsole(page);
+    await page.goto("/fashion/earrings/zara-hoops");
+    await page.getByRole("button", { name: "Add to bag" }).first().click();
+    const drawer = page.getByRole("dialog", { name: /^Your bag/ });
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByRole("status")).toHaveText("Zara Hoops added to your bag.");
+    await expect(drawer.getByText("Add Rs 3,150 more for free delivery.")).toBeVisible();
+    await expect(drawer.getByText("Rs 1,850").first()).toBeVisible();
+    await expectAccessible(page);
+    await attachScreenshot(page, testInfo, "bag-drawer");
+
+    // Escape closes it; the header's bag opens it again, without the "added" line.
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
+    const bagLink = page.getByRole("link", { name: "Bag, 1 item" });
+    await bagLink.click();
+    await expect(drawer).toBeVisible();
+    await expect(page).toHaveURL(/\/zara-hoops$/);
+    await page.keyboard.press("Escape");
+    await expect(bagLink).toBeFocused();
+
+    // Checkout goes to the checkout page and closes the bag.
+    await bagLink.click();
+    await drawer.getByRole("link", { name: "Checkout" }).click();
+    await expect(page).toHaveURL(/\/checkout$/);
+    await expect(drawer).toBeHidden();
+
+    // Removing the last piece empties it.
+    await page.goto("/fashion/earrings/zara-hoops");
+    await page.getByRole("link", { name: "Bag, 1 item" }).click();
+    await drawer.getByRole("button", { name: "Remove Zara Hoops from your bag" }).click();
+    await expect(drawer.getByText("Your bag is empty")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Bag, empty" })).toBeAttached();
+    expect(errors).toEqual([]);
+  });
+});
+
 test.describe("Checkout", () => {
   test("places a cash-on-delivery order and shows the private confirmation", async ({ page }, testInfo) => {
     const errors = watchConsole(page);

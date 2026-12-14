@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { MessageCircle } from "lucide-react";
 import { WishlistButton } from "@/components/wishlist/wishlist-button";
 import { track } from "@/components/analytics/track";
-import { updateBag } from "@/components/bag/bag-store";
+import { openBagDrawer, updateBag } from "@/components/bag/bag-store";
 import { addToBag, itemCount, MAX_PER_LINE } from "@/lib/bag";
 import { productHref, type CatalogProduct } from "@/lib/catalog-types";
 import { formatPKR } from "@/lib/money";
@@ -85,12 +85,13 @@ export function PurchasePanel({ product }: Props) {
       added = itemCount(next) > before;
       return next;
     });
-    if (added) track("add_to_cart", { productId: product.id });
-    setStatus(
-      added
-        ? `${name}${size ? `, size ${size},` : ""} added to your bag.`
-        : `You already have the most we can sell of this piece (${Math.min(variant.stock, MAX_PER_LINE)}) in your bag.`,
-    );
+    if (added) {
+      track("add_to_cart", { productId: product.id });
+      // The slide-out bag, with the piece at its top and the way to checkout.
+      openBagDrawer(`${name}${size ? `, size ${size},` : ""}`);
+    }
+    // Added: the slide-out bag says so (once, not here as well). Otherwise say why nothing changed.
+    setStatus(added ? "" : `You already have the most we can sell of this piece (${Math.min(variant.stock, MAX_PER_LINE)}) in your bag.`);
   };
 
   return (
