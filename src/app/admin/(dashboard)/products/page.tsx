@@ -2,22 +2,23 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { buttonClass } from "@/components/admin/button-class";
-import { PhotoThumb } from "@/components/admin/photo-thumb";
-import { listProducts } from "@/lib/admin/products";
+import { ProductList } from "@/components/admin/product-list";
+import { getHandPickedCollections, listProducts } from "@/lib/admin/products";
 import { LOW_STOCK } from "@/lib/catalog-types";
-import { formatPKR } from "@/lib/money";
+import { can } from "@/lib/staff/roles";
 import { requireStaff } from "@/lib/staff/session";
 
 export const metadata: Metadata = { title: "Products" };
 
-const statusLabel = { DRAFT: "Draft", LIVE: "Live", SCHEDULED: "Scheduled", ARCHIVED: "Archived" } as const;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
 export default async function ProductsPage({ searchParams }: PageProps<"/admin/products">) {
-  await requireStaff("catalog.view");
+  const staff = await requireStaff("catalog.view");
+  const canPublish = can(staff.role, "catalog.publish");
+  const canCollect = can(staff.role, "catalog.collections");
   const sp = await searchParams;
   const filter = { q: one(sp.q), line: one(sp.line), status: one(sp.status), stock: one(sp.stock), page: Number(one(sp.page)) || 1 };
-  const { rows, total, page, pages } = await listProducts(filter);
+  const [{ rows, total, page, pages }, collections] = await Promise.all([listProducts(filter), canCollect ? getHandPickedCollections() : []]);
   const pageHref = (n: number) => `/admin/products?${new URLSearchParams({ ...Object.fromEntries(Object.entries(filter).filter(([k, v]) => v && k !== "page")), page: String(n) })}`;
 
   return (
@@ -43,34 +44,28 @@ export default async function ProductsPage({ searchParams }: PageProps<"/admin/p
       </p>
 
       {rows.length > 0 && (
-        <ul className="mt-3 divide-y divide-line border-y border-line bg-paper">
-          {rows.map((p) => {
-            const stock = p.variants.reduce((n, v) => n + v.stock, 0);
-            const low = p.variants.some((v) => v.stock <= LOW_STOCK);
-            const prices = p.variants.map((v) => v.priceMinor);
-            const from = prices.length ? Math.min(...prices) : 0;
-            return (
-              <li key={p.id}>
-                <Link href={`/admin/products/${p.id}`} className="grid grid-cols-[56px_1fr_auto] items-center gap-4 px-4 py-3 hover:bg-ivory md:grid-cols-[56px_2fr_1fr_1fr_1fr_auto]">
-                  <PhotoThumb photo={p.media[0]} />
-                  <span className="min-w-0">
-                    <span className="block truncate text-ink">{p.name}</span>
-                    <span className="block text-xs text-stone">
-                      {p.line === "SILVER" ? "Silver" : "Fashion"} · {p.category.name}
-                      <span className="md:hidden"> · {formatPKR(from)}</span>
-                    </span>
-                  </span>
-                  <span className="hidden text-sm md:block">{prices.length > 1 && new Set(prices).size > 1 ? `from ${formatPKR(from)}` : formatPKR(from)}</span>
-                  <span className={`hidden text-sm md:block ${stock === 0 || low ? "text-alert" : ""}`}>
-                    {stock === 0 ? "Sold out" : `${stock} in stock`}
-                  </span>
-                  <span className="hidden text-sm text-stone md:block">{p.variants.length} {p.variants.length === 1 ? "option" : "options"}</span>
-                  <StatusBadge status={p.status} />
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
+        <ProductList
+          key={`${filter.q}|${filter.line}|${filter.status}|${filter.stock}|${page}`}
+          rows={rows.map((p) => ({
+            id: p.id,
+            name: p.name,
+            meta: `${p.line === "SILVER" ? "Silver" : "Fashion"} · ${p.category.name}`,
+            status: p.status,
+            updatedAt: p.updatedAt.toISOString(),
+            fixedPrice: p.pricingMode === "FIXED",
+            photo: p.media[0] ?? null,
+            variants: p.variants.map((v) => ({
+              id: v.id,
+              label: [v.size, v.colour].filter(Boolean).join(" · ") || v.sku,
+              priceMinor: v.priceMinor,
+              compareAtMinor: v.compareAtMinor,
+              stock: v.stock,
+            })),
+          }))}
+          canPublish={canPublish}
+          canCollect={canCollect}
+          collections={collections}
+        />
       )}
 
       {pages > 1 && (
@@ -82,11 +77,6 @@ export default async function ProductsPage({ searchParams }: PageProps<"/admin/p
       )}
     </>
   );
-}
-
-function StatusBadge({ status }: { status: keyof typeof statusLabel }) {
-  const style = status === "LIVE" ? "border-ink text-ink" : status === "ARCHIVED" ? "border-line text-stone" : "border-stone text-stone";
-  return <span className={`label border px-2 py-1 text-[10px] ${style}`}>{statusLabel[status]}</span>;
 }
 
 function Select({ name, label, value, options }: { name: string; label: string; value: string; options: [string, string][] }) {

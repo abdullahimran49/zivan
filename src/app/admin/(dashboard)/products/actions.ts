@@ -5,7 +5,8 @@ import { redirect } from "next/navigation";
 import { CATALOG_TAG } from "@/lib/catalog";
 import { db } from "@/lib/db";
 import { fieldErrors, formToProduct, productSchema } from "@/lib/admin/product-input";
-import { ProductSaveError, saveProduct, type Intent } from "@/lib/admin/products";
+import { bulkSummary, parseBulkRequest } from "@/lib/admin/bulk-edit";
+import { bulkProducts, ProductSaveError, quickEditProduct, saveProduct, type Intent } from "@/lib/admin/products";
 import { PhotoError, removePhotoFiles, storeProductPhoto } from "@/lib/media/photos";
 import { StorageUnavailableError } from "@/lib/media/storage";
 import { audit } from "@/lib/staff/audit";
@@ -144,4 +145,45 @@ export async function deletePhotoAction(mediaId: string): Promise<PhotoResult> {
   await removePhotoFiles([media.key]);
   updateTag(CATALOG_TAG);
   return {};
+}
+
+export type QuickEditResult = { error?: string; fields?: Record<string, string>; saved?: string; updatedAt?: string };
+
+/** Price and stock of one piece, from the products list. */
+export async function quickEditAction(form: FormData): Promise<QuickEditResult> {
+  const staff = await requireStaff("catalog.edit");
+  const id = str(form.get("id"));
+  if (!/^[a-z0-9]{10,40}$/.test(id)) return { error: "This piece no longer exists." };
+  const variantIds = form.getAll("variantId").map(str).slice(0, 31);
+  const rows = variantIds.map((variantId) => ({
+    variantId,
+    price: str(form.get(`price:${variantId}`)).slice(0, 20),
+    stock: str(form.get(`stock:${variantId}`)).slice(0, 10),
+    stockWas: str(form.get(`stockWas:${variantId}`)).slice(0, 10),
+  }));
+  try {
+    const { updatedAt } = await quickEditProduct(staff, id, rows, str(form.get("updatedAt")));
+    updateTag(CATALOG_TAG);
+    return { saved: "Saved.", updatedAt };
+  } catch (error) {
+    if (error instanceof ProductSaveError) return { error: error.message, fields: error.fields };
+    throw error;
+  }
+}
+
+export type BulkResult = { error?: string; done?: string };
+
+/** One action on the pieces ticked in the products list. */
+export async function bulkAction(form: FormData): Promise<BulkResult> {
+  const staff = await requireStaff("catalog.view");
+  const parsed = parseBulkRequest({ action: str(form.get("action")), ids: form.getAll("ids").slice(0, 101).map(str), percent: str(form.get("percent")), collectionId: str(form.get("collectionId")) });
+  if (!parsed.ok) return { error: parsed.error };
+  try {
+    const outcome = await bulkProducts(staff, parsed.request);
+    if (outcome.changed.length) updateTag(CATALOG_TAG);
+    return { done: bulkSummary(parsed.request.action, outcome) };
+  } catch (error) {
+    if (error instanceof ProductSaveError) return { error: error.message };
+    throw error;
+  }
 }

@@ -6,7 +6,9 @@ import { silverPrice } from "@/lib/money";
 import { audit } from "@/lib/staff/audit";
 import { can } from "@/lib/staff/roles";
 import type { Staff } from "@/lib/staff/session";
-import { nextSku, skuPrefix, slugify, type ProductInput } from "./product-input";
+import { canBulk, endMarkdownVariant, markdownVariant, parseQuickEdit, type BulkOutcome, type BulkRequest } from "./bulk-edit";
+import { addPieces, CollectionError } from "./collections";
+import { MAX_STOCK, nextSku, skuPrefix, slugify, type ProductInput } from "./product-input";
 
 /**
  * Admin writes to the catalog. Every change runs in one transaction with its audit entry.
@@ -198,7 +200,7 @@ export async function listProducts(filter: AdminProductFilter) {
       take: PAGE_SIZE,
       include: {
         category: { select: { name: true } },
-        variants: { select: { stock: true, reserved: true, priceMinor: true }, orderBy: { sortOrder: "asc" } },
+        variants: { select: { id: true, sku: true, size: true, colour: true, stock: true, reserved: true, priceMinor: true, compareAtMinor: true }, orderBy: { sortOrder: "asc" } },
         media: { select: { key: true, alt: true }, orderBy: { sortOrder: "asc" }, take: 1 },
       },
     }),
@@ -218,3 +220,137 @@ export const getCategoriesForEdit = () => db.category.findMany({ orderBy: [{ lin
 export async function latestSilverRate() {
   return db.silverRate.findFirst({ orderBy: { createdAt: "desc" }, include: { setBy: { select: { name: true } } } });
 }
+
+/* ------------------------------------------------- quick edit and bulk actions */
+
+/**
+ * Price and stock from the products list. Locks the piece, checks it is the version the list showed,
+ * and moves stock by the change made (orders that came in meanwhile are kept). Live pieces need an
+ * Owner or Manager, as in the editor.
+ */
+export async function quickEditProduct(staff: Staff, productId: string, raw: Parameters<typeof parseQuickEdit>[0], updatedAtWas: string) {
+  return db.$transaction(async (tx) => {
+    const [locked] = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Product" WHERE "id" = ${productId} FOR UPDATE`;
+    if (!locked) throw new ProductSaveError("This piece no longer exists.");
+    const before = await tx.product.findUniqueOrThrow({ where: { id: productId }, include: { variants: { orderBy: { sortOrder: "asc" } } } });
+    if (before.updatedAt.toISOString() !== updatedAtWas) throw new ProductSaveError("Someone else changed this piece. Reload the list, then try again.");
+    if (before.status !== "DRAFT" && !can(staff.role, "catalog.publish")) throw new ProductSaveError("Only an Owner or Manager can change a piece that is live, scheduled or archived.");
+    if (!can(staff.role, "catalog.edit")) throw new ProductSaveError("Your role cannot change pieces.");
+
+    const parsed = parseQuickEdit(raw, before.pricingMode === "FIXED");
+    if (!parsed.ok) throw new ProductSaveError(parsed.errors.form ?? "Please check the highlighted boxes.", parsed.errors);
+    const variants = new Map(before.variants.map((v) => [v.id, v]));
+    if (parsed.rows.length !== variants.size || parsed.rows.some((r) => !variants.has(r.variantId))) {
+      throw new ProductSaveError("Sizes were added or removed. Reload the list, then try again.");
+    }
+
+    const fields: Record<string, string> = {};
+    for (const r of parsed.rows) {
+      const v = variants.get(r.variantId)!;
+      if (r.priceMinor !== null && r.priceMinor !== v.priceMinor) {
+        // An old price at or below the new price no longer means anything: it goes.
+        await tx.variant.update({ where: { id: v.id }, data: { priceMinor: r.priceMinor, compareAtMinor: v.compareAtMinor && v.compareAtMinor > r.priceMinor ? v.compareAtMinor : null } });
+      }
+      const delta = r.stock - r.stockWas;
+      if (delta !== 0) {
+        const moved = await tx.$executeRaw`UPDATE "Variant" SET stock = stock + ${delta}::int WHERE id = ${v.id} AND stock + ${delta}::int >= 0 AND stock + ${delta}::int <= ${MAX_STOCK}::int`;
+        if (moved === 0) fields[`${v.id}.stock`] = "Stock changed while you were editing (an order came in). Check it and save again.";
+      }
+    }
+    if (Object.keys(fields).length) throw new ProductSaveError("Some stock changed while you were editing.", fields);
+
+    const product = await tx.product.update({ where: { id: productId }, data: { updatedAt: new Date() }, include: { variants: { orderBy: { sortOrder: "asc" } } } });
+    const brief = (vs: typeof before.variants) => vs.map((v) => ({ sku: v.sku, priceMinor: v.priceMinor, compareAtMinor: v.compareAtMinor, stock: v.stock }));
+    await audit(tx, { staffId: staff.id, action: "product.quickEdit", entity: "Product", entityId: productId, before: brief(before.variants), after: brief(product.variants) });
+    return { updatedAt: product.updatedAt.toISOString(), status: product.status };
+  }, TX);
+}
+
+/**
+ * One bulk action on the pieces ticked, in one transaction, each changed piece with its own audit
+ * entry. Pieces the action does not suit are left alone and named, with the reason.
+ */
+export async function bulkProducts(staff: Staff, request: BulkRequest): Promise<BulkOutcome> {
+  if (!canBulk(staff.role, request.action)) throw new ProductSaveError("Your role cannot do this.");
+  if (request.action === "addToCollection") return bulkAddToCollection(staff, request);
+
+  return db.$transaction(async (tx) => {
+    // Locked in id order, so two bulk actions at once cannot deadlock.
+    const locked = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Product" WHERE "id" IN (${Prisma.join(request.ids)}) ORDER BY "id" FOR UPDATE`;
+    const pieces = await tx.product.findMany({
+      where: { id: { in: locked.map((l) => l.id) } },
+      include: { variants: { orderBy: { sortOrder: "asc" } }, media: { select: { alt: true } } },
+      orderBy: { name: "asc" },
+    });
+    const outcome: BulkOutcome = { changed: [], skipped: [] };
+    const skip = (name: string, reason: string) => outcome.skipped.push({ name, reason });
+    if (pieces.length < request.ids.length) skip(`${request.ids.length - pieces.length} ${request.ids.length - pieces.length === 1 ? "piece" : "pieces"}`, "no longer exist");
+
+    for (const p of pieces) {
+      let status = p.status;
+      let prices: { id: string; priceMinor: number; compareAtMinor: number | null }[] = [];
+      switch (request.action) {
+        case "publish":
+          if (p.status === "LIVE") { skip(p.name, "already live"); continue; }
+          if (p.status === "ARCHIVED") { skip(p.name, "archived: restore it first"); continue; }
+          if (p.media.length === 0) { skip(p.name, "add a photo first"); continue; }
+          if (p.media.some((m) => !m.alt.trim())) { skip(p.name, "describe every photo first"); continue; }
+          if (p.variants.length === 0) { skip(p.name, "add a size or option first"); continue; }
+          status = "LIVE";
+          break;
+        case "hide":
+          if (p.status !== "LIVE" && p.status !== "SCHEDULED") { skip(p.name, "not live"); continue; }
+          status = "DRAFT";
+          break;
+        case "archive":
+          if (p.status === "ARCHIVED") { skip(p.name, "already archived"); continue; }
+          status = "ARCHIVED";
+          break;
+        case "restore":
+          if (p.status !== "ARCHIVED") { skip(p.name, "not archived"); continue; }
+          status = "DRAFT";
+          break;
+        case "markdown":
+        case "endMarkdown": {
+          if (p.pricingMode !== "FIXED") { skip(p.name, "priced by the silver rate"); continue; }
+          prices = p.variants.flatMap((v) => {
+            const next = request.action === "markdown" ? markdownVariant(v, request.percent!) : endMarkdownVariant(v);
+            return next && (next.priceMinor !== v.priceMinor || next.compareAtMinor !== v.compareAtMinor) ? [{ id: v.id, ...next }] : [];
+          });
+          if (prices.length === 0) { skip(p.name, request.action === "markdown" ? "price too low to mark down" : "not marked down"); continue; }
+          break;
+        }
+      }
+      for (const v of prices) await tx.variant.update({ where: { id: v.id }, data: { priceMinor: v.priceMinor, compareAtMinor: v.compareAtMinor } });
+      await tx.product.update({ where: { id: p.id }, data: { status, updatedAt: new Date() } });
+      await audit(tx, {
+        staffId: staff.id,
+        action: `product.bulk.${request.action}`,
+        entity: "Product",
+        entityId: p.id,
+        before: { status: p.status, prices: prices.length ? p.variants.map((v) => ({ sku: v.sku, priceMinor: v.priceMinor, compareAtMinor: v.compareAtMinor })) : undefined },
+        after: { status, prices: prices.length ? prices.map((v) => ({ id: v.id, priceMinor: v.priceMinor, compareAtMinor: v.compareAtMinor })) : undefined, percent: request.percent },
+      });
+      outcome.changed.push(p.id);
+    }
+    return outcome;
+  }, TX);
+}
+
+async function bulkAddToCollection(staff: Staff, request: BulkRequest): Promise<BulkOutcome> {
+  const pieces = await db.product.findMany({ where: { id: { in: request.ids } }, select: { id: true, name: true, status: true, collections: { where: { collectionId: request.collectionId }, select: { productId: true } } } });
+  const skipped = pieces.flatMap((p) => (p.status === "ARCHIVED" ? [{ name: p.name, reason: "archived" }] : p.collections.length ? [{ name: p.name, reason: "already in it" }] : []));
+  const adding = pieces.filter((p) => p.status !== "ARCHIVED" && p.collections.length === 0).map((p) => p.id);
+  if (adding.length === 0) return { changed: [], skipped };
+  try {
+    await addPieces(staff, request.collectionId!, adding);
+  } catch (error) {
+    if (error instanceof CollectionError) throw new ProductSaveError(error.message);
+    throw error;
+  }
+  return { changed: adding, skipped };
+}
+
+/** Hand-picked collections pieces can be added to from the products list. */
+export const getHandPickedCollections = () =>
+  db.collection.findMany({ where: { kind: "MANUAL" }, orderBy: { name: "asc" }, select: { id: true, name: true } });
