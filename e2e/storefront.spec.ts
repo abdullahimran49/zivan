@@ -213,6 +213,24 @@ test.describe("Product", () => {
     expect(errors).toEqual([]);
   });
 
+  test("a piece without reviews of its own shows the shop's rating, never as its own", async ({ page }, testInfo) => {
+    const errors = watchConsole(page);
+    await page.goto("/fashion/bracelets/sana-cuff");
+    await expect(page.getByRole("heading", { level: 1, name: "Sana Cuff" })).toBeVisible();
+    await expect(page.getByText(/^from [\d,]+ reviews across ZIVAN$/)).toBeVisible();
+    await expect(page.getByText("Not enough reviews of this piece yet.")).toBeVisible();
+    // Structured data carries only the piece's own rating, so here there is none.
+    const jsonLd = JSON.parse((await page.locator('script[type="application/ld+json"]').textContent()) ?? "{}");
+    expect(jsonLd.aggregateRating).toBeUndefined();
+    await expectAccessible(page);
+    await attachScreenshot(page, testInfo, "product-store-rating");
+
+    // A piece with its own stars shows those instead.
+    await page.goto("/silver/rings/halo-band-ring");
+    await expect(page.getByText(/reviews across ZIVAN/)).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
   test("asks for a ring size before adding to the bag", async ({ page }) => {
     await page.goto("/silver/rings/halo-band-ring");
     const add = page.getByRole("button", { name: "Add to bag" }).first();

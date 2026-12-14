@@ -11,7 +11,7 @@ import { PurchasePanel } from "@/components/product/purchase-panel";
 import { SaleNote } from "@/components/product/sale-note";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
 import { ProductSkeleton } from "@/components/ui/skeletons";
-import { getCategory, getProduct, getProductParams, getRelated, getReviews, REVIEWS_SHOWN } from "@/lib/catalog";
+import { getCategory, getProduct, getProductParams, getRelated, getReviews, getStoreRating, REVIEWS_SHOWN } from "@/lib/catalog";
 import { lines, productHref, type CatalogProduct } from "@/lib/catalog-types";
 import { ProductReviews, Stars } from "@/components/reviews/product-reviews";
 import { absoluteUrl } from "@/lib/seo";
@@ -49,11 +49,13 @@ async function ProductContent({ params }: Pick<PageProps<"/[line]/[category]/[sl
   if (!product) notFound();
 
   const info = lines[product.line];
-  const [cat, related, reviews, settings] = await Promise.all([
+  const [cat, related, reviews, settings, storeRating] = await Promise.all([
     getCategory(product.line, product.category),
     getRelated({ slug: product.slug, line: product.line, category: product.category }),
     product.reviewCount ? getReviews(product.id) : Promise.resolve(null),
     getStoreSettings(),
+    // Only needed when the piece has no stars of its own yet.
+    product.rating ? Promise.resolve(null) : getStoreRating(),
   ]);
   const delivery = shopperDelivery(settings.delivery);
   if (!cat) notFound();
@@ -86,6 +88,15 @@ async function ProductContent({ params }: Pick<PageProps<"/[line]/[category]/[sl
                 <span>{product.rating.toFixed(1)}</span>
                 <span className="text-stone underline underline-offset-4">{product.reviewCount} reviews</span>
               </a>
+            )}
+            {/* Too few reviews of its own for stars: the shop's overall rating, said to be the shop's. */}
+            {!product.rating && storeRating && (
+              <p className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink">
+                <Stars rating={storeRating.rating} />
+                <span>{storeRating.rating.toFixed(1)}</span>
+                <span className="text-stone">from {storeRating.count.toLocaleString("en-PK")} reviews across ZIVAN</span>
+                <span className="w-full text-xs text-stone">Not enough reviews of this piece yet.</span>
+              </p>
             )}
 
             <p className="mt-6 text-xl text-ink">

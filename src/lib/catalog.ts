@@ -239,6 +239,23 @@ export const REVIEWS_MAX = 60;
  * Published reviews for a product, newest first, with the reviewer's first name and initial, city, and
  * whether it is order-verified; plus how many of each star rating, for the breakdown.
  */
+/** The shop shows its overall rating only once there is a fair number of published reviews behind it. */
+export const STORE_RATING_MIN = 20;
+
+/**
+ * Every published review across the shop: average (one decimal) and count, or null below
+ * STORE_RATING_MIN. Shown on pieces too new to have stars of their own, always worded as the
+ * shop's rating, and never put in a product's structured data (that must be the piece's own).
+ */
+export async function getStoreRating(): Promise<{ rating: number; count: number } | null> {
+  "use cache";
+  cacheTag(CATALOG_TAG);
+  cacheLife("hours");
+  const { _avg, _count } = await db.review.aggregate({ where: { status: "PUBLISHED" }, _avg: { rating: true }, _count: { _all: true } });
+  if (_count._all < STORE_RATING_MIN || _avg.rating == null) return null;
+  return { rating: Math.round(_avg.rating * 10) / 10, count: _count._all };
+}
+
 export async function getReviews(productId: string): Promise<{ reviews: CatalogReview[]; stars: number[] }> {
   "use cache";
   cacheTag(CATALOG_TAG);
