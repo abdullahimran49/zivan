@@ -94,6 +94,7 @@ function toCatalogProduct(row: ProductRow, rating?: RatingRow): CatalogProduct {
     weightMg: row.line === "SILVER" ? (main?.weightMg ?? undefined) : undefined,
     description: row.description,
     photos: row.media.map((m) => ({ key: m.key, alt: m.alt || row.name, worn: m.isWorn, width: m.width, height: m.height })),
+    video: row.videoKey && row.videoWidth && row.videoHeight ? { key: row.videoKey, alt: row.videoAlt || `${row.name}, video`, width: row.videoWidth, height: row.videoHeight } : undefined,
     ...visibleRating(rating?._avg.rating, rating?._count._all ?? 0),
     newness: (row.publishAt ?? row.createdAt).getTime(),
     facets: {

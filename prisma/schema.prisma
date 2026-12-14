@@ -72,6 +72,14 @@ model Product {
   seoTitle       String?
   seoDescription String?
 
+  // One optional short video for the gallery (src/lib/media/videos.ts): the file is <videoKey>.mp4,
+  // its poster frame <videoKey>-480/-960/-1600.webp like a photo. Kept apart from Media, so it never
+  // counts as a photo.
+  videoKey    String?
+  videoAlt    String  @default("")
+  videoWidth  Int?
+  videoHeight Int?
+
   variants    Variant[]
   media       Media[]
   collections CollectionProduct[]

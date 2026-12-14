@@ -82,7 +82,7 @@ async function ProductContent({ params }: Pick<PageProps<"/[line]/[category]/[sl
         />
 
         <div className="lg:grid lg:grid-cols-[1.35fr_1fr] lg:gap-14 xl:gap-20">
-          <ProductGallery name={product.name} shape={product.shape} line={product.line} photos={product.photos} />
+          <ProductGallery name={product.name} shape={product.shape} line={product.line} photos={product.photos} video={product.video} />
 
           <div className="px-4 pt-7 md:px-0 lg:sticky lg:top-28 lg:self-start lg:pt-0">
             <p className="label text-stone">{info.name}</p>

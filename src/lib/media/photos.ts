@@ -38,7 +38,12 @@ export function storeReviewPhoto(file: Blob) {
   return storePhoto("reviews/", file, MIN_REVIEW_PHOTO_EDGE);
 }
 
-async function storePhoto(prefix: string, file: Blob, minEdge = MIN_PHOTO_EDGE) {
+/** A video's poster frame, stored like a photo under the video's own key (see src/lib/media/videos.ts). */
+export function storePosterPhoto(key: string, file: Blob) {
+  return storePhoto("", file, MIN_PHOTO_EDGE, key);
+}
+
+async function storePhoto(prefix: string, file: Blob, minEdge = MIN_PHOTO_EDGE, fixedKey?: string) {
   const input = Buffer.from(await file.arrayBuffer());
   let meta: Metadata;
   try {
@@ -52,7 +57,7 @@ async function storePhoto(prefix: string, file: Blob, minEdge = MIN_PHOTO_EDGE) 
   const height = (upright ? meta.width : meta.height) ?? 0;
   if (Math.min(width, height) < minEdge) throw new PhotoError(`This photo is too small. Use one at least ${minEdge} pixels on its shorter side.`);
 
-  const key = `${prefix}${randomBytes(9).toString("base64url").toLowerCase().replace(/[^a-z0-9]/g, "x")}`;
+  const key = fixedKey ?? `${prefix}${randomKeyPart()}`;
   const files = await Promise.all(
     PHOTO_WIDTHS.map(async (w) => ({
       key: `${key}-${w}.webp`,
@@ -63,6 +68,9 @@ async function storePhoto(prefix: string, file: Blob, minEdge = MIN_PHOTO_EDGE) 
   await Promise.all(files.map((f) => storage.put(f.key, f.body, "image/webp")));
   return { key, width, height, remove: () => storage.remove(files.map((f) => f.key)) };
 }
+
+/** 12 random lower-case letters and digits, for unguessable file names. */
+export const randomKeyPart = () => randomBytes(9).toString("base64url").toLowerCase().replace(/[^a-z0-9]/g, "x");
 
 /** Removes every stored width of these photos. Failures are logged, not thrown: the rows are already gone. */
 export async function removePhotoFiles(keys: string[]) {
