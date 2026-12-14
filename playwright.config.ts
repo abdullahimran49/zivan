@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { defineConfig, devices } from "@playwright/test";
+import { E2E_WHATSAPP_SECRET, E2E_WHATSAPP_VERIFY_TOKEN } from "./e2e/whatsapp-keys";
 
 const PORT = 3100;
 
@@ -61,6 +62,13 @@ export default defineConfig({
     timeout: 240_000,
     // Staff sign-in checks requests come from its own address.
     // Sign-in emails are written to this folder, where the tests read the code (see e2e/mail.ts).
-    env: { BETTER_AUTH_URL: `http://localhost:${PORT}`, MAIL_OUTBOX_DIR: ".e2e-mail" },
+    // WhatsApp messages likewise go to a folder, and the tests sign their own webhook deliveries.
+    env: {
+      BETTER_AUTH_URL: `http://localhost:${PORT}`,
+      MAIL_OUTBOX_DIR: ".e2e-mail",
+      WHATSAPP_OUTBOX_DIR: ".e2e-whatsapp",
+      WHATSAPP_APP_SECRET: E2E_WHATSAPP_SECRET,
+      WHATSAPP_VERIFY_TOKEN: E2E_WHATSAPP_VERIFY_TOKEN,
+    },
   },
 });

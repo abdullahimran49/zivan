@@ -2,6 +2,7 @@
 
 import { revalidateTag, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { getAccount } from "@/lib/account/session";
 import { recordOrderPlaced } from "@/lib/analytics/record";
 import { CATALOG_TAG } from "@/lib/catalog";
@@ -14,6 +15,7 @@ import { CheckoutError, cleanLines, holdStock, orderToken, placeCodOrder, priceL
 import { normaliseCity, normalisePkMobile } from "@/lib/pakistan";
 import { getStoreSettings } from "@/lib/settings";
 import { shopperDelivery, type ShopperDelivery } from "@/lib/store-settings";
+import { deliverMessage } from "@/lib/whatsapp/messages";
 
 export type BagQuote = {
   lines: PricedLine[];
@@ -162,6 +164,8 @@ export async function placeOrder(_prev: CheckoutState, form: FormData): Promise<
     });
     token = orderToken(order.id);
     await recordOrderPlaced(order.id);
+    // The WhatsApp confirmation goes out once the shopper is on their order page (the cron job retries it).
+    if (!order.duplicate) after(() => deliverMessage(order.id, "CONFIRM"));
   } catch (error) {
     if (error instanceof CheckoutError) {
       return { error: error.message, values, bagChanged: error.code === "unavailable" || error.code === "price-changed", codeError: error.code === "discount" };

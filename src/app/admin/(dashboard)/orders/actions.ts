@@ -1,10 +1,12 @@
 "use server";
 
 import { updateTag } from "next/cache";
+import { after } from "next/server";
 import { CATALOG_TAG } from "@/lib/catalog";
 import { isOrderAction, statusLabels, steps } from "@/lib/admin/order-flow";
 import { addOrderNote, logMissedCall, moveOrder, OrderError, recordAdvance, setCodBlocked, waiveAdvance } from "@/lib/admin/orders";
 import { requireStaff } from "@/lib/staff/session";
+import { deliverMessage, resendMessage } from "@/lib/whatsapp/messages";
 
 export type OrderActionResult = { error?: string; done?: string };
 
@@ -34,6 +36,8 @@ export async function moveOrderAction(orderId: string, action: string, form: For
     });
     // Cancelled or returned pieces are for sale again: the shop's listings catch up now.
     if (stockChanged) updateTag(CATALOG_TAG);
+    // Courier and tracking number to the customer on WhatsApp (the cron job retries it).
+    if (action === "book") after(() => deliverMessage(orderId, "SHIPPED"));
     return `Moved to "${statusLabels[steps[action].to]}".`;
   });
 }
@@ -76,4 +80,14 @@ export async function waiveAdvanceAction(orderId: string, form: FormData): Promi
     await waiveAdvance(staff, orderId, str(form.get("reason")));
     return "Advance waived. The rider collects the whole total.";
   });
+}
+
+export async function resendWhatsAppAction(orderId: string, kind: string): Promise<OrderActionResult> {
+  await requireStaff("orders.manage");
+  if (kind !== "CONFIRM" && kind !== "SHIPPED") return { error: "Unknown message." };
+  const status = await resendMessage(orderId, kind);
+  if (status === "SENT") return { done: "Sent on WhatsApp." };
+  if (status === "SKIPPED") return { error: "Not sent: WhatsApp is not set up yet, or the order has moved on." };
+  if (status === "FAILED") return { error: "WhatsApp refused it again. The reason is shown below." };
+  return { error: "This message is already on its way." };
 }

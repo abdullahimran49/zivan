@@ -374,6 +374,7 @@ model Order {
   replacementFor Exchange?           @relation("ExchangeReplacement")
   reviews        Review[]
   notes          OrderNote[]
+  whatsapp       WhatsAppMessage[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -830,4 +831,44 @@ model AuditLog {
 
   @@index([entity, entityId])
   @@index([createdAt])
+}
+
+// ─── WhatsApp (Cloud API) ────────────────────────────────────────────────────
+
+enum WhatsAppKind {
+  CONFIRM // order confirmation with Confirm / Cancel buttons, sent when the order is placed
+  SHIPPED // courier and tracking number, sent when the parcel is booked
+}
+
+enum WhatsAppStatus {
+  QUEUED // saved with the order or the booking, not sent yet
+  SENT
+  DELIVERED
+  READ
+  FAILED
+  SKIPPED // WhatsApp is not set up here (no Cloud API keys), or the number was erased
+}
+
+/// One template message per order and kind, saved in the same transaction as the order (or the
+/// booking), so it cannot be lost; sent straight after, and retried by the WhatsApp cron job.
+model WhatsAppMessage {
+  id          String         @id @default(cuid())
+  order       Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderId     String
+  kind        WhatsAppKind
+  status      WhatsAppStatus @default(QUEUED)
+  /// Meta's message id ("wamid..."): status updates and button taps refer to it.
+  waMessageId String?        @unique
+  attempts    Int            @default(0)
+  /// The last error from Meta, for staff ("(#131026) Unable to deliver message").
+  error       String?
+  /// The button the customer tapped ("Confirm order"), and when.
+  reply       String?
+  repliedAt   DateTime?
+  sentAt      DateTime?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  @@unique([orderId, kind])
+  @@index([status, createdAt])
 }

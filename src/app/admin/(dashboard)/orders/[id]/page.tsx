@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Gift, Printer } from "lucide-react";
 import { StartExchangeForm } from "@/components/admin/exchange-desk";
-import { AdvanceActions, CodToggle, OrderActions, OrderNoteForm } from "@/components/admin/order-actions";
+import { AdvanceActions, CodToggle, OrderActions, OrderNoteForm, ResendWhatsApp } from "@/components/admin/order-actions";
 import { OrderStatusBadge } from "@/components/admin/order-status";
 import { actionsFor, ageLabel, courierLabel, hoursSince, ORDER_RULES, queueOf, statusLabels } from "@/lib/admin/order-flow";
 import { siteUrl } from "@/lib/admin/daily-summary";
@@ -126,6 +126,34 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[id
                 </ul>
               )}
               <p className="mt-3 text-xs text-stone">Worked out when the order was placed. High-risk orders are flagged, never blocked: call before confirming.</p>
+            </Card>
+          )}
+
+          {manage && order.whatsapp.length > 0 && (
+            <Card title="WhatsApp">
+              {/* Announced when a status changes, e.g. after Send again (its button goes once the message is sent). */}
+              <ul className="space-y-4 text-sm" aria-live="polite">
+                {order.whatsapp.map((m) => (
+                  <li key={m.id}>
+                    <span className="block text-ink">
+                      {waKindLabels[m.kind]} · <span className={m.status === "FAILED" ? "text-alert" : ""}>{waStatusLabels[m.status]}</span>
+                    </span>
+                    {m.sentAt && <span className="block text-xs text-stone">Sent {when.format(m.sentAt)}</span>}
+                    {m.reply && m.repliedAt && (
+                      <span className="block text-ink">
+                        Customer tapped &ldquo;{m.reply}&rdquo; · {when.format(m.repliedAt)}
+                      </span>
+                    )}
+                    {m.reply && /confirm/i.test(m.reply) && order.status === "NEW" && order.advanceMinor > 0 && (
+                      <span className="block text-xs text-stone">The advance is still due, so the order waits for it.</span>
+                    )}
+                    {m.error && (m.status === "FAILED" || m.status === "SKIPPED") && <span className="block text-xs text-stone">{m.error}</span>}
+                    {(m.status === "FAILED" || m.status === "SKIPPED") && (m.kind === "CONFIRM" ? order.status === "NEW" : order.status === "BOOKED" || order.status === "IN_TRANSIT") && (
+                      <ResendWhatsApp orderId={order.id} kind={m.kind} label={waKindLabels[m.kind]} />
+                    )}
+                  </li>
+                ))}
+              </ul>
             </Card>
           )}
 
@@ -286,6 +314,9 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[id
     </>
   );
 }
+
+const waKindLabels = { CONFIRM: "Order confirmation", SHIPPED: "On its way, with tracking" } as const;
+const waStatusLabels = { QUEUED: "Waiting to send", SENT: "Sent", DELIVERED: "Delivered", READ: "Read", FAILED: "Not delivered", SKIPPED: "Not sent" } as const;
 
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
   const id = `card-${title.toLowerCase().replace(/\W+/g, "-")}`;
