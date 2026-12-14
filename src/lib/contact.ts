@@ -21,3 +21,11 @@ export function whatsappLink(e164: string, text?: string) {
   if (text) url.searchParams.set("text", text.slice(0, 1000));
   return url.toString();
 }
+
+/** WhatsApp chats about one piece, its name and address typed in: to order it, and to ask for it back. */
+export function pieceWhatsapp(e164: string, name: string, url: string) {
+  return {
+    order: whatsappLink(e164, `Hello ZIVAN, I would like to order ${name}: ${url}`),
+    notify: whatsappLink(e164, `Hello ZIVAN, please tell me when ${name} is back: ${url}`),
+  };
+}
