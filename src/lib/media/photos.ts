@@ -27,7 +27,18 @@ export function storePagePhoto(file: Blob) {
   return storePhoto("pages/", file);
 }
 
-async function storePhoto(prefix: string, file: Blob) {
+/** Shoppers' phone photos can be smaller than a studio shot; this still fills a review thumbnail sharply. */
+export const MIN_REVIEW_PHOTO_EDGE = 400;
+
+/**
+ * A customer's review photo. Its key is reviews/<12 random letters and digits>: unguessable, and never
+ * shown anywhere until staff publish the review. Metadata (GPS, camera) is dropped like every photo.
+ */
+export function storeReviewPhoto(file: Blob) {
+  return storePhoto("reviews/", file, MIN_REVIEW_PHOTO_EDGE);
+}
+
+async function storePhoto(prefix: string, file: Blob, minEdge = MIN_PHOTO_EDGE) {
   const input = Buffer.from(await file.arrayBuffer());
   let meta: Metadata;
   try {
@@ -39,7 +50,7 @@ async function storePhoto(prefix: string, file: Blob) {
   const upright = (meta.orientation ?? 1) >= 5;
   const width = (upright ? meta.height : meta.width) ?? 0;
   const height = (upright ? meta.width : meta.height) ?? 0;
-  if (Math.min(width, height) < MIN_PHOTO_EDGE) throw new PhotoError(`This photo is too small. Use one at least ${MIN_PHOTO_EDGE} pixels on its shorter side.`);
+  if (Math.min(width, height) < minEdge) throw new PhotoError(`This photo is too small. Use one at least ${minEdge} pixels on its shorter side.`);
 
   const key = `${prefix}${randomBytes(9).toString("base64url").toLowerCase().replace(/[^a-z0-9]/g, "x")}`;
   const files = await Promise.all(

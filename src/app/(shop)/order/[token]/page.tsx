@@ -3,7 +3,7 @@ import Link from "next/link";
 import { io } from "next/cache";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { Check, CheckCircle2, Package, RefreshCcw, XCircle } from "lucide-react";
+import { Check, CheckCircle2, Package, RefreshCcw, Star, XCircle } from "lucide-react";
 import { ClearBag } from "@/components/bag/clear-bag";
 import { ButtonLink } from "@/components/ui/button-link";
 import { courierLabel } from "@/lib/admin/order-flow";
@@ -11,6 +11,8 @@ import { exchangesForShopper } from "@/lib/exchanges/exchanges";
 import { exchangeStatusLabels, reasonLabels, type ExchangeStatus } from "@/lib/exchanges/rules";
 import { formatPKR } from "@/lib/money";
 import { getOrderForShopper, verifyOrderToken } from "@/lib/orders";
+import { reviewablesForShopper } from "@/lib/reviews/reviews";
+import { ratingText, REVIEW_RULES } from "@/lib/reviews/rules";
 import { formatPkMobile, orderCode } from "@/lib/pakistan";
 
 /** Private: only someone holding the signed link sees the order. Never indexed, never cached. */
@@ -54,7 +56,9 @@ async function OrderDetails({ params, searchParams }: Pick<PageProps<"/order/[to
   if (!order) notFound();
 
   // Only straight after checkout: a later visit (from Track order) must not empty a new bag.
-  const justPlaced = (await searchParams).placed === "1" && placedRecently(order.createdAt);
+  const query = await searchParams;
+  const justPlaced = query.placed === "1" && placedRecently(order.createdAt);
+  const justReviewed = query.reviewed === "1";
   const shipment = order.shipments[0];
   const step = stepOf[order.status];
   const first = order.shipName.split(" ")[0];
@@ -109,6 +113,12 @@ async function OrderDetails({ params, searchParams }: Pick<PageProps<"/order/[to
       {step === 4 && (
         <Suspense fallback={null}>
           <Exchanges orderId={order.id} token={decoded} />
+        </Suspense>
+      )}
+
+      {step === 4 && (
+        <Suspense fallback={null}>
+          <Reviews orderId={order.id} token={decoded} justReviewed={justReviewed} />
         </Suspense>
       )}
 
@@ -222,6 +232,53 @@ async function Exchanges({ orderId, token }: { orderId: string; token: string })
       {!open && !window.open && window.closesAt && exchanges.length === 0 && (
         <p className="mt-4 text-sm text-stone">The 7 days for exchanges closed on {longDate.format(window.closesAt)}. Message us on WhatsApp if something is wrong with your piece.</p>
       )}
+    </section>
+  );
+}
+
+/** "Review your pieces": a link per piece, or what became of the review already written. */
+async function Reviews({ orderId, token, justReviewed }: { orderId: string; token: string; justReviewed: boolean }) {
+  await io(); // the review window is read against the time of this request
+  const found = await reviewablesForShopper(orderId);
+  if (!found) return null;
+  const { items, window } = found;
+  const anyReviewed = items.some((i) => i.review);
+  if (!window.open && !anyReviewed) return null;
+  return (
+    <section aria-labelledby="reviews" className="mt-12 border-t border-line pt-8">
+      <h2 id="reviews" className="flex scroll-mt-28 items-center gap-2 font-display text-2xl text-ink">
+        <Star className="h-5 w-5 text-gold" strokeWidth={1.5} aria-hidden /> Review your pieces
+      </h2>
+      {justReviewed && (
+        <p role="status" className="mt-4 border border-line bg-ivory px-4 py-3 text-sm text-ink">
+          Thank you for your review. It will appear on the shop once we have checked it.
+        </p>
+      )}
+      {window.open && window.closesAt && <p className="mt-2 text-sm text-stone">Tell other shoppers what you think, until {longDate.format(window.closesAt)}.</p>}
+      <ul className="mt-4 divide-y divide-line border-y border-line">
+        {items.map((i) => (
+          <li key={i.id} className="flex flex-wrap items-center justify-between gap-3 py-4 text-sm">
+            <div className="min-w-0">
+              <p className="text-ink">{i.name}</p>
+              {i.variantLabel && <p className="text-xs text-stone">{i.variantLabel}</p>}
+            </div>
+            {i.review ? (
+              <p className="text-xs text-stone">
+                <span className="sr-only">You rated it {ratingText(i.review.rating)}. </span>
+                <span aria-hidden>{"★".repeat(i.review.rating)}</span>
+                {" · "}
+                {i.review.status === "PUBLISHED" ? "Your review is live" : i.review.status === "PENDING" ? "Thank you, we are checking it" : "Not shown on the shop"}
+              </p>
+            ) : i.canReview ? (
+              <Link href={`/order/${encodeURIComponent(token)}/review/${i.id}`} className="label inline-flex min-h-11 items-center border border-ink px-5 text-ink transition-colors duration-300 hover:bg-ink hover:text-paper">
+                Write a review<span className="sr-only"> of {i.name}</span>
+              </Link>
+            ) : (
+              <p className="text-xs text-stone">{window.open ? "No longer in the shop" : `Reviews closed ${REVIEW_RULES.windowDays} days after delivery`}</p>
+            )}
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

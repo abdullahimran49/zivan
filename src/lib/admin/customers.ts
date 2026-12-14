@@ -1,4 +1,5 @@
 import "server-only";
+import { removePhotoFiles } from "@/lib/media/photos";
 import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { ORDER_RULES } from "@/lib/admin/order-flow";
@@ -255,7 +256,7 @@ export const ERASED = "Erased";
  */
 export async function eraseCustomer(staff: Staff, id: string, confirm: string) {
   if (!can(staff.role, "customers.privacy")) throw new CustomerError("Your role cannot do this.");
-  return db.$transaction(async (tx) => {
+  const result = await db.$transaction(async (tx) => {
     const row = await lockCustomer(tx, id);
     if (normalisePkMobile(confirm) !== row.phone) throw new CustomerError("Type the customer's mobile number to confirm.");
     const open = await tx.order.count({ where: { customerId: id, status: { in: [...OPEN_STATUSES] } } });
@@ -269,6 +270,7 @@ export async function eraseCustomer(staff: Staff, id: string, confirm: string) {
 
     await tx.address.deleteMany({ where: { customerId: id } });
     await tx.wishlistItem.deleteMany({ where: { customerId: id } });
+    const photoKeys = (await tx.review.findMany({ where: { customerId: id }, select: { photoKeys: true } })).flatMap((r) => r.photoKeys);
     await tx.review.deleteMany({ where: { customerId: id } });
     await tx.order.updateMany({
       where: { customerId: id },
@@ -283,7 +285,10 @@ export async function eraseCustomer(staff: Staff, id: string, confirm: string) {
       data: { name: null, email: null, phone: keepPhone ? row.phone : marker, tags: [], phoneVerifiedAt: null, erasedAt: new Date() },
     });
     await audit(tx, { staffId: staff.id, action: "customer.erase", entity: "Customer", entityId: id, after: { orders: orderIds.length, keptOnCodBlocklist: keepPhone } });
-    return { orders: orderIds.length, keptPhone: keepPhone };
+    return { orders: orderIds.length, keptPhone: keepPhone, photoKeys };
   }, TX);
+  // Their review photos go once the rows are gone (a failed removal is logged, never undoes the erasure).
+  await removePhotoFiles(result.photoKeys);
+  return { orders: result.orders, keptPhone: result.keptPhone };
 }
 

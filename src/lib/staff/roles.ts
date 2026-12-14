@@ -22,6 +22,8 @@ export const permissions = {
   "catalog.collections": ["OWNER", "MANAGER"],
   /** Create, change and archive discount codes and automatic sales. */
   "discounts.manage": ["OWNER", "MANAGER"],
+  /** Publish or hide customer reviews, remove a review's photo, and reply on the shop's behalf. */
+  "reviews.manage": ["OWNER", "MANAGER"],
   /** Change the home page and the announcement bar: save a draft, preview it, publish it. */
   "content.edit": ["OWNER", "MANAGER"],
   /** Set the daily silver rate. */

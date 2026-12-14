@@ -192,7 +192,7 @@ async function main() {
           customerId: reviewers[n % reviewers.length],
           rating,
           body: sampleReviewTexts[n % sampleReviewTexts.length],
-          isApproved: true,
+          status: "PUBLISHED",
           createdAt: new Date(now - (i + 1) * 2 * DAY),
         };
       }),

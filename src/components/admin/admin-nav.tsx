@@ -6,8 +6,8 @@ import { usePathname } from "next/navigation";
 export function AdminNav({ links }: { links: { href: string; label: string }[] }) {
   const path = usePathname();
   return (
-    <nav aria-label="Dashboard" className="order-last w-full sm:order-none sm:w-auto">
-      <ul className="-mx-3 flex gap-1 overflow-x-auto">
+    <nav aria-label="Dashboard" className="order-last w-full min-w-0 sm:order-none sm:w-auto sm:flex-1">
+      <ul className="-mx-3 flex gap-1 overflow-x-auto lg:flex-wrap lg:overflow-visible">
         {links.map((l) => {
           const active = path === l.href || path.startsWith(`${l.href}/`);
           return (
