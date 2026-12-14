@@ -101,7 +101,8 @@ test("signs in with a code, then adds, photographs and publishes a piece", async
   await page.getByLabel("Price (Rs)").fill("2,450");
   await page.getByLabel("Stock", { exact: true }).fill("4");
   await page.getByRole("button", { name: "Save as draft" }).click();
-  await expect(page).toHaveURL(/\/admin\/products\/\w+\?created=1$/);
+  // Generous: both projects share one local database connection, and this save waits its turn.
+  await expect(page).toHaveURL(/\/admin\/products\/\w+\?created=1$/, { timeout: 25_000 });
   await expect(page.getByRole("status").filter({ hasText: "Draft saved" })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "SKU", exact: true })).toHaveValue(/^ZV-FSH-ANK-\d{4}$/);
 
@@ -591,6 +592,91 @@ test("edits the home page: a refused save keeps what was typed, then upload, pre
   await page.goto("/");
   await expect(page.getByText("The Silver Edit, 2026")).toBeVisible();
   await expect(page.getByText(`E2E notice ${stamp}`)).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("edits pages with blocks: a refused save keeps everything, then a journal post is written, previewed, published and deleted", async ({ page, request }, testInfo) => {
+  const errors = watchConsole(page);
+  const project = testInfo.project.name;
+  await page.goto("/preview/page/care");
+  await expect(page).toHaveURL(/\/admin\/sign-in$/); // previews are for staff only
+  await signInWithPassword(page, project);
+  await page.getByLabel("Code from your authenticator app").fill(await freshCode(page));
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: /^Hello/ })).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("navigation", { name: "Dashboard" }).getByRole("link", { name: "Pages", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Pages" })).toBeVisible();
+
+  // A content page opens with its built-in text as blocks. A refused save keeps what was typed (no write).
+  await page.getByRole("link", { name: /Care guide/ }).click();
+  await expect(page.getByLabel("Block 1: heading")).toHaveValue("Every piece");
+  await page.getByLabel("Introduction").fill(`E2E kept ${project}`);
+  await page.getByLabel("Block 1: heading").fill("");
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.getByText("Please check the highlighted fields.")).toBeVisible();
+  await expect(page.getByText(/This is empty/)).toBeVisible();
+  await expect(page.getByLabel("Introduction")).toHaveValue(`E2E kept ${project}`);
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "admin-page-editor");
+
+  // Mobile and desktop share the pages and run at once: only one project changes them.
+  test.skip(project !== "desktop", "The desktop run writes, publishes and deletes");
+
+  const stamp = `${Date.now() % 100000}`;
+  await page.goto("/admin/pages/new");
+  await page.getByLabel("Title").fill(`E2E post ${stamp}`);
+  await page.getByRole("button", { name: "Create post" }).click();
+  await expect(page.getByText("Post created.")).toBeVisible();
+  const slug = `e2e-post-${stamp}`;
+  await expect(page).toHaveURL(new RegExp(`/admin/pages/${slug}\\?created=1$`));
+
+  await page.getByRole("button", { name: "Paragraph", exact: true }).click();
+  await expect(page.getByLabel("Block 1: paragraph")).toBeFocused();
+  await page.getByLabel("Block 1: paragraph").fill("Delivery is **{delivery_fee}**. Read [our shipping page](/shipping).");
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  await page.getByLabel("Block 2: list items, one per line").fill("Polish gently\nKeep it dry");
+  await page.getByRole("button", { name: "Heading", exact: true }).click();
+  await page.getByLabel("Block 3: heading").fill("[Click](javascript:alert(1))");
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.getByText(/Links must be a page on this shop/)).toBeVisible();
+  await expect(page.getByLabel("Block 1: paragraph")).toHaveValue(/delivery_fee/);
+  await page.getByRole("button", { name: "Remove block 3" }).click();
+  await page.getByRole("button", { name: "Move block 2 up" }).click();
+  await expect(page.getByLabel("Block 1: list items, one per line")).toHaveValue("Polish gently\nKeep it dry");
+
+  const jpeg = await sharp({ create: { width: 1600, height: 1000, channels: 3, background: { r: 230, g: 226, b: 218 } } }).jpeg().toBuffer();
+  await page.getByLabel("Upload cover photo").setInputFiles({ name: "cover.jpg", mimeType: "image/jpeg", buffer: jpeg });
+  await expect(page.getByRole("img", { name: "The cover photo" })).toBeVisible({ timeout: 15_000 });
+  await page.getByLabel("Cover photo description").fill("E2E cover");
+  await page.getByRole("button", { name: "Save and preview" }).click();
+
+  // The preview shows the draft with live numbers; the shop does not have it yet.
+  await expect(page).toHaveURL(new RegExp(`/preview/page/${slug}$`));
+  await expect(page.getByRole("region", { name: "Preview" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: `E2E post ${stamp}` })).toBeVisible();
+  await expect(page.getByText("Delivery is Rs 250.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "our shipping page" })).toHaveAttribute("href", "/shipping");
+  await expect(page.getByRole("img", { name: "E2E cover" })).toBeVisible();
+  expect(await (await request.get("/journal")).text()).not.toContain(`E2E post ${stamp}`);
+
+  await page.getByRole("link", { name: "Back to the editor" }).click();
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.getByText("Published. Shoppers see the new version now.")).toBeVisible();
+
+  await page.goto("/journal");
+  await page.getByRole("link", { name: new RegExp(`E2E post ${stamp}`) }).click();
+  await expect(page).toHaveURL(new RegExp(`/journal/${slug}$`));
+  await expect(page.getByRole("heading", { level: 1, name: `E2E post ${stamp}` })).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: "Keep it dry" })).toBeVisible();
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "journal-post");
+
+  // Delete it: gone from the journal.
+  await page.goto(`/admin/pages/${slug}`);
+  await page.getByLabel("Yes, delete this post and its photos").check();
+  await page.getByRole("button", { name: "Delete post" }).click();
+  await expect(page.getByText("Post deleted.")).toBeVisible();
+  expect(await (await request.get("/journal")).text()).not.toContain(`E2E post ${stamp}`);
   expect(errors).toEqual([]);
 });
 

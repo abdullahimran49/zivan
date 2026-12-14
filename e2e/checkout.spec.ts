@@ -53,6 +53,8 @@ test.describe("Checkout", () => {
     await page.getByLabel("House number and street").fill("House 12, Street 4");
     await page.getByLabel("City or town").fill("lahore");
     await place.click();
+    // The name was the first refusal; once it is accepted, the second answer has arrived.
+    await expect(page.getByLabel("Full name")).not.toHaveAttribute("aria-invalid", "true");
     await expect(page.getByText("Enter a Pakistani mobile number, like 0300 1234567.")).toBeVisible();
     // A failed submit keeps what was typed.
     await expect(page.getByLabel("Full name")).toHaveValue("Test Shopper");
