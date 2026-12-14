@@ -250,7 +250,35 @@ test.describe("Product", () => {
   test("sold-out pieces cannot be added", async ({ page }) => {
     await page.goto("/silver/anklets/mahi-anklet");
     await expect(page.getByRole("button", { name: "Sold out" })).toBeDisabled();
-    await expect(page.getByRole("link", { name: "Tell me when it is back" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Buy now" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: /^Tell me when it is back/ })).toBeVisible();
+  });
+
+  test("Buy now asks for a size, then goes straight to checkout with the piece, once", async ({ page }, testInfo) => {
+    const errors = watchConsole(page);
+    await page.goto("/silver/rings/halo-band-ring");
+    const buy = page.getByRole("button", { name: "Buy now" });
+    await buy.click();
+    await expect(page.getByText("Choose a ring size to continue.")).toBeVisible();
+    await expect(page).toHaveURL(/\/halo-band-ring$/);
+    await expectAccessible(page);
+    await attachScreenshot(page, testInfo, "product-buy-now");
+
+    await page.getByRole("group", { name: /Ring size/ }).getByRole("radio", { name: "8", exact: true }).check({ force: true });
+    await buy.click();
+    await expect(page).toHaveURL(/\/checkout$/);
+    await expect(page.getByRole("dialog", { name: /^Your bag/ })).toBeHidden(); // no slide-out bag on the way
+    const summary = page.getByRole("complementary", { name: "Order summary" });
+    await expect(summary.getByText("Halo Band Ring")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Bag, 1 item" })).toBeVisible();
+
+    // Back and Buy now again: the piece is already in the bag, so it is not added twice.
+    await page.goBack();
+    await page.getByRole("group", { name: /Ring size/ }).getByRole("radio", { name: "8", exact: true }).check({ force: true });
+    await buy.click();
+    await expect(page).toHaveURL(/\/checkout$/);
+    await expect(page.getByRole("link", { name: "Bag, 1 item" })).toBeVisible();
+    expect(errors).toEqual([]);
   });
 
   test("unknown products show the branded 404 page", async ({ page }) => {

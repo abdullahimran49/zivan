@@ -15,6 +15,7 @@ import { getCategory, getProduct, getProductParams, getRelated, getReviews, getS
 import { lines, productHref, type CatalogProduct } from "@/lib/catalog-types";
 import { ProductReviews, Stars } from "@/components/reviews/product-reviews";
 import { absoluteUrl } from "@/lib/seo";
+import { contactFrom, pieceWhatsapp } from "@/lib/contact";
 import { formatPKR } from "@/lib/money";
 import { getStoreSettings } from "@/lib/settings";
 import { daysText, shopperDelivery } from "@/lib/store-settings";
@@ -58,6 +59,8 @@ async function ProductContent({ params }: Pick<PageProps<"/[line]/[category]/[sl
     product.rating ? Promise.resolve(null) : getStoreRating(),
   ]);
   const delivery = shopperDelivery(settings.delivery);
+  const shopWhatsapp = contactFrom(settings.shop).whatsapp;
+  const whatsapp = shopWhatsapp ? pieceWhatsapp(shopWhatsapp.e164, product.name, absoluteUrl(productHref(product))) : null;
   if (!cat) notFound();
 
   return (
@@ -116,7 +119,7 @@ async function ProductContent({ params }: Pick<PageProps<"/[line]/[category]/[sl
               />
             </Suspense>
 
-            <PurchasePanel product={product} />
+            <PurchasePanel product={product} whatsapp={whatsapp} />
             <DeliveryEstimate priceMinor={product.priceMinor} delivery={delivery} />
             <ProductView productId={product.id} />
 
