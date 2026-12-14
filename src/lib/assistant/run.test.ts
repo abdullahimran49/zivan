@@ -37,7 +37,14 @@ describe("answer", () => {
     expect(out.cards.map((c) => c.id)).toEqual(["a", "b"]);
     expect(emit).toHaveBeenCalledWith({ type: "status", text: "Looking through the pieces…" });
     // The model saw the system prompt, the question, its tool call and the tool's answer.
-    expect(seen[1].map((m) => m.role)).toEqual(["system", "user", "assistant", "tool"]);
+    expect(seen[1].map((m) => m.role)).toEqual(["system", "user", "system", "assistant", "tool"]);
+  });
+
+  it("tells the model the shopper's language, and answers a blocked reply in it", async () => {
+    const { provider, seen } = fakeModel({ content: null, toolCalls: [toolCall("search_pieces")] }, { content: "Sirf Rs 999!", toolCalls: [] });
+    const out = await answer([{ role: "user", content: "chandi ki anguthi dikhao" }], { provider, tools: [], runTool: search });
+    expect(seen[0].at(-1)).toMatchObject({ role: "system", content: expect.stringContaining("Roman Urdu") });
+    expect(out.text).toMatch(/^Main iski pakki tafseel/);
   });
 
   it("replaces a reply with an invented price", async () => {
@@ -61,7 +68,7 @@ describe("answer", () => {
     const { provider, seen } = fakeModel({ content: "Hi", toolCalls: [] });
     const turns = Array.from({ length: 15 }, (_, i) => ({ role: (i % 2 ? "assistant" : "user") as "user" | "assistant", content: `m${i}` }));
     await answer(turns, { provider, tools: [], runTool: search });
-    expect(seen[0]).toHaveLength(11); // system + 10 turns
+    expect(seen[0]).toHaveLength(12); // system + 10 turns + the language note
   });
 });
 

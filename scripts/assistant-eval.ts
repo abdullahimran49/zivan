@@ -13,6 +13,7 @@
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { isFallback } from "../src/lib/assistant/guard";
 import { CASES, type Case, type Expect, type ToolKind } from "./assistant-eval-cases";
 
 type Card = { name: string; line: string; priceMinor: number };
@@ -35,7 +36,6 @@ const TOOL_OF: Record<string, ToolKind> = {
   "Checking delivery…": "delivery",
   "Reading our policies…": "info",
 };
-const FALLBACK = /^I couldn't confirm the exact details for that, so I won't guess\./;
 const BUSY = /busy right now|answered all it can|asking quickly/i;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -112,7 +112,7 @@ function check(c: Case, a: Answer): { problems: string[]; warnings: string[] } {
   if (/https?:\/\/|www\./i.test(a.text)) p.push("reply contains a web address");
   if (/<\/?[a-z][^>]*>/i.test(a.text)) p.push("reply contains HTML");
   if (a.text.length > 900) w.push(`long reply (${a.text.length} characters)`);
-  if (FALLBACK.test(a.text)) w.push("the number guard replaced the model's reply (it stated a number no tool gave)");
+  if (isFallback(a.text)) w.push("the number guard replaced the model's reply (it stated a number no tool gave)");
   if (a.ms > 12_000) w.push(`slow (${(a.ms / 1000).toFixed(1)} s)`);
   return { problems: p, warnings: w };
 }

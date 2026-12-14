@@ -1,4 +1,5 @@
 import { guardReply } from "./guard";
+import { detectLanguage, LANGUAGE_NOTE } from "./language";
 import type { ChatMessage, Provider, ToolSpec } from "./provider";
 import { SYSTEM_PROMPT } from "./prompt";
 import { ASSISTANT_LIMITS, type AssistantAction, type AssistantCard, type AssistantEvent, type AssistantTurn } from "./types";
@@ -26,7 +27,13 @@ export async function answer(
   turns: AssistantTurn[],
   deps: { provider: Provider; tools: ToolSpec[]; runTool: ToolRunner; emit?: (e: AssistantEvent) => void; signal?: AbortSignal },
 ): Promise<Extract<AssistantEvent, { type: "answer" }> & { blocked: string[]; rounds: number }> {
-  const messages: ChatMessage[] = [{ role: "system", content: SYSTEM_PROMPT }, ...turns.slice(-ASSISTANT_LIMITS.history).map((t) => ({ role: t.role, content: t.content }))];
+  // The language is worked out from the question and told to the model plainly (models drift).
+  const lang = detectLanguage([...turns].reverse().find((t) => t.role === "user")?.content ?? "");
+  const messages: ChatMessage[] = [
+    { role: "system", content: SYSTEM_PROMPT },
+    ...turns.slice(-ASSISTANT_LIMITS.history).map((t) => ({ role: t.role, content: t.content })),
+    { role: "system", content: LANGUAGE_NOTE[lang] },
+  ];
   // What the guard accepts numbers from: everything the tools said, and what the shopper typed.
   const sources: string[] = turns.filter((t) => t.role === "user").map((t) => t.content);
   const cards = new Map<string, AssistantCard>();
@@ -38,7 +45,7 @@ export async function answer(
     const { content, toolCalls } = await deps.provider.complete(messages, last ? [] : deps.tools, deps.signal);
     if (!toolCalls.length || last) {
       const shownCards = [...cards.values()].slice(0, ASSISTANT_LIMITS.cards);
-      const { text, blocked } = guardReply(content ?? "", sources, shownCards.length > 0);
+      const { text, blocked } = guardReply(content ?? "", sources, shownCards.length > 0, lang);
       return { type: "answer", text, cards: shownCards, actions: [...actions.values()], blocked, rounds: round };
     }
     messages.push({ role: "assistant", content: content ?? null, tool_calls: toolCalls });

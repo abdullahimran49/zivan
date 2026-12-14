@@ -5,6 +5,7 @@
  * shown; the shopper gets a fixed answer and the product cards drawn from live data instead.
  * Links are kept only when they stay on the shop. Pure, so the rules are tested without a model.
  */
+import type { Lang } from "./language";
 
 /** Eastern Arabic and Urdu (Extended Arabic-Indic) digits, as Latin digits. */
 export function latinDigits(text: string) {
@@ -50,17 +51,32 @@ export function cleanReply(reply: string, maxChars = 1200) {
   return text.length > maxChars ? `${text.slice(0, maxChars).replace(/\s+\S*$/, "")}…` : text;
 }
 
-/** What the shopper sees when a reply cannot be trusted. Short, true, and points somewhere useful. */
-export const FALLBACK_REPLY =
-  "I couldn't confirm the exact details for that, so I won't guess. Live prices and stock are on the pieces below, and our team can confirm anything else on WhatsApp.";
+/** What the shopper sees when a reply cannot be trusted, in their language. Short, true, and points somewhere useful. */
+export const FALLBACKS: Record<Lang, { cards: string; none: string }> = {
+  en: {
+    cards: "I couldn't confirm the exact details for that, so I won't guess. Live prices and stock are on the pieces below, and our team can confirm anything else on WhatsApp.",
+    none: "I couldn't confirm the exact details for that, so I won't guess. Our team can answer on WhatsApp, or you can check our [shipping](/shipping), [returns](/returns) and [size guide](/size-guide) pages.",
+  },
+  roman: {
+    cards: "Main iski pakki tafseel confirm nahi kar saka, is liye andaza nahi lagaunga. Neeche pieces par live price aur stock hai, aur baqi sawalon ke liye hamari team WhatsApp par madad kar sakti hai.",
+    none: "Main iski pakki tafseel confirm nahi kar saka, is liye andaza nahi lagaunga. Hamari team WhatsApp par jawab de sakti hai, ya aap hamare [shipping](/shipping), [returns](/returns) aur [size guide](/size-guide) pages dekh sakte hain.",
+  },
+  urdu: {
+    cards: "میں اس کی درست تفصیل کی تصدیق نہیں کر سکا، اس لیے اندازہ نہیں لگاؤں گا۔ نیچے دیے گئے پیسز پر قیمت اور اسٹاک تازہ ترین ہیں، اور باقی سوالات کے لیے ہماری ٹیم واٹس ایپ پر مدد کر سکتی ہے۔",
+    none: "میں اس کی درست تفصیل کی تصدیق نہیں کر سکا، اس لیے اندازہ نہیں لگاؤں گا۔ ہماری ٹیم واٹس ایپ پر جواب دے سکتی ہے، یا آپ ہمارے [shipping](/shipping)، [returns](/returns) اور [size guide](/size-guide) صفحات دیکھ سکتے ہیں۔",
+  },
+};
 
-export const FALLBACK_NO_CARDS =
-  "I couldn't confirm the exact details for that, so I won't guess. Our team can answer on WhatsApp, or you can check our [shipping](/shipping), [returns](/returns) and [size guide](/size-guide) pages.";
+export const FALLBACK_REPLY = FALLBACKS.en.cards;
+export const FALLBACK_NO_CARDS = FALLBACKS.en.none;
+
+/** Whether a reply is one of the fixed answers (for the evaluation and logs). */
+export const isFallback = (text: string) => Object.values(FALLBACKS).some((f) => text === f.cards || text === f.none);
 
 /** The reply to show: the model's own, cleaned, or the fallback when it states an unbacked number. */
-export function guardReply(reply: string, sources: string[], hasCards: boolean): { text: string; blocked: string[] } {
+export function guardReply(reply: string, sources: string[], hasCards: boolean, lang: Lang = "en"): { text: string; blocked: string[] } {
   const text = cleanReply(reply);
   const blocked = unbackedNumbers(text, sources);
-  if (blocked.length || !text) return { text: hasCards ? FALLBACK_REPLY : FALLBACK_NO_CARDS, blocked };
+  if (blocked.length || !text) return { text: hasCards ? FALLBACKS[lang].cards : FALLBACKS[lang].none, blocked };
   return { text, blocked };
 }

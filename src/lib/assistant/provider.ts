@@ -37,19 +37,27 @@ function httpProvider(name: string, baseUrl: string, model: string, apiKey: stri
   return {
     name,
     async complete(messages, tools, signal) {
-      const res = await fetch(`${baseUrl.replace(/\/$/, "")}/chat/completions`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ model, messages, tools, tool_choice: "auto", temperature: 0.3, max_completion_tokens: MAX_REPLY_TOKENS }),
-        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]) : AbortSignal.timeout(TIMEOUT_MS),
-        cache: "no-store",
-      });
-      if (res.status === 429 || res.status === 503) throw new AssistantBusy(`${name} ${res.status}`);
-      if (!res.ok) throw new Error(`${name} answered ${res.status}: ${(await res.text()).slice(0, 300)}`);
-      const data = (await res.json()) as { choices?: { message?: { content?: string | null; tool_calls?: ToolCall[] } }[] };
-      const message = data.choices?.[0]?.message;
-      if (!message) throw new Error(`${name} sent no message`);
-      return { content: message.content ?? null, toolCalls: (message.tool_calls ?? []).filter((c) => c?.type === "function" && c.function?.name) };
+      // Open models now and then write a tool call the API refuses (400 "tool_use_failed"), and a
+      // server can stumble (5xx): one more try settles nearly all of these.
+      for (let attempt = 1; ; attempt++) {
+        const res = await fetch(`${baseUrl.replace(/\/$/, "")}/chat/completions`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ model, messages, tools, tool_choice: "auto", temperature: 0.3, max_completion_tokens: MAX_REPLY_TOKENS }),
+          signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]) : AbortSignal.timeout(TIMEOUT_MS),
+          cache: "no-store",
+        });
+        if (res.status === 429 || res.status === 503) throw new AssistantBusy(`${name} ${res.status}`);
+        if (!res.ok) {
+          const body = (await res.text()).slice(0, 300);
+          if (attempt < 2 && (res.status >= 500 || /tool_use_failed|failed_generation/.test(body))) continue;
+          throw new Error(`${name} answered ${res.status}: ${body}`);
+        }
+        const data = (await res.json()) as { choices?: { message?: { content?: string | null; tool_calls?: ToolCall[] } }[] };
+        const message = data.choices?.[0]?.message;
+        if (!message) throw new Error(`${name} sent no message`);
+        return { content: message.content ?? null, toolCalls: (message.tool_calls ?? []).filter((c) => c?.type === "function" && c.function?.name) };
+      }
     },
   };
 }

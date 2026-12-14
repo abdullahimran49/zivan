@@ -153,7 +153,17 @@ async function searchPieces(args: Record<string, unknown>): Promise<ToolResult> 
   const category = typeof args.category === "string" && CATEGORY_SLUGS.includes(args.category) ? args.category : undefined;
   const max = num(args.max_price_rs);
   const min = num(args.min_price_rs);
-  const pool = query ? (await searchProducts(query)).products : (await Promise.all((line ? [line] : (["silver", "fashion"] as Line[])).map((l) => getProducts(l, category)))).flat();
+  let pool = query ? (await searchProducts(query)).products : (await Promise.all((line ? [line] : (["silver", "fashion"] as Line[])).map((l) => getProducts(l, category)))).flat();
+  // Search needs every word to match. Shoppers describe ("a minimal everyday necklace", "chandi ki
+  // anguthi"), so when nothing matches them all, offer the pieces that match the most words.
+  let partial = false;
+  if (query && pool.length === 0) {
+    const words = [...new Set(query.toLowerCase().split(/\s+/).filter((w) => w.length >= 3))].slice(0, 6);
+    const hits = new Map<string, { p: CatalogProduct; n: number }>();
+    for (const w of words) for (const p of (await searchProducts(w)).products) hits.set(p.id, { p, n: (hits.get(p.id)?.n ?? 0) + 1 });
+    pool = [...hits.values()].sort((a, b) => b.n - a.n).map((h) => h.p);
+    partial = pool.length > 0;
+  }
   const matches = pool.filter(
     (p) =>
       (!line || p.line === line) &&
@@ -162,7 +172,13 @@ async function searchPieces(args: Record<string, unknown>): Promise<ToolResult> 
       (min === undefined || p.priceMinor >= rupees(min)) &&
       (!args.in_stock_only || p.stock > 0),
   );
-  return piecesResult(matches, matches.length, matches.length === 0 ? "Nothing matches. Suggest a broader search or different words; do not invent pieces." : undefined);
+  const note =
+    matches.length === 0
+      ? "Nothing matches. Suggest a broader search or different words; do not invent pieces."
+      : partial
+        ? "No piece matches every word; these match some of them. Say they are the closest matches."
+        : undefined;
+  return piecesResult(matches, matches.length, note);
 }
 
 async function pieceDetails(args: Record<string, unknown>): Promise<ToolResult> {
@@ -172,7 +188,7 @@ async function pieceDetails(args: Record<string, unknown>): Promise<ToolResult> 
   return result(
     {
       ...brief(p),
-      description: p.description.slice(0, 700),
+      description: p.description.slice(0, 500),
       ...(p.facets.metal ? { metal: p.facets.metal } : {}),
       ...(p.facets.plating ? { plating: p.facets.plating } : {}),
       ...(p.facets.stone ? { stone: p.facets.stone } : {}),
@@ -239,7 +255,7 @@ async function shopInfo(args: Record<string, unknown>): Promise<ToolResult> {
   }
   const [page, values] = await Promise.all([getContentPage(topic), getPlaceholderValues()]);
   if (!page) return result({ error: "That page is not available." });
-  return result({ title: page.title, intro: plainText(fillPlaceholders(page.intro, values)), text: pageText(page.blocks, values).slice(0, 4000), page: `/${topic}` });
+  return result({ title: page.title, intro: plainText(fillPlaceholders(page.intro, values)), text: pageText(page.blocks, values).slice(0, 2500), page: `/${topic}` });
 }
 
 async function talkToPerson(): Promise<ToolResult> {
