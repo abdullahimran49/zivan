@@ -175,9 +175,15 @@ test("signs in with a code, then adds, photographs and publishes a piece", async
   await page.goto(shopHref!);
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
   await expect(page.getByText("Rs 2,450").first()).toBeVisible();
-  const photo = page.getByRole("img", { name: new RegExp(`^${name}, photo 1 of 1`) });
+  const zoomButton = page.getByRole("button", { name: new RegExp(`^Zoom in: ${name}.*photo 1 of 1`) });
+  const photo = zoomButton.locator("img");
   await expect(photo).toBeVisible();
   expect(await photo.getAttribute("srcset")).toMatch(/-480\.webp 480w, .*-960\.webp 960w, .*-1600\.webp 1600w/);
+  // Full screen, the largest size.
+  await zoomButton.click();
+  await expect(page.getByRole("dialog").locator("img")).toHaveAttribute("src", /-1600\.webp$/);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 
   // Tidy up: archive it, and it leaves the shop.
   await page.goBack();

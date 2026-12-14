@@ -111,6 +111,42 @@ test.describe("Product", () => {
     expect(errors).toEqual([]);
   });
 
+  test("opens a photo full screen, zooms in, moves between photos and gives focus back", async ({ page }, testInfo) => {
+    const errors = watchConsole(page);
+    await page.goto("/silver/rings/halo-band-ring");
+    const first = page.getByRole("button", { name: /^Zoom in: .*photo 1 of 4$/ });
+    await first.click();
+    const zoom = page.getByRole("dialog");
+    await expect(zoom).toHaveAccessibleName("Halo Band Ring, photo 1 of 4");
+    await expect(zoom.getByText("Photo 1 of 4")).toBeVisible();
+    await expectAccessible(page);
+    await attachScreenshot(page, testInfo, "product-zoom");
+
+    await zoom.getByRole("button", { name: "Next photo" }).click();
+    await expect(zoom.getByText("Photo 2 of 4")).toBeVisible();
+    await expect(zoom).toHaveAccessibleName("Halo Band Ring, photo 2 of 4");
+    await page.keyboard.press("ArrowRight");
+    await expect(zoom.getByText("Photo 3 of 4")).toBeVisible();
+    await zoom.getByRole("button", { name: "Previous photo" }).click();
+    await zoom.getByRole("button", { name: "Previous photo" }).click();
+    await zoom.getByRole("button", { name: "Previous photo" }).click();
+    await expect(zoom.getByText("Photo 4 of 4")).toBeVisible(); // wraps round
+
+    // Zoomed in, the photo doubles and scrolls to pan; the arrow keys no longer change photo.
+    const toggle = zoom.getByRole("button", { name: "Zoom in" }).first();
+    await toggle.click();
+    await expect(zoom.getByRole("button", { name: "Zoom out" }).first()).toHaveAttribute("aria-pressed", "true");
+    const pan = zoom.getByRole("region", { name: /Zoomed photo/ });
+    expect(await pan.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+    await page.keyboard.press("ArrowRight");
+    await expect(zoom.getByText("Photo 4 of 4")).toBeVisible();
+
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(first).toBeFocused();
+    expect(errors).toEqual([]);
+  });
+
   test("asks for a ring size before adding to the bag", async ({ page }) => {
     await page.goto("/silver/rings/halo-band-ring");
     const add = page.getByRole("button", { name: "Add to bag" }).first();
