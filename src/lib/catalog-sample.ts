@@ -146,6 +146,17 @@ export const newInSlugs = products
   .map((p) => p.slug);
 export const bestsellerSlugs = ["noor-drop-earrings", "laila-stack-rings", "rawan-cuff", "mehr-layered-chain"];
 
+/** Demo gift edits for occasions and recipients (slugs match src/lib/gifts.ts). */
+export const giftCollections = [
+  { slug: "eid", name: "Eid", slugs: ["inaya-kundan-set", "noor-drop-earrings", "mehr-layered-chain", "zara-hoops", "mira-pearl-drops", "rida-charm-necklace"] },
+  { slug: "wedding", name: "Wedding", slugs: ["noor-bridal-set", "inaya-kundan-set", "noor-drop-earrings", "ayla-solitaire-ring"] },
+  { slug: "birthday", name: "Birthday", slugs: ["seher-pendant", "laila-stack-rings", "saba-chain-bracelet", "zara-hoops", "mahi-anklet", "rida-charm-necklace"] },
+  { slug: "anniversary", name: "Anniversary", slugs: ["ayla-solitaire-ring", "seher-pendant", "halo-band-ring", "rawan-cuff"] },
+  { slug: "for-her", name: "For her", slugs: ["seher-pendant", "noor-drop-earrings", "mahi-anklet", "mira-pearl-drops", "laila-stack-rings", "saba-chain-bracelet"] },
+  { slug: "for-him", name: "For him", slugs: ["rawan-cuff", "halo-band-ring"] },
+  { slug: "for-mum", name: "For mum", slugs: ["noor-drop-earrings", "seher-pendant", "sana-cuff", "inaya-kundan-set"] },
+];
+
 /** Demo shoppers who leave the seeded reviews. */
 export const sampleReviewers = [
   { name: "Ayesha K.", city: "Lahore" },
