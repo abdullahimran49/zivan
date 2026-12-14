@@ -3,14 +3,15 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Gift, Printer } from "lucide-react";
 import { StartExchangeForm } from "@/components/admin/exchange-desk";
-import { CodToggle, OrderActions, OrderNoteForm } from "@/components/admin/order-actions";
+import { AdvanceActions, CodToggle, OrderActions, OrderNoteForm } from "@/components/admin/order-actions";
 import { OrderStatusBadge } from "@/components/admin/order-status";
 import { actionsFor, ageLabel, courierLabel, hoursSince, ORDER_RULES, queueOf, statusLabels } from "@/lib/admin/order-flow";
 import { siteUrl } from "@/lib/admin/daily-summary";
 import { orderMessages, templateValues } from "@/lib/admin/order-messages";
 import { getOrderForStaff } from "@/lib/admin/orders";
 import { whatsappLink } from "@/lib/contact";
-import { orderToken } from "@/lib/orders";
+import { ADVANCE_PROVIDER, orderToken } from "@/lib/orders";
+import { levelFor, riskLabels } from "@/lib/risk";
 import { getTemplates } from "@/lib/settings";
 import { TEMPLATE_LABELS } from "@/lib/store-settings";
 import { db } from "@/lib/db";
@@ -41,6 +42,8 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[id
   const overdue = order.status === "NEW" && hoursSince(order.createdAt, now) >= ORDER_RULES.confirmOverdueHours;
   const shipment = order.shipments[0];
   const cod = order.totalMinor - order.advanceMinor;
+  const risk = levelFor(order.riskScore);
+  const advance = order.payments.find((p) => p.provider === ADVANCE_PROVIDER);
   // One-tap WhatsApp messages, only for staff who may see the customer's number.
   const messages = order.shipPhone && can(staff.role, "orders.contact")
     ? orderMessages(
@@ -69,6 +72,10 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[id
         <h1 className="font-display text-3xl tabular-nums">Order {orderCode(order.number)}</h1>
         <OrderStatusBadge status={order.status} />
         {overdue && <span className="label border border-alert px-2 py-1 text-[10px] text-alert">Call overdue</span>}
+        {risk !== "low" && (
+          <span className={`label border px-2 py-1 text-[10px] ${risk === "high" ? "border-alert text-alert" : "border-ink text-ink"}`}>{riskLabels[risk]}</span>
+        )}
+        {advance?.status === "PENDING" && <span className="label border border-ink px-2 py-1 text-[10px] text-ink">Advance due</span>}
         {order.giftWrap && (
           <span className="label inline-flex items-center gap-1 border border-line px-2 py-1 text-[10px] text-stone">
             <Gift className="h-3 w-3" aria-hidden strokeWidth={1.5} /> Gift
@@ -90,6 +97,37 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[id
             )}
             {order.closedReason && <p className="mt-3 text-sm text-stone">Reason: {order.closedReason}{order.refused ? " (refused)" : ""}</p>}
           </Card>
+
+          {manage && advance && (
+            <Card title="Advance">
+              <p className="text-sm text-ink">
+                {formatPKR(advance.amountMinor)} by bank transfer or wallet, before the order is confirmed.{" "}
+                {advance.status === "PAID" ? `Received${advance.reference ? ` (reference ${advance.reference})` : ""}.` : "Not received yet."}
+              </p>
+              {advance.status === "PENDING" && order.status === "NEW" && (
+                <div className="mt-4">
+                  <AdvanceActions orderId={order.id} amount={formatPKR(advance.amountMinor)} />
+                </div>
+              )}
+            </Card>
+          )}
+
+          {manage && (
+            <Card title="Risk">
+              <p className="text-sm">
+                <span className={risk === "high" ? "text-alert" : "text-ink"}>{riskLabels[risk]}</span>
+                <span className="text-stone"> · score {order.riskScore} of 100</span>
+              </p>
+              {order.riskReasons.length > 0 && (
+                <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-stone">
+                  {order.riskReasons.map((r) => (
+                    <li key={r}>{r}</li>
+                  ))}
+                </ul>
+              )}
+              <p className="mt-3 text-xs text-stone">Worked out when the order was placed. High-risk orders are flagged, never blocked: call before confirming.</p>
+            </Card>
+          )}
 
           {shipment && (
             <Card title="Courier">
@@ -176,7 +214,7 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[id
                 value={order.shippingMinor ? formatPKR(order.shippingMinor) : "Free"}
               />
               <Row label="Total" value={formatPKR(order.totalMinor)} strong />
-              {order.advanceMinor > 0 && <Row label="Paid in advance" value={`− ${formatPKR(order.advanceMinor)}`} />}
+              {order.advanceMinor > 0 && <Row label={advance?.status === "PAID" ? "Advance, received" : "Advance, not received yet"} value={`− ${formatPKR(order.advanceMinor)}`} />}
               <Row label="Cash to collect" value={formatPKR(cod)} strong />
             </dl>
           </Card>

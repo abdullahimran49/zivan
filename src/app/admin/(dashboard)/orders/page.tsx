@@ -8,6 +8,7 @@ import { ageLabel, hoursSince, isQueue, ORDER_RULES, queues, queuesFor, type Que
 import { listOrders, orderCounts } from "@/lib/admin/orders";
 import { formatPKR } from "@/lib/money";
 import { orderCode } from "@/lib/pakistan";
+import { levelFor } from "@/lib/risk";
 import { can } from "@/lib/staff/roles";
 import { requireStaff } from "@/lib/staff/session";
 
@@ -94,6 +95,8 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ord
                   <span className="flex flex-wrap items-center justify-end gap-2 md:justify-start">
                     {overdue && <Flag>Call overdue</Flag>}
                     {late && <Flag>Not shipped in {ORDER_RULES.notShippedHours} h</Flag>}
+                    {o.status === "NEW" && levelFor(o.riskScore) === "high" && <Flag>High risk</Flag>}
+                    {o.status === "NEW" && o.advanceMinor > 0 && o.payments.length > 0 && <span className="label border border-ink px-2 py-1 text-[10px] text-ink">Advance due</span>}
                     {o.callAttempts > 0 && o.status === "NEW" && <span className="text-xs text-stone">Called {o.callAttempts}×</span>}
                     {o.giftWrap && <span className="label border border-line px-2 py-1 text-[10px] text-stone">Gift</span>}
                     {(queue === "transit" || queue === "closed") && <OrderStatusBadge status={o.status} />}

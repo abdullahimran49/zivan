@@ -2,7 +2,7 @@
 
 import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
-import { readDeliveryForm, readShopForm, readTemplatesForm, type SettingFields } from "@/lib/admin/settings-input";
+import { readCodForm, readDeliveryForm, readShopForm, readTemplatesForm, type SettingFields } from "@/lib/admin/settings-input";
 import { NEVER_SAVED, saveSetting, SettingsError, type Section } from "@/lib/admin/settings";
 import { PAGES_TAG } from "@/lib/page-content";
 import { SETTINGS_TAG } from "@/lib/settings";
@@ -18,7 +18,7 @@ const version = (form: FormData) => {
   return v === NEVER_SAVED || /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(v) ? v : null;
 };
 
-const PATHS: Record<Section, string> = { shop: "/admin/settings", delivery: "/admin/settings/delivery", templates: "/admin/settings/messages" };
+const PATHS: Record<Section, string> = { shop: "/admin/settings", delivery: "/admin/settings/delivery", templates: "/admin/settings/messages", cod: "/admin/settings/cod" };
 
 async function save(section: Section, permission: Permission, form: FormData, read: (form: FormData) => { input: unknown } | { fields: SettingFields }): Promise<SettingsFormState> {
   const staff = await requireStaff(permission);
@@ -49,4 +49,8 @@ export async function saveDeliveryAction(_prev: SettingsFormState, form: FormDat
 
 export async function saveTemplatesAction(_prev: SettingsFormState, form: FormData) {
   return save("templates", "settings.messages", form, readTemplatesForm);
+}
+
+export async function saveCodAction(_prev: SettingsFormState, form: FormData) {
+  return save("cod", "settings.edit", form, readCodForm);
 }

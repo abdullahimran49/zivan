@@ -351,7 +351,9 @@ model Order {
 
   /// The browser checkout that placed this order. Lets a repeated submit return the same order.
   checkoutKey  String?
-  riskScore    Int     @default(0) // 0-100
+  riskScore    Int      @default(0) // 0-100
+  /// Why the risk score is what it is, worked out when the order was placed ("Refused 1 parcel before").
+  riskReasons  String[] @default([])
   confirmedVia String? // "whatsapp", "call"
   source       String? // utm_source / referrer bucket
 

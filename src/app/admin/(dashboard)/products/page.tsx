@@ -43,30 +43,29 @@ export default async function ProductsPage({ searchParams }: PageProps<"/admin/p
         {total === 0 ? "No pieces match." : `${total} ${total === 1 ? "piece" : "pieces"}`}
       </p>
 
-      {rows.length > 0 && (
-        <ProductList
-          key={`${filter.q}|${filter.line}|${filter.status}|${filter.stock}|${page}`}
-          rows={rows.map((p) => ({
-            id: p.id,
-            name: p.name,
-            meta: `${p.line === "SILVER" ? "Silver" : "Fashion"} · ${p.category.name}`,
-            status: p.status,
-            updatedAt: p.updatedAt.toISOString(),
-            fixedPrice: p.pricingMode === "FIXED",
-            photo: p.media[0] ?? null,
-            variants: p.variants.map((v) => ({
-              id: v.id,
-              label: [v.size, v.colour].filter(Boolean).join(" · ") || v.sku,
-              priceMinor: v.priceMinor,
-              compareAtMinor: v.compareAtMinor,
-              stock: v.stock,
-            })),
-          }))}
-          canPublish={canPublish}
-          canCollect={canCollect}
-          collections={collections}
-        />
-      )}
+      {/* Rendered with no rows too: a bulk action that empties the list (archiving the last piece) still shows its result. */}
+      <ProductList
+        key={`${filter.q}|${filter.line}|${filter.status}|${filter.stock}|${page}`}
+        rows={rows.map((p) => ({
+          id: p.id,
+          name: p.name,
+          meta: `${p.line === "SILVER" ? "Silver" : "Fashion"} · ${p.category.name}`,
+          status: p.status,
+          updatedAt: p.updatedAt.toISOString(),
+          fixedPrice: p.pricingMode === "FIXED",
+          photo: p.media[0] ?? null,
+          variants: p.variants.map((v) => ({
+            id: v.id,
+            label: [v.size, v.colour].filter(Boolean).join(" · ") || v.sku,
+            priceMinor: v.priceMinor,
+            compareAtMinor: v.compareAtMinor,
+            stock: v.stock,
+          })),
+        }))}
+        canPublish={canPublish}
+        canCollect={canCollect}
+        collections={collections}
+      />
 
       {pages > 1 && (
         <nav aria-label="Pages" className="mt-6 flex items-center justify-between text-sm">

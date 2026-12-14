@@ -5,12 +5,15 @@ import { SETTING_KEYS } from "@/lib/settings";
 import { audit } from "@/lib/staff/audit";
 import type { Staff } from "@/lib/staff/session";
 import {
+  codSchema,
   deliverySchema,
+  parseCod,
   parseDelivery,
   parseShop,
   parseTemplates,
   shopSchema,
   templatesSchema,
+  type CodRules,
   type DeliverySettings,
   type ShopInfo,
   type Templates,
@@ -43,9 +46,10 @@ const sections = {
   delivery: { key: SETTING_KEYS.delivery, schema: deliverySchema, action: "settings.delivery" },
   shop: { key: SETTING_KEYS.shop, schema: shopSchema, action: "settings.shop" },
   templates: { key: SETTING_KEYS.templates, schema: templatesSchema, action: "settings.templates" },
+  cod: { key: SETTING_KEYS.cod, schema: codSchema, action: "settings.cod" },
 } as const;
 export type Section = keyof typeof sections;
-type Value<S extends Section> = S extends "delivery" ? DeliverySettings : S extends "shop" ? ShopInfo : Templates;
+type Value<S extends Section> = S extends "delivery" ? DeliverySettings : S extends "shop" ? ShopInfo : S extends "cod" ? CodRules : Templates;
 
 const env = () => ({ whatsapp: process.env.CONTACT_WHATSAPP, email: process.env.CONTACT_EMAIL });
 
@@ -55,7 +59,13 @@ async function read<S extends Section>(tx: Tx | typeof db, section: S): Promise<
   const row = rows.find((r) => r.key === key);
   const stored = Object.fromEntries(rows.map((r) => [r.key, r.value])) as Record<string, unknown>;
   const value =
-    section === "delivery" ? parseDelivery(row?.value, stored) : section === "shop" ? parseShop(row?.value, env()) : parseTemplates(row?.value);
+    section === "delivery"
+      ? parseDelivery(row?.value, stored)
+      : section === "shop"
+        ? parseShop(row?.value, env())
+        : section === "cod"
+          ? parseCod(row?.value)
+          : parseTemplates(row?.value);
   return { value: value as Value<S>, version: row ? row.updatedAt.toISOString() : NEVER_SAVED, savedAt: row?.updatedAt ?? null };
 }
 

@@ -3,7 +3,7 @@
 import { updateTag } from "next/cache";
 import { CATALOG_TAG } from "@/lib/catalog";
 import { isOrderAction, statusLabels, steps } from "@/lib/admin/order-flow";
-import { addOrderNote, logMissedCall, moveOrder, OrderError, setCodBlocked } from "@/lib/admin/orders";
+import { addOrderNote, logMissedCall, moveOrder, OrderError, recordAdvance, setCodBlocked, waiveAdvance } from "@/lib/admin/orders";
 import { requireStaff } from "@/lib/staff/session";
 
 export type OrderActionResult = { error?: string; done?: string };
@@ -59,5 +59,21 @@ export async function setCodAction(customerId: string, blocked: boolean): Promis
   return attempt(async () => {
     await setCodBlocked(staff, customerId, blocked);
     return blocked ? "Cash on delivery switched off for this number." : "Cash on delivery switched back on for this number.";
+  });
+}
+
+export async function recordAdvanceAction(orderId: string, form: FormData): Promise<OrderActionResult> {
+  const staff = await requireStaff("orders.manage");
+  return attempt(async () => {
+    await recordAdvance(staff, orderId, str(form.get("reference")));
+    return "Advance recorded. The order can be confirmed now.";
+  });
+}
+
+export async function waiveAdvanceAction(orderId: string, form: FormData): Promise<OrderActionResult> {
+  const staff = await requireStaff("orders.manage");
+  return attempt(async () => {
+    await waiveAdvance(staff, orderId, str(form.get("reason")));
+    return "Advance waived. The rider collects the whole total.";
   });
 }

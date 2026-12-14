@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { addNoteAction, logCallAction, moveOrderAction, setCodAction, type OrderActionResult } from "@/app/admin/(dashboard)/orders/actions";
+import { addNoteAction, logCallAction, moveOrderAction, recordAdvanceAction, setCodAction, waiveAdvanceAction, type OrderActionResult } from "@/app/admin/(dashboard)/orders/actions";
 import { cancelReasons, courierOptions, steps, type OrderAction } from "@/lib/admin/order-flow";
 import { Notice, SelectField, SubmitButton, TextArea, TextField, buttonClass } from "./form";
 
@@ -39,8 +39,14 @@ export function OrderActions({ orderId, actions, canCall, callAttempts }: { orde
   const move = (action: OrderAction) => run((form) => moveOrderAction(orderId, action, form));
   const forward = actions.filter((a) => a !== "cancel" && a !== "return");
 
+  // The last step (cash received) leaves nothing to do: still show what it did.
   if (actions.length === 0 && !canCall) {
-    return <p className="text-sm text-stone">Nothing left to do on this order.</p>;
+    return (
+      <div className="space-y-4" aria-live="polite">
+        <Result result={result} />
+        <p className="text-sm text-stone">Nothing left to do on this order.</p>
+      </div>
+    );
   }
 
   return (
@@ -139,5 +145,26 @@ export function CodToggle({ customerId, blocked }: { customerId: string; blocked
         {blocked ? "Allow cash on delivery again" : "Switch off cash on delivery"}
       </SubmitButton>
     </form>
+  );
+}
+
+/** The advance delivery fee: record it once it arrives, or waive it. Shown while the order waits for it. */
+export function AdvanceActions({ orderId, amount }: { orderId: string; amount: string }) {
+  const { result, run } = useRun();
+  return (
+    <div className="space-y-4" aria-live="polite">
+      <Result result={result} />
+      <form action={run((form) => recordAdvanceAction(orderId, form))} className="space-y-4">
+        <TextField label="Transfer reference" name="reference" required maxLength={80} autoComplete="off" hint={`From the customer's receipt for ${amount}: the transaction id, or the sender's name and time.`} />
+        <SubmitButton pendingLabel="Saving…" className="w-full">Advance received</SubmitButton>
+      </form>
+      <Disclosure summary="Waive the advance">
+        <form action={run((form) => waiveAdvanceAction(orderId, form))} className="space-y-4">
+          <TextField label="Why" name="reason" required maxLength={200} placeholder="e.g. Known customer, confirmed on a call" />
+          <p className="text-xs text-stone">The rider then collects the whole total.</p>
+          <SubmitButton pendingLabel="Saving…" variant="outline" className="w-full">Waive it</SubmitButton>
+        </form>
+      </Disclosure>
+    </div>
   );
 }

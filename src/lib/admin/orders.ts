@@ -1,6 +1,7 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
+import { ADVANCE_PROVIDER } from "@/lib/orders";
 import { normalisePkMobile } from "@/lib/pakistan";
 import { audit } from "@/lib/staff/audit";
 import { can } from "@/lib/staff/roles";
@@ -71,9 +72,12 @@ export async function moveOrder(staff: Staff, orderId: string, action: OrderActi
     const now = new Date();
 
     switch (action) {
-      case "confirm":
+      case "confirm": {
+        const advance = await tx.payment.findFirst({ where: { orderId, provider: ADVANCE_PROVIDER, status: "PENDING" }, select: { id: true } });
+        if (advance) throw new OrderError("This order is waiting for its advance. Mark the advance received, or waive it, before confirming.");
         await tx.order.update({ where: { id: orderId }, data: { status: step.to, confirmedVia: "call" } });
         break;
+      }
       case "cancel":
         stockChanged = await close(tx, orderId, "CANCELLED", reason!);
         break;
@@ -115,6 +119,45 @@ export async function moveOrder(staff: Staff, orderId: string, action: OrderActi
     await tx.orderStatusChange.create({ data: { orderId, from, to: step.to, actor: staff.id, note } });
     await audit(tx, { staffId: staff.id, action: `order.${action}`, entity: "Order", entityId: orderId, before: { status: from }, after: { status: step.to, note, refused: input.refused || undefined } });
     return { stockChanged };
+  }, TX);
+}
+
+/**
+ * The advance delivery fee arrived (bank transfer or wallet). Only while the order waits for
+ * confirmation; the reference is the transfer's id or the last digits staff can match.
+ */
+export async function recordAdvance(staff: Staff, orderId: string, reference: string) {
+  if (!can(staff.role, "orders.manage")) throw new OrderError("Your role cannot do this.");
+  const ref = reference.trim().slice(0, 80);
+  if (!ref) throw new OrderError("Enter the transfer's reference, so the payment can be found again.");
+  return db.$transaction(async (tx) => {
+    const { status } = await lockOrder(tx, orderId);
+    if (status !== "NEW") throw new OrderError("The advance can only be recorded while the order waits for confirmation.");
+    const done = await tx.payment.updateMany({ where: { orderId, provider: ADVANCE_PROVIDER, status: "PENDING" }, data: { status: "PAID", reference: ref } });
+    if (done.count !== 1) throw new OrderError("This order has no advance waiting.");
+    await tx.orderNote.create({ data: { orderId, staffId: staff.id, body: `Advance received (reference ${ref})` } });
+    await audit(tx, { staffId: staff.id, action: "order.advancePaid", entity: "Order", entityId: orderId, after: { reference: ref } });
+  }, TX);
+}
+
+/**
+ * Drops the advance: the rider collects the whole total instead. For a customer staff trust after a
+ * call, or one who cannot transfer. Needs a reason, kept on the order.
+ */
+export async function waiveAdvance(staff: Staff, orderId: string, reason: string) {
+  if (!can(staff.role, "orders.manage")) throw new OrderError("Your role cannot do this.");
+  const why = reason.trim().slice(0, 200);
+  if (!why) throw new OrderError("Say why the advance is waived.");
+  return db.$transaction(async (tx) => {
+    const { status } = await lockOrder(tx, orderId);
+    if (status !== "NEW") throw new OrderError("The advance can only be waived while the order waits for confirmation.");
+    const advance = await tx.payment.findFirst({ where: { orderId, provider: ADVANCE_PROVIDER, status: "PENDING" } });
+    if (!advance) throw new OrderError("This order has no advance waiting.");
+    const order = await tx.order.update({ where: { id: orderId }, data: { advanceMinor: 0 }, select: { totalMinor: true } });
+    await tx.payment.delete({ where: { id: advance.id } });
+    await tx.payment.updateMany({ where: { orderId, method: "COD", status: "PENDING" }, data: { amountMinor: order.totalMinor } });
+    await tx.orderNote.create({ data: { orderId, staffId: staff.id, body: `Advance waived: ${why}` } });
+    await audit(tx, { staffId: staff.id, action: "order.advanceWaived", entity: "Order", entityId: orderId, before: { advanceMinor: advance.amountMinor }, after: { advanceMinor: 0, reason: why } });
   }, TX);
 }
 
@@ -230,6 +273,9 @@ export async function listOrders(staff: Staff, queue: Queue, query: string, page
         giftWrap: true,
         callAttempts: true,
         closedReason: true,
+        riskScore: true,
+        advanceMinor: true,
+        payments: { where: { provider: ADVANCE_PROVIDER, status: "PENDING" }, select: { id: true } },
         items: { select: { quantity: true } },
       },
     }),

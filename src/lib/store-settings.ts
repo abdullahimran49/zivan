@@ -193,6 +193,62 @@ export function parseDelivery(stored: unknown, legacy: Record<string, unknown> =
 /** Cities offered as suggestions when listing a zone's cities. */
 export const knownCities = cities;
 
+// ─── Cash on delivery rules ──────────────────────────────────────────────────
+
+/**
+ * Plan v2 "Fraud and fake-order controls" and client question O4 (COD rules): an advance delivery
+ * fee for high-risk and large Silver orders, paid by bank transfer or wallet before dispatch, and an
+ * optional ceiling on cash-on-delivery orders. The numbers are placeholders until the client decides.
+ */
+export const COD_LIMITS = {
+  maxAdvanceMinor: 5_000_00,
+  maxOrderMinor: 10_000_000_00,
+  instructions: 400,
+} as const;
+
+/** The risk thresholds staff pick from; NEVER_SCORE switches the risk rule off. */
+export const ADVANCE_SCORE_OPTIONS = [
+  { value: 60, label: "High-risk orders" },
+  { value: 30, label: "Medium- and high-risk orders" },
+  { value: 101, label: "Never, by risk" },
+] as const;
+export const NEVER_SCORE = 101;
+
+export const codSchema = z
+  .object({
+    advanceFeeMinor: z
+      .number()
+      .int("Whole rupees and paisa only.")
+      .min(0, "This cannot be below zero.")
+      .max(COD_LIMITS.maxAdvanceMinor, `An advance over ${formatPKR(COD_LIMITS.maxAdvanceMinor)} looks wrong.`),
+    advanceFromScore: z.number().int().refine((v) => ADVANCE_SCORE_OPTIONS.some((o) => o.value === v), "Choose when to ask for an advance."),
+    /** Silver pieces worth this much or more in one order ask for an advance. 0: never. */
+    advanceSilverFromMinor: z.number().int().min(0, "This cannot be below zero.").max(COD_LIMITS.maxOrderMinor, "This looks too large."),
+    /** Orders above this cannot be paid in cash on delivery. 0: no limit. */
+    maxCodOrderMinor: z.number().int().min(0, "This cannot be below zero.").max(COD_LIMITS.maxOrderMinor, "This looks too large."),
+    /** How to pay the advance (account title, IBAN, wallet number), shown on the shopper's order page. */
+    advanceInstructions: clean(COD_LIMITS.instructions),
+  })
+  .strict();
+
+export type CodRules = z.infer<typeof codSchema>;
+
+export const defaultCod: CodRules = {
+  advanceFeeMinor: 250_00,
+  advanceFromScore: 60,
+  advanceSilverFromMinor: 25_000_00,
+  maxCodOrderMinor: 0,
+  advanceInstructions: "",
+};
+
+export function parseCod(stored: unknown): CodRules {
+  const parsed = codSchema.safeParse(stored);
+  return parsed.success ? parsed.data : defaultCod;
+}
+
+/** Whether cash on delivery is allowed for an order of this total. */
+export const codAllowed = (totalMinor: number, cod: Pick<CodRules, "maxCodOrderMinor">) => cod.maxCodOrderMinor === 0 || totalMinor <= cod.maxCodOrderMinor;
+
 // ─── Shop info ───────────────────────────────────────────────────────────────
 
 export const SHOP_LIMITS = { email: 120, instagram: 30, address: 300, hours: 120 } as const;

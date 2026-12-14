@@ -2,11 +2,13 @@ import type { z } from "zod";
 import { parseRupees } from "@/lib/admin/product-input";
 import { normaliseCity, normalisePkMobile } from "@/lib/pakistan";
 import {
+  codSchema,
   DELIVERY_LIMITS,
   deliverySchema,
   shopSchema,
   TEMPLATE_KEYS,
   templatesSchema,
+  type CodRules,
   type DeliverySettings,
   type ShopInfo,
   type Templates,
@@ -135,4 +137,28 @@ export function readTemplatesForm(form: FormData): Read<Templates> {
   );
   const parsed = templatesSchema.safeParse(candidate);
   return parsed.success ? { input: parsed.data } : { fields: fieldsFrom(parsed.error, (p) => String(p[0] ?? "form")) };
+}
+
+// ─── Cash on delivery rules ──────────────────────────────────────────────────
+
+/** Field names: advanceFee, advanceFromScore, advanceSilverFrom, maxCodOrder, advanceInstructions. Blank rupee boxes mean 0 (off). */
+export function readCodForm(form: FormData): Read<CodRules> {
+  const money = (name: string) => (line(form, name) === "" ? 0 : rupees(line(form, name)));
+  const candidate = {
+    advanceFeeMinor: money("advanceFee"),
+    advanceFromScore: Number(line(form, "advanceFromScore")),
+    advanceSilverFromMinor: money("advanceSilverFrom"),
+    maxCodOrderMinor: money("maxCodOrder"),
+    advanceInstructions: lines(form, "advanceInstructions"),
+  };
+  const parsed = codSchema.safeParse(candidate);
+  if (parsed.success) return { input: parsed.data };
+  const names: Record<string, string> = {
+    advanceFeeMinor: "advanceFee",
+    advanceFromScore: "advanceFromScore",
+    advanceSilverFromMinor: "advanceSilverFrom",
+    maxCodOrderMinor: "maxCodOrder",
+    advanceInstructions: "advanceInstructions",
+  };
+  return { fields: fieldsFrom(parsed.error, (p) => names[String(p[0])] ?? "form") };
 }
