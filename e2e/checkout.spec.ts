@@ -135,10 +135,12 @@ test.describe("Checkout", () => {
       await page.getByLabel("City or town").fill("Karachi");
       await page.getByRole("button", { name: /^Place order/ }).click();
     };
-    // Five tries go through: the first places the order, the rest (the same bag again) find it.
+    // Five tries are answered: each one places an order, finds the order this bag already placed, or
+    // is refused by the rule of three orders waiting for confirmation. Every try counts towards the limit.
+    const waiting = page.getByRole("alert").filter({ hasText: "orders waiting for our confirmation call" });
     for (let i = 0; i < 5; i++) {
       await tryOrder();
-      await expect(page).toHaveURL(/\/order\/[^/]+\.[^/]+/);
+      await expect.poll(async () => /\/order\/[^/]+\.[^/]+/.test(page.url()) || (await waiting.isVisible())).toBe(true);
     }
     // The sixth try in a day is refused before anything is looked up.
     await tryOrder();
