@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+import { PageViews } from "@/components/analytics/page-views";
 import { AnnouncementBar } from "@/components/site/announcement-bar";
 import { Footer } from "@/components/site/footer";
 import { Header } from "@/components/site/header";
@@ -14,6 +16,10 @@ export default function ShopLayout({ children }: LayoutProps<"/">) {
         {children}
       </main>
       <Footer />
+      {/* Reads the address, so it waits for the request; the page shell does not. */}
+      <Suspense fallback={null}>
+        <PageViews />
+      </Suspense>
     </>
   );
 }

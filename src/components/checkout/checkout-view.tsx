@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useEffect, useId, useState, useTransition } from "react";
+import { useActionState, useEffect, useId, useRef, useState, useTransition } from "react";
 import { Lock } from "lucide-react";
+import { track } from "@/components/analytics/track";
 import { placeOrder, startCheckout, type BagQuote, type CheckoutState } from "@/app/(shop)/checkout/actions";
 import { useBag, useBagReady, useCartId } from "@/components/bag/bag-store";
 import { ButtonLink } from "@/components/ui/button-link";
@@ -32,6 +33,15 @@ export function CheckoutView() {
     if (!ready) return;
     startLoading(async () => setQuote(await startCheckout(cartId(), JSON.parse(linesKey))));
   }, [ready, linesKey, cartId, refreshes, recheck]);
+
+  // One checkout_started per visit to this page, once there is something to check out.
+  const started = useRef(false);
+  const hasLines = bag.lines.length > 0;
+  useEffect(() => {
+    if (!ready || !hasLines || started.current) return;
+    started.current = true;
+    track("checkout_started");
+  }, [ready, hasLines]);
 
   useEffect(() => {
     if (!quote?.expiresAt) return;

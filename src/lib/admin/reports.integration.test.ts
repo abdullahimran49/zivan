@@ -3,7 +3,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { db } from "../db";
 import { parsePeriod } from "./report-period";
 import { collectDailySummary } from "./daily-summary";
-import { codOperations, inventory, neverSold, productPerformance, salesBreakdown, salesSeries, summary } from "./reports";
+import { EVENT_RETENTION_DAYS } from "../analytics/events";
+import { pruneEvents } from "../analytics/record";
+import { codOperations, inventory, neverSold, productInterest, productPerformance, salesBreakdown, salesSeries, summary } from "./reports";
 
 /**
  * Reports against a real Postgres. The fixture is a week in March 2024 that no other test or seed
@@ -143,6 +145,49 @@ describe("visitors", () => {
     const { current, previous } = await summary(period, null);
     expect(current).toMatchObject({ visitors: 4, conversion: 75 });
     expect(previous).toMatchObject({ visitors: 0, conversion: null });
+  });
+
+  it("ranks pieces by visitors who opened them, against adds to bag and units sold", async () => {
+    const at = new Date("2024-03-05T07:00:00Z");
+    const { FA, FN, FD } = pieces;
+    const ev = (s: string, type: string, p: Piece) => ({ sessionId: `rp-${run}-${s}`, type, productId: p.productId, createdAt: at });
+    await db.event.createMany({
+      data: [
+        ev("v1", "product_view", FA), ev("v1", "product_view", FA), ev("v2", "product_view", FA), ev("v3", "product_view", FA), ev("v1", "add_to_cart", FA),
+        ev("v1", "product_view", FN), ev("v2", "product_view", FN), ev("v2", "add_to_cart", FN), ev("v2", "add_to_cart", FN),
+        ev("v4", "product_view", FD),
+        // Outside the period: ignored.
+        { ...ev("v5", "product_view", FN), createdAt: new Date("2024-03-07T19:00:00Z") },
+      ],
+    });
+    // v1 and v3 placed order A (2 x FA); v3's link is outside the period, so only v1 counts as a buyer.
+    const orderA = await db.order.findFirstOrThrow({ where: { customerId, createdAt: new Date("2024-02-29T19:10:00Z") } });
+    await db.event.createMany({
+      data: [
+        { sessionId: `rp-${run}-v1`, type: "order_placed", orderId: orderA.id, createdAt: at },
+        { sessionId: `rp-${run}-v3`, type: "order_placed", orderId: orderA.id, createdAt: new Date("2024-03-08T07:00:00Z") },
+      ],
+    });
+    const mine = (await productInterest(period, null, 100)).filter((r) => [FA, FN, FD].some((p) => p.productId === r.productId));
+    expect(mine.map((r) => [r.name, r.viewers, r.adds, r.buyers, r.boughtPct, r.sold])).toEqual([
+      [FA.name, 3, 1, 1, 33, 2],
+      [FN.name, 2, 1, 0, 0, 0],
+      [FD.name, 1, 0, 0, 0, 0], // its only order was cancelled
+    ]);
+    expect((await productInterest(period, "SILVER", 100)).some((r) => r.productId === FA.productId)).toBe(false);
+  });
+
+  it("deletes visit-log events past the retention period, and only those", async () => {
+    const now = new Date();
+    await db.event.createMany({
+      data: [
+        { sessionId: `rp-${run}-old`, type: "page_view", createdAt: new Date(now.getTime() - (EVENT_RETENTION_DAYS + 1) * 86_400_000) },
+        { sessionId: `rp-${run}-new`, type: "page_view", createdAt: new Date(now.getTime() - (EVENT_RETENTION_DAYS - 1) * 86_400_000) },
+      ],
+    });
+    expect(await pruneEvents(now)).toBeGreaterThanOrEqual(1);
+    expect(await db.event.count({ where: { sessionId: `rp-${run}-old` } })).toBe(0);
+    expect(await db.event.count({ where: { sessionId: `rp-${run}-new` } })).toBe(1);
   });
 });
 

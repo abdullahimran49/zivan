@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Heart, MessageCircle } from "lucide-react";
+import { track } from "@/components/analytics/track";
 import { updateBag } from "@/components/bag/bag-store";
 import { addToBag, itemCount, MAX_PER_LINE } from "@/lib/bag";
 import { productHref, type CatalogProduct } from "@/lib/catalog-types";
@@ -84,6 +85,7 @@ export function PurchasePanel({ product }: Props) {
       added = itemCount(next) > before;
       return next;
     });
+    if (added) track("add_to_cart", { productId: product.id });
     setStatus(
       added
         ? `${name}${size ? `, size ${size},` : ""} added to your bag.`
