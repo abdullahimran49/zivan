@@ -29,7 +29,8 @@ test.describe("Home", () => {
     await expect(drawer).toBeVisible();
     await expect(drawer.getByRole("button", { name: "Close menu" })).toBeFocused();
     await page.keyboard.press("Shift+Tab");
-    await expect(drawer.getByRole("link", { name: "Track your order" })).toBeFocused();
+    // The last item: the shopping assistant (on in the tests), after Track your order.
+    await expect(drawer.getByRole("button", { name: "Ask ZIVAN" })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog", { name: "Menu" })).toBeHidden();
     await expect(open).toBeFocused();

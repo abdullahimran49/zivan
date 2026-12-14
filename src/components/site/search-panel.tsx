@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
-import { Search, X } from "lucide-react";
+import { Search, Sparkles, X } from "lucide-react";
+import { openAssistant } from "@/components/assistant/assistant-store";
 import { JewelPlaceholder } from "@/components/ui/jewel-placeholder";
 import { lines, productHref, shapeFor } from "@/lib/catalog-types";
 import { photoUrl } from "@/lib/media/url";
@@ -21,7 +22,7 @@ const DEBOUNCE_MS = 180;
  * when none is chosen. Escape or the close button closes it and focus returns to the search button.
  * The header search buttons are links to /search, so a click before the page has loaded still works.
  */
-export function SearchPanel({ onClose }: { onClose: () => void }) {
+export function SearchPanel({ onClose, assistant = false }: { onClose: () => void; assistant?: boolean }) {
   const router = useRouter();
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -81,6 +82,12 @@ export function SearchPanel({ onClose }: { onClose: () => void }) {
   const listId = `${id}-list`;
   const optionId = (i: number) => `${id}-option-${i}`;
   const allHref = `/search?q=${encodeURIComponent(trimmed)}`;
+
+  // Hands the words typed (or nothing) to the shopping assistant, which opens in its own panel.
+  const askAssistant = (question?: string) => {
+    onClose();
+    openAssistant(question);
+  };
 
   const open = (href: string) => {
     onClose();
@@ -177,6 +184,25 @@ export function SearchPanel({ onClose }: { onClose: () => void }) {
           <p role="status" className="sr-only">
             {status}
           </p>
+
+          {assistant && !trimmed && (
+            <button type="button" onClick={() => askAssistant()} className="mt-6 flex w-full items-center gap-4 border border-line bg-ivory px-5 py-4 text-left transition-colors hover:border-ink">
+              <Sparkles className="h-5 w-5 shrink-0 text-gold" strokeWidth={1.5} aria-hidden />
+              <span className="min-w-0">
+                <span className="block font-display text-xl text-ink">Ask ZIVAN</span>
+                <span className="block text-sm text-stone">Describe what you want, like “a silver gift for ammi under 5,000”, and get pieces picked for you.</span>
+              </span>
+            </button>
+          )}
+
+          {assistant && trimmed.length >= 3 && (
+            <button type="button" onClick={() => askAssistant(trimmed)} className="mt-4 flex min-h-12 w-full items-center gap-3 border-b border-line py-2 text-left text-sm text-ink hover:bg-ivory">
+              <Sparkles className="h-4 w-4 shrink-0 text-gold" strokeWidth={1.5} aria-hidden />
+              <span className="min-w-0 truncate">
+                Ask ZIVAN: <span className="text-stone">“{trimmed}”</span>
+              </span>
+            </button>
+          )}
 
           {!trimmed && popular.length > 0 && (
             <div className="pt-6">

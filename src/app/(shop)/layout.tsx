@@ -1,9 +1,11 @@
 import { Suspense } from "react";
 import { PageViews } from "@/components/analytics/page-views";
+import { AssistantDialog } from "@/components/assistant/assistant-dialog";
 import { BagDrawer } from "@/components/bag/bag-drawer";
 import { AnnouncementBarSpace, LiveAnnouncementBar } from "@/components/site/announcement-bar";
 import { Footer } from "@/components/site/footer";
 import { Header } from "@/components/site/header";
+import { assistantEnabled } from "@/lib/assistant/provider";
 
 export default function ShopLayout({ children }: LayoutProps<"/">) {
   return (
@@ -14,7 +16,7 @@ export default function ShopLayout({ children }: LayoutProps<"/">) {
       <Suspense fallback={<AnnouncementBarSpace />}>
         <LiveAnnouncementBar />
       </Suspense>
-      <Header />
+      <Header assistant={assistantEnabled()} />
       <main id="main" className="flex-1">
         {children}
       </main>
@@ -23,6 +25,12 @@ export default function ShopLayout({ children }: LayoutProps<"/">) {
       <Suspense fallback={null}>
         <BagDrawer />
       </Suspense>
+      {/* The shopping assistant's panel; closes on navigation, so like the bag it waits for the request. */}
+      {assistantEnabled() && (
+        <Suspense fallback={null}>
+          <AssistantDialog />
+        </Suspense>
+      )}
       {/* Reads the address, so it waits for the request; the page shell does not. */}
       <Suspense fallback={null}>
         <PageViews />

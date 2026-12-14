@@ -75,6 +75,8 @@ export default defineConfig({
       WHATSAPP_OUTBOX_DIR: ".e2e-whatsapp",
       WHATSAPP_APP_SECRET: E2E_WHATSAPP_SECRET,
       WHATSAPP_VERIFY_TOKEN: E2E_WHATSAPP_VERIFY_TOKEN,
+      // The shopping assistant answers from a fixed script, so its tests need no model or key.
+      ASSISTANT_PROVIDER: "script",
     },
   },
 });
