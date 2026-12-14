@@ -14,6 +14,7 @@ import { ProductSkeleton } from "@/components/ui/skeletons";
 import { getCategory, getProduct, getProductParams, getRelated, getReviews, REVIEWS_SHOWN } from "@/lib/catalog";
 import { lines, productHref, type CatalogProduct } from "@/lib/catalog-types";
 import { ProductReviews, Stars } from "@/components/reviews/product-reviews";
+import { absoluteUrl } from "@/lib/seo";
 import { formatPKR } from "@/lib/money";
 import { getStoreSettings } from "@/lib/settings";
 import { daysText, shopperDelivery } from "@/lib/store-settings";
@@ -196,7 +197,7 @@ function ProductJsonLd({ product }: { product: CatalogProduct }) {
     description: product.description,
     material: product.material,
     brand: { "@type": "Brand", name: "ZIVAN" },
-    url: productHref(product),
+    url: absoluteUrl(productHref(product)),
     // Absolute photo URLs only (R2 in production); local development photos are relative.
     ...(product.photos?.length && photoUrl(product.photos[0].key, 1600).startsWith("http")
       ? { image: product.photos.slice(0, 4).map((ph) => photoUrl(ph.key, 1600)) }

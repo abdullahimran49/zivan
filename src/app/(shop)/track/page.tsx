@@ -5,6 +5,7 @@ import { TrackForm } from "@/components/exchanges/track-form";
 export const metadata: Metadata = {
   title: "Track your order",
   description: "See where your ZIVAN order is, or ask to exchange or return a piece.",
+  alternates: { canonical: "/track" },
 };
 
 export default function TrackPage() {

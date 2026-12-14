@@ -8,6 +8,7 @@ import { getStoreSettings } from "@/lib/settings";
 export const metadata: Metadata = {
   title: "Contact",
   description: "Message ZIVAN on WhatsApp about an order, sizing, gifting or exchanges.",
+  alternates: { canonical: "/contact" },
 };
 
 const quick = [
