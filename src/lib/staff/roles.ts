@@ -36,6 +36,10 @@ export const permissions = {
   "sales.view": ["OWNER", "MANAGER"],
   /** See customers' phone numbers. */
   "orders.contact": ["OWNER", "MANAGER"],
+  /** See the customer list and customer pages (phone numbers, addresses, order history), and add staff tags. */
+  "customers.view": ["OWNER", "MANAGER"],
+  /** Download the customer list, and answer a customer's request for a copy of their data or to delete it. */
+  "customers.privacy": ["OWNER"],
   /** See the shop's settings: shop info, delivery zones and fees, WhatsApp messages. */
   "settings.view": ["OWNER", "MANAGER"],
   /** Change shop info and delivery zones, fees and holds (they change what customers pay). */

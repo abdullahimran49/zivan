@@ -138,6 +138,12 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[id
               <div className="mt-4">
                 <CodToggle customerId={order.customer.id} blocked={order.customer.codBlocked} />
               </div>
+              {can(staff.role, "customers.view") && !order.customer.erasedAt && (
+                <Link href={`/admin/customers/${order.customer.id}`} className="mt-2 inline-flex min-h-11 items-center text-sm underline underline-offset-4">
+                  Customer page
+                </Link>
+              )}
+              {order.customer.erasedAt && <p className="mt-3 text-sm text-stone">This customer&rsquo;s details were erased at their request.</p>}
             </Card>
           )}
         </div>

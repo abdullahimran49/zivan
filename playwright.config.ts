@@ -40,8 +40,10 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   // Saving forms (an order, a piece) redirects after a database transaction; with every test running
-  // at once against one local database connection, that can take longer than the 5 s default.
-  expect: { timeout: 10_000 },
+  // at once, that can take longer than the 5 s default. Locally `prisma dev` serves one connection at a
+  // time to both projects, so a heavy page can queue for 10 s or more: wait longer there.
+  expect: { timeout: process.env.CI ? 10_000 : 30_000 },
+  timeout: process.env.CI ? 30_000 : 90_000,
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : [["list"], ["html", { open: "never" }]],
   use: {
     baseURL: `http://localhost:${PORT}`,
