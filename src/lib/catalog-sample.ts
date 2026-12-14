@@ -157,6 +157,24 @@ export const giftCollections = [
   { slug: "for-mum", name: "For mum", slugs: ["noor-drop-earrings", "seher-pendant", "sana-cuff", "inaya-kundan-set"] },
 ];
 
+/**
+ * Demo collections featured in each line's menu: hand-picked (slugs) or by rule. Staff replace these
+ * from the dashboard. Rules use the stored shape in src/lib/collections.ts (prices in paisa).
+ */
+export const menuCollections: {
+  slug: string;
+  name: string;
+  description: string;
+  line: "SILVER" | "FASHION";
+  slugs?: string[];
+  rule?: { line?: "SILVER" | "FASHION"; categorySlug?: string; minPriceMinor?: number; maxPriceMinor?: number; inStockOnly?: boolean };
+}[] = [
+  { slug: "bridal-silver", name: "Bridal Silver", line: "SILVER", description: "Sterling silver for the wedding day and every function around it.", slugs: ["noor-bridal-set", "noor-drop-earrings", "ayla-solitaire-ring", "seher-pendant"] },
+  { slug: "everyday-silver", name: "Everyday Silver", line: "SILVER", description: "Light sterling silver pieces under Rs 8,000, made to be worn every day.", rule: { line: "SILVER", maxPriceMinor: 800_000 } },
+  { slug: "gold-tones", name: "Gold Tones", line: "FASHION", description: "Warm 18k gold-plated pieces that layer and stack.", slugs: ["mehr-layered-chain", "zara-hoops", "sana-cuff", "rida-charm-necklace"] },
+  { slug: "under-rs-2000", name: "Under Rs 2,000", line: "FASHION", description: "Fashion jewelry under Rs 2,000, in stock now.", rule: { line: "FASHION", maxPriceMinor: 200_000, inStockOnly: true } },
+];
+
 /** Demo shoppers who leave the seeded reviews. */
 export const sampleReviewers = [
   { name: "Ayesha K.", city: "Lahore" },

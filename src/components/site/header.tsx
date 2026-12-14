@@ -16,16 +16,24 @@ type MenuLine = {
   key: Line;
   label: string;
   href: string;
-  collections: string[];
   feature: { title: string; shape: JewelShape };
 };
 
 const categories = ["Rings", "Necklaces", "Earrings", "Bracelets", "Anklets", "Sets"];
-const prices = ["Under Rs 3,000", "Under Rs 5,000", "Under Rs 10,000", "All prices"];
+/** Price bands the listings filter by (?price=, read by ListingView). */
+const prices = [
+  { label: "Under Rs 3,000", query: "?price=3000" },
+  { label: "Under Rs 5,000", query: "?price=5000" },
+  { label: "Under Rs 10,000", query: "?price=10000" },
+  { label: "All prices", query: "" },
+];
+
+export type MenuCollections = Record<Line, { name: string; slug: string }[]>;
+type MenuItem = { label: string; href: string };
 
 const menuLines: MenuLine[] = [
-  { key: "silver", label: "Silver", href: "/silver", collections: ["Everyday Silver", "Bridal Silver", "Zircon Edit", "Men's Silver"], feature: { title: "The Noor collection", shape: "earring" } },
-  { key: "fashion", label: "Fashion", href: "/fashion", collections: ["Gold Tones", "Layering Edit", "Statement Pieces", "Eid Edit"], feature: { title: "Layer it up", shape: "necklace" } },
+  { key: "silver", label: "Silver", href: "/silver", feature: { title: "The Noor collection", shape: "earring" } },
+  { key: "fashion", label: "Fashion", href: "/fashion", feature: { title: "Layer it up", shape: "necklace" } },
 ];
 
 const simpleLinks = [
@@ -36,9 +44,39 @@ const simpleLinks = [
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 
+const noCollections: MenuCollections = { silver: [], fashion: [] };
+let menuRequest: Promise<MenuCollections> | null = null;
+
+/**
+ * Featured collections, chosen by staff in the dashboard, from /api/menu: fetched the first time a
+ * menu opens, then kept for the visit. Not passed from the layout, so catalog edits do not re-render
+ * every page, and not fetched on every page view. null until loaded; empty lists if it fails.
+ */
+function useMenuCollections(wanted: boolean) {
+  const [collections, setCollections] = useState<MenuCollections | null>(null);
+  useEffect(() => {
+    if (!wanted) return;
+    let live = true;
+    menuRequest ??= fetch("/api/menu")
+      .then((r) => (r.ok ? (r.json() as Promise<MenuCollections>) : noCollections))
+      .then((m) => (Array.isArray(m?.silver) && Array.isArray(m?.fashion) ? m : noCollections))
+      .catch(() => {
+        menuRequest = null; // try again on the next page
+        return noCollections;
+      });
+    menuRequest.then((m) => live && setCollections(m));
+    return () => {
+      live = false;
+    };
+  }, [wanted]);
+  return collections;
+}
+
 export function Header() {
   const [open, setOpen] = useState<Line | null>(null);
   const [drawer, setDrawer] = useState(false);
+  const loaded = useMenuCollections(open !== null || drawer);
+  const collections = loaded ?? noCollections;
   const menuButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -156,9 +194,13 @@ export function Header() {
       {active && (
         <div className="absolute inset-x-0 top-full hidden border-b border-line bg-paper lg:block animate-fade-up">
           <div className="mx-auto grid max-w-[1440px] grid-cols-[1fr_1fr_1fr_1.4fr] gap-10 px-10 py-10">
-            <MenuColumn title="Categories" items={categories} base={active.href} />
-            <MenuColumn title="Collections" items={active.collections} base={`${active.href}/collections`} />
-            <MenuColumn title="Shop by price" items={prices} base={`${active.href}/price`} />
+            <MenuColumn title="Categories" items={categories.map((c) => ({ label: c, href: `${active.href}/${slug(c)}` }))} />
+            {collections[active.key].length > 0 || !loaded ? (
+              <MenuColumn title="Collections" items={collections[active.key].map((c) => ({ label: c.name, href: `/collections/${c.slug}` }))} />
+            ) : (
+              <MenuColumn title="Gifts" items={[{ label: "Gift edits", href: "/gifts" }, { label: "Sets", href: "/sets" }, { label: "New in", href: "/new" }]} />
+            )}
+            <MenuColumn title="Shop by price" items={prices.map((p) => ({ label: p.label, href: `${active.href}${p.query}` }))} />
             <Link href={active.href} className="group block">
               <JewelPlaceholder shape={active.feature.shape} line={active.key} label={active.feature.title} className="aspect-[16/10]" />
               <p className="mt-3 font-display text-xl text-ink">{active.feature.title}</p>
@@ -198,6 +240,20 @@ export function Header() {
                       </li>
                     ))}
                   </ul>
+                  {collections[l.key].length > 0 && (
+                    <>
+                      <p className="label mt-5 text-stone">Collections</p>
+                      <ul className="mt-3 space-y-3">
+                        {collections[l.key].map((c) => (
+                          <li key={c.slug}>
+                            <Link href={`/collections/${c.slug}`} className="text-sm text-ink" onClick={() => setDrawer(false)}>
+                              {c.name}
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
                 </details>
               ))}
               <ul className="mt-6 space-y-4">
@@ -249,15 +305,15 @@ function BagLink() {
   );
 }
 
-function MenuColumn({ title, items, base }: { title: string; items: string[]; base: string }) {
+function MenuColumn({ title, items }: { title: string; items: MenuItem[] }) {
   return (
     <div>
       <p className="label mb-5 text-stone">{title}</p>
       <ul className="space-y-3">
         {items.map((item) => (
-          <li key={item}>
-            <Link href={`${base}/${slug(item)}`} className="text-sm text-ink transition-colors hover:text-stone">
-              {item}
+          <li key={item.href}>
+            <Link href={item.href} className="text-sm text-ink transition-colors hover:text-stone">
+              {item.label}
             </Link>
           </li>
         ))}

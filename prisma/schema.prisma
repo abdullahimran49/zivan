@@ -149,6 +149,7 @@ model Collection {
   kind        CollectionKind      @default(MANUAL)
   rule        Json? // e.g. { "line": "SILVER", "categorySlug": "rings", "maxPriceMinor": 500000 }
   isFeatured  Boolean             @default(false)
+  line        ProductLine? // featured collections show in this line's menu and landing; null = both lines
   sortOrder   Int                 @default(0)
   products    CollectionProduct[]
   createdAt   DateTime            @default(now())

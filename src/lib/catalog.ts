@@ -14,6 +14,7 @@ import {
   type CatalogReview,
   type Line,
 } from "./catalog-types";
+import { isCollectionSlug, matchesRule, MAX_PIECES, MENU_LIMIT, parseRule, type CollectionRule } from "./collections";
 import { GIFT_EDITS, giftEdit, isCollectionEdit, piecesInBand } from "./gifts";
 import { buildIndex, PAGE_LIMIT, popularSearches, searchIndex, SUGGEST_LIMIT, type SearchDoc, type SearchSuggestion } from "./search";
 
@@ -26,7 +27,7 @@ import { buildIndex, PAGE_LIMIT, popularSearches, searchIndex, SUGGEST_LIMIT, ty
 export const CATALOG_TAG = "catalog";
 
 /** Most pieces a collection or gift page lists. */
-const MAX_LISTED = 200;
+const MAX_LISTED = MAX_PIECES;
 
 const LINE: Record<Line, ProductLine> = { silver: "SILVER", fashion: "FASHION" };
 const fromLine = (line: ProductLine): Line => (line === "SILVER" ? "silver" : "fashion");
@@ -116,22 +117,87 @@ export async function getProduct(line: string, category: string, slug: string) {
   return product && product.line === line && product.category === category ? product : null;
 }
 
-/** Products in a merchandised collection (e.g. "new-in", "bestsellers"), in its order. */
+/**
+ * Products in a collection, in its order. A hand-picked collection keeps the order staff set; a rule
+ * collection (e.g. "Silver, rings, under Rs 5,000") picks live pieces in merchandised order.
+ */
 export async function getCollection(slug: string, take = 4) {
   "use cache";
   cacheTag(CATALOG_TAG);
   cacheLife("hours");
+  const collection = await db.collection.findUnique({ where: { slug }, select: { kind: true, rule: true } });
+  if (!collection) return [];
+  return (await piecesOf(slug, collection)).slice(0, take);
+}
+
+async function piecesOf(slug: string, collection: { kind: string; rule: Prisma.JsonValue }) {
+  if (collection.kind === "RULE") {
+    const rule = parseRule(collection.rule);
+    return rule ? (await liveProducts()).map((l) => l.product).filter((p) => matchesRule(rule, p)).slice(0, MAX_PIECES) : [];
+  }
   const links = await db.collectionProduct.findMany({
     where: { collection: { slug }, product: visible },
     orderBy: { sortOrder: "asc" },
     select: { productId: true },
   });
   const ids = links.map((l) => l.productId);
-  const products = await load({ id: { in: ids } });
-  return ids
-    .map((id) => products.find((p) => p.id === id))
-    .filter((p): p is CatalogProduct => Boolean(p))
-    .slice(0, take);
+  const products = new Map((await load({ id: { in: ids } })).map((p) => [p.id, p]));
+  return ids.map((id) => products.get(id)).filter((p): p is CatalogProduct => Boolean(p));
+}
+
+/** A collection's public page: its name, words and live pieces, or null when there is no such collection. */
+export async function getCollectionListing(slug: string) {
+  "use cache";
+  cacheTag(CATALOG_TAG);
+  cacheLife("hours");
+  if (!isCollectionSlug(slug)) return null;
+  const c = await db.collection.findUnique({ where: { slug }, select: { name: true, slug: true, description: true, kind: true, rule: true, line: true } });
+  if (!c) return null;
+  return { name: c.name, slug: c.slug, description: c.description, line: c.line ? fromLine(c.line) : null, products: await piecesOf(slug, c) };
+}
+
+/** Addresses of every collection page, for prerendering. */
+export async function getCollectionSlugs() {
+  "use cache";
+  cacheTag(CATALOG_TAG);
+  cacheLife("hours");
+  return (await db.collection.findMany({ select: { slug: true }, orderBy: { sortOrder: "asc" } })).map((c) => c.slug);
+}
+
+export type MenuCollection = { name: string; slug: string };
+
+/** Featured collections per line, in the order staff set, leaving out any with nothing live in them. */
+export async function getMenuCollections(): Promise<Record<Line, MenuCollection[]>> {
+  "use cache";
+  cacheTag(CATALOG_TAG);
+  cacheLife("hours");
+  // One query: each featured collection with the lines of its live hand-picked pieces. This runs
+  // after every catalog edit, so it stays cheap; rule collections reuse the cached live list.
+  const featured = await db.collection.findMany({
+    where: { isFeatured: true },
+    orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+    select: { name: true, slug: true, kind: true, rule: true, line: true, products: { where: { product: visible }, select: { product: { select: { line: true } } } } },
+  });
+  const live = featured.some((c) => c.kind === "RULE") ? (await liveProducts()).map((l) => l.product) : [];
+  const menu: Record<Line, MenuCollection[]> = { silver: [], fashion: [] };
+  for (const c of featured) {
+    const rule = c.kind === "RULE" ? parseRule(c.rule) : null;
+    const lines = new Set(
+      c.kind === "RULE" ? (rule ? live.filter((p) => matchesRule(rule, p)).map((p) => p.line) : []) : c.products.map((p) => fromLine(p.product.line)),
+    );
+    for (const line of ["silver", "fashion"] as const) {
+      if (c.line && fromLine(c.line) !== line) continue;
+      // A collection for one line shows there if it has any live piece; one for both lines shows
+      // under each line it has pieces from.
+      if ((c.line ? lines.size > 0 : lines.has(line)) && menu[line].length < MENU_LIMIT) menu[line].push({ name: c.name, slug: c.slug });
+    }
+  }
+  return menu;
+}
+
+/** Live pieces a rule would pick right now, for the dashboard's preview. */
+export async function getRuleMatches(rule: CollectionRule) {
+  return (await liveProducts()).map((l) => l.product).filter((p) => matchesRule(rule, p));
 }
 
 /** "You may also like": same line, same category first. */

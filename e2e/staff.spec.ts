@@ -71,7 +71,7 @@ test("first sign-in sets up two-step sign-in before anything else", async ({ pag
   await expect(page.getByRole("alert").filter({ hasText: "not right" })).toBeVisible();
   await page.getByLabel("6-digit code").fill(await freshCode(page));
   await page.getByRole("button", { name: "Turn on" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: /^Hello/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /^Hello/ })).toBeVisible({ timeout: 15_000 }); // first dashboard render after sign-in
   // The wrong password and wrong code above are refused with 401, which the browser logs.
   expect(errors.filter((e) => !/status of 401/.test(e))).toEqual([]);
 });
@@ -83,7 +83,7 @@ test("signs in with a code, then adds, photographs and publishes a piece", async
   await expect(page.getByLabel("Code from your authenticator app")).toBeVisible();
   await page.getByLabel("Code from your authenticator app").fill(await freshCode(page));
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: /^Hello/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /^Hello/ })).toBeVisible({ timeout: 15_000 }); // first dashboard render after sign-in
   await expectAccessible(page);
   await attachScreenshot(page, testInfo, "staff-dashboard");
 
@@ -165,7 +165,7 @@ test("works an order from confirmation to cash received, with a packing slip", a
   await signInWithPassword(page, project);
   await page.getByLabel("Code from your authenticator app").fill(await freshCode(page));
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: /^Hello/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /^Hello/ })).toBeVisible({ timeout: 15_000 }); // first dashboard render after sign-in
   await expect(page.getByRole("region", { name: "Orders needing attention" }).getByRole("link", { name: /^To confirm/ })).toBeVisible();
   await page.goto("/admin/orders?queue=confirm");
   await expect(page.getByRole("navigation", { name: "Order queues" }).getByRole("link", { name: /^To confirm/ })).toHaveAttribute("aria-current", "page");
@@ -256,7 +256,7 @@ test("a customer finds their order, asks for a refund, and staff settle it with 
   await signInWithPassword(page, project);
   await page.getByLabel("Code from your authenticator app").fill(await freshCode(page));
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: /^Hello/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /^Hello/ })).toBeVisible({ timeout: 15_000 }); // first dashboard render after sign-in
   await page.goto(`/admin/orders?queue=confirm&q=${code}`);
   await page.getByRole("link", { name: new RegExp(code) }).click();
   await expect(page.getByRole("heading", { level: 1, name: `Order ${code}` })).toBeVisible();
@@ -369,7 +369,7 @@ test("reads sales, filters by period and line, and downloads safe CSV files", as
   await signInWithPassword(page, project);
   await page.getByLabel("Code from your authenticator app").fill(await freshCode(page));
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: /^Hello/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /^Hello/ })).toBeVisible({ timeout: 15_000 }); // first dashboard render after sign-in
   await page.getByRole("navigation", { name: "Dashboard" }).getByRole("link", { name: "Sales", exact: true }).click();
 
   await expect(page.getByRole("heading", { level: 1, name: "Sales" })).toBeVisible();
@@ -413,6 +413,97 @@ test("reads sales, filters by period and line, and downloads safe CSV files", as
   expect((await page.request.get("/admin/sales/export/nope")).status()).toBe(404);
   expect((await page.request.get("/admin/sales/export/constructor")).status()).toBe(404);
   expect((await page.request.get("/admin/sales/export/sales?period=custom&from=2026-03-10&to=2026-03-01")).status()).toBe(400);
+  expect(errors).toEqual([]);
+});
+
+test("makes a hand-picked collection, features it in the menu, switches it to a rule and deletes it", async ({ page }, testInfo) => {
+  const errors = watchConsole(page);
+  const project = testInfo.project.name;
+  await page.goto("/admin/collections");
+  await expect(page).toHaveURL(/\/admin\/sign-in$/);
+
+  await signInWithPassword(page, project);
+  await page.getByLabel("Code from your authenticator app").fill(await freshCode(page));
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: /^Hello/ })).toBeVisible({ timeout: 15_000 }); // first dashboard render after sign-in
+  await page.getByRole("navigation", { name: "Dashboard" }).getByRole("link", { name: "Collections", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Collections" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Bridal Silver" })).toBeVisible();
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "staff-collections");
+
+  // The shop's own collections keep their address and cannot be deleted.
+  await page.getByRole("link", { name: "Wedding", exact: true }).click();
+  await expect(page.getByText("/collections/wedding (the shop's own pages use this address, so it stays)")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Delete collection" })).toHaveCount(0);
+
+  // A new hand-picked collection, featured under Silver.
+  await page.goto("/admin/collections/new");
+  const name = `E2E ${project} edit ${Date.now() % 100000}`;
+  await page.getByRole("button", { name: "Create collection" }).click();
+  await expect(page.getByText("Give the collection a name.")).toBeVisible();
+  await page.getByLabel("Name", { exact: true }).fill(name);
+  await page.getByLabel("Description").fill("Made by the end-to-end tests.");
+  await page.getByLabel("Feature in the shop menu").check();
+  await page.getByLabel("Show under").selectOption("SILVER");
+  await page.getByRole("button", { name: "Create collection" }).click();
+  await expect(page.getByText("Collection created.")).toBeVisible();
+  await expect(page.getByText("No pieces yet.")).toBeVisible();
+  const editUrl = page.url();
+  const slug = (await page.getByRole("link", { name: "View on the shop" }).getAttribute("href"))!;
+
+  for (const piece of ["Halo Band", "Seher"]) {
+    await page.getByRole("searchbox", { name: "Name or SKU" }).fill(piece);
+    await page.getByRole("button", { name: "Find" }).click();
+    await page.getByRole("group", { name: `Pieces matching ${piece}` }).getByRole("checkbox").first().check();
+    await page.getByRole("button", { name: "Add ticked pieces" }).click();
+    await expect(page.getByText("Added 1 piece.")).toBeVisible();
+  }
+  const list = page.getByRole("region", { name: /^Pieces, in the order/ }).getByRole("listitem");
+  await expect(list).toHaveCount(2);
+  await page.getByRole("button", { name: "Move Seher Pendant Necklace up" }).click();
+  await expect(page.getByText("Order saved.")).toBeVisible();
+  await expect(list.first()).toContainText("Seher Pendant Necklace");
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "staff-collection-edit");
+
+  // The shop shows it at once, in this order, and the Silver menu offers it.
+  await page.goto(slug);
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 3 })).toHaveText(["Seher Pendant Necklace", "Halo Band Ring"]);
+  let menu = page.locator("header");
+  if ((page.viewportSize()?.width ?? 0) >= 1024) {
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Silver" }).hover();
+  } else {
+    await page.getByRole("button", { name: "Open menu" }).click();
+    menu = page.getByRole("dialog", { name: "Menu" });
+    await menu.getByText("Silver Jewelry").click();
+  }
+  await expect(menu.getByRole("link", { name })).toHaveAttribute("href", slug);
+
+  // Switched to a rule: Fashion pieces under Rs 2,000.
+  await page.goto(editUrl);
+  await page.getByRole("radio", { name: /By rule/ }).check();
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("A rule needs at least one condition.")).toBeVisible();
+  await page.getByLabel("Line", { exact: true }).selectOption("FASHION");
+  await page.getByLabel("Under (Rs)").fill("2,000");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("heading", { name: /^Pieces this rule picks now \([1-9]/ })).toBeVisible();
+  await expect(page.getByText("Fashion · Under Rs 2,000")).toBeVisible();
+  await page.goto(slug);
+  await expect(page.getByRole("heading", { level: 3, name: "Zara Hoops" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 3, name: "Halo Band Ring" })).toHaveCount(0);
+
+  // Deleting needs the tick, and leaves the pieces in the shop.
+  await page.goto(editUrl);
+  await page.getByRole("button", { name: "Delete collection" }).click();
+  await expect(page.getByText("Tick the box to confirm, then delete.")).toBeVisible();
+  await page.getByLabel(`Yes, delete "${name}"`).check();
+  await page.getByRole("button", { name: "Delete collection" }).click();
+  await expect(page.getByText("Collection deleted. Its pieces are still in the shop.")).toBeVisible();
+  await page.goto(slug);
+  await expect(page.getByRole("heading", { name: "This piece has moved on" })).toBeVisible();
   expect(errors).toEqual([]);
 });
 

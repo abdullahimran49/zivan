@@ -22,15 +22,32 @@ const prices = [
 ] as const;
 type Price = (typeof prices)[number]["value"];
 
+const isPrice = (v: string | null): v is Price => prices.some((p) => p.value === v);
+
 /**
- * Filters and sort for a listing. Mockup state is local; when the catalog moves to the database
- * these move into the URL (?price=&sort=) so filtered views can be shared and indexed.
+ * Filters and sort for a listing. The price band is kept in the address (?price=5000), so the
+ * menu's price links open pre-filtered and a filtered view can be shared. It is read after the page
+ * loads (the listing itself is cached and the same for every visitor).
  */
 export function ListingView({ products }: { products: CatalogProduct[] }) {
   const [sort, setSort] = useState<Sort>("featured");
   const [price, setPrice] = useState<Price>("any");
   const [inStock, setInStock] = useState(false);
   const [sheet, setSheet] = useState(false);
+
+  useEffect(() => {
+    const fromUrl = new URLSearchParams(window.location.search).get("price");
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the address is only readable after hydration
+    if (isPrice(fromUrl)) setPrice(fromUrl);
+  }, []);
+
+  const choosePrice = (value: Price) => {
+    setPrice(value);
+    const url = new URL(window.location.href);
+    if (value === "any") url.searchParams.delete("price");
+    else url.searchParams.set("price", value);
+    window.history.replaceState(window.history.state, "", url);
+  };
 
   const shown = useMemo(() => {
     const max = prices.find((p) => p.value === price)!.max;
@@ -44,13 +61,13 @@ export function ListingView({ products }: { products: CatalogProduct[] }) {
 
   const active = (price !== "any" ? 1 : 0) + (inStock ? 1 : 0);
   const reset = () => {
-    setPrice("any");
+    choosePrice("any");
     setInStock(false);
   };
   const count = `${shown.length} ${shown.length === 1 ? "piece" : "pieces"}`;
 
   const filters = (
-    <Filters price={price} setPrice={setPrice} inStock={inStock} setInStock={setInStock} />
+    <Filters price={price} setPrice={choosePrice} inStock={inStock} setInStock={setInStock} />
   );
 
   return (

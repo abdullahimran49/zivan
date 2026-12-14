@@ -7,13 +7,14 @@
  * Refuses to touch a Neon database unless SEED_ALLOW_REMOTE=1, so production is never filled with demo data.
  */
 import { config } from "dotenv";
-import { PrismaClient, type ProductLine } from "../src/generated/prisma/client";
+import { Prisma, PrismaClient, type ProductLine } from "../src/generated/prisma/client";
 import { adapterFor } from "../src/lib/db-adapter";
 import { categories, type Line } from "../src/lib/catalog-types";
 import {
   bestsellerSlugs,
   categoryDescriptions,
   giftCollections,
+  menuCollections,
   materials,
   newInSlugs,
   products,
@@ -127,16 +128,31 @@ async function main() {
 
   // Merchandised collections behind the home page rows.
   const collections = [
-    { slug: "new-in", name: "New in", slugs: newInSlugs, featured: true },
-    { slug: "bestsellers", name: "Bestsellers", slugs: bestsellerSlugs, featured: true },
+    { slug: "new-in", name: "New in", slugs: newInSlugs, featured: false },
+    { slug: "bestsellers", name: "Bestsellers", slugs: bestsellerSlugs, featured: false },
     // Gift edits for occasions and recipients (src/lib/gifts.ts); the shop curates these.
     ...giftCollections.map((g) => ({ ...g, featured: false })),
+    // Featured in the menus (header Collections column).
+    ...menuCollections.map((m) => ({ ...m, slugs: m.slugs ?? [], featured: true })),
   ];
+  const fields = (c: (typeof collections)[number]) => {
+    const extra = c as { description?: string; line?: "SILVER" | "FASHION"; rule?: object };
+    return {
+      name: c.name,
+      isFeatured: c.featured,
+      description: extra.description ?? "",
+      line: extra.line ?? null,
+      kind: extra.rule ? ("RULE" as const) : ("MANUAL" as const),
+      rule: extra.rule ?? Prisma.DbNull,
+    };
+  };
+  // Collections an interrupted end-to-end run made and could not delete would crowd the menus.
+  await db.collection.deleteMany({ where: { slug: { startsWith: "e2e-" } } });
   for (const [i, c] of collections.entries()) {
     const row = await db.collection.upsert({
       where: { slug: c.slug },
-      update: { name: c.name, isFeatured: c.featured, sortOrder: i },
-      create: { slug: c.slug, name: c.name, isFeatured: c.featured, sortOrder: i },
+      update: { ...fields(c), sortOrder: i },
+      create: { slug: c.slug, ...fields(c), sortOrder: i },
     });
     await db.collectionProduct.deleteMany({ where: { collectionId: row.id } });
     await db.collectionProduct.createMany({

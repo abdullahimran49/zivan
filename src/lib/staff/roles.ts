@@ -18,6 +18,8 @@ export const permissions = {
   "catalog.publish": ["OWNER", "MANAGER"],
   /** See and edit the private cost price used for margins. */
   "catalog.cost": ["OWNER", "MANAGER"],
+  /** Create, arrange and delete collections, and choose what the shop's menus feature. */
+  "catalog.collections": ["OWNER", "MANAGER"],
   /** Set the daily silver rate. */
   "silver.set": ["OWNER", "MANAGER"],
   /** See orders and print packing slips. */

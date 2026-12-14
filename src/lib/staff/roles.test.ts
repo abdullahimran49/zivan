@@ -5,6 +5,8 @@ describe("staff roles", () => {
   it("lets only Owners and Managers see sales and costs", () => {
     expect(roles.filter((r) => can(r, "sales.view"))).toEqual(["OWNER", "MANAGER"]);
     expect(roles.filter((r) => can(r, "catalog.cost"))).toEqual(["OWNER", "MANAGER"]);
+    // Collections change the live shop and its menus, like publishing does.
+    expect(roles.filter((r) => can(r, "catalog.collections"))).toEqual(["OWNER", "MANAGER"]);
   });
 
   it("keeps phone numbers from Packers and staff management with Owners", () => {
