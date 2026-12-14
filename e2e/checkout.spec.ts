@@ -165,3 +165,12 @@ test.describe("Hold release job", () => {
     expect((await request.get("/api/cron/release-holds", { headers: { authorization: "Bearer " } })).status()).toBe(401);
   });
 });
+
+test.describe("Health check", () => {
+  test("answers 200 with nothing but ok, never cached", async ({ request }) => {
+    const res = await request.get("/api/health");
+    expect(res.status()).toBe(200);
+    expect(res.headers()["cache-control"]).toContain("no-store");
+    expect(await res.json()).toEqual({ ok: true });
+  });
+});
