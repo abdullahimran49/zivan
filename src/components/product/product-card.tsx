@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { Heart } from "lucide-react";
 import { JewelPlaceholder } from "@/components/ui/jewel-placeholder";
+import { WishlistButton } from "@/components/wishlist/wishlist-button";
 import { ProductPhoto } from "./photo";
 import { formatPKR } from "@/lib/money";
 import { lines, productHref, type CatalogProduct } from "@/lib/catalog-types";
@@ -47,13 +47,7 @@ export function ProductCard({ product }: { product: CatalogProduct }) {
           </p>
         </div>
       </Link>
-      <button
-        type="button"
-        aria-label={`Add ${product.name} to wishlist`}
-        className="absolute right-0 top-0 flex h-11 w-11 items-center justify-center text-ink transition-colors hover:text-stone"
-      >
-        <Heart className="h-[18px] w-[18px]" strokeWidth={1.25} aria-hidden />
-      </button>
+      <WishlistButton productId={product.id} name={product.name} className="absolute right-0 top-0 h-11 w-11" />
     </article>
   );
 }

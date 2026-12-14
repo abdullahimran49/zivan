@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { Heart, MessageCircle } from "lucide-react";
+import { MessageCircle } from "lucide-react";
+import { WishlistButton } from "@/components/wishlist/wishlist-button";
 import { track } from "@/components/analytics/track";
 import { updateBag } from "@/components/bag/bag-store";
 import { addToBag, itemCount, MAX_PER_LINE } from "@/lib/bag";
@@ -23,7 +24,6 @@ export function PurchasePanel({ product }: Props) {
   const [size, setSize] = useState<string | null>(null);
   const [error, setError] = useState(false);
   const [status, setStatus] = useState("");
-  const [saved, setSaved] = useState(false);
   const [showBar, setShowBar] = useState(false);
   const mainButton = useRef<HTMLButtonElement>(null);
 
@@ -151,15 +151,7 @@ export function PurchasePanel({ product }: Props) {
         >
           {soldOut ? "Sold out" : "Add to bag"}
         </button>
-        <button
-          type="button"
-          onClick={() => setSaved((v) => !v)}
-          aria-pressed={saved}
-          aria-label={saved ? `Remove ${name} from wishlist` : `Add ${name} to wishlist`}
-          className="flex h-13 w-13 items-center justify-center border border-line text-ink transition-colors hover:border-ink"
-        >
-          <Heart className={`h-5 w-5 ${saved ? "fill-ink" : ""}`} strokeWidth={1.25} aria-hidden />
-        </button>
+        <WishlistButton productId={product.id} name={name} className="h-13 w-13 shrink-0 border border-line hover:border-ink" iconClassName="h-5 w-5" />
       </div>
 
       {soldOut ? (

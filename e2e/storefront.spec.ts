@@ -15,7 +15,8 @@ test.describe("Home", () => {
     await page.goto("/");
     await page.getByLabel("Email address").fill("test@example.com");
     await page.getByRole("button", { name: "Subscribe" }).click();
-    await expect(page.getByRole("status")).toContainText("Thank you");
+    // The page has other status lines too (the wishlist announcer), so find this one by its words.
+    await expect(page.getByRole("status").filter({ hasText: "Thank you" })).toBeVisible();
     expect(page.url()).not.toContain("example.com");
   });
 
