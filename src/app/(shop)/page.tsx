@@ -6,7 +6,8 @@ import { NewsletterForm } from "@/components/site/newsletter-form";
 import { ButtonLink } from "@/components/ui/button-link";
 import { SectionHeading } from "@/components/ui/section-heading";
 import { JewelPlaceholder } from "@/components/ui/jewel-placeholder";
-import { bestsellers, categories, lines, newIn, priceBands } from "@/lib/catalog-sample";
+import { getCollection } from "@/lib/catalog";
+import { categories, lines, priceBands } from "@/lib/catalog-types";
 
 const trust = [
   { icon: Gem, title: "Certified 925 silver", text: "Stamped and carded" },
@@ -17,7 +18,8 @@ const trust = [
 
 const occasions = ["Eid", "Wedding", "Birthday", "Anniversary", "For her", "For him"];
 
-export default function HomePage() {
+export default async function HomePage() {
+  const [newIn, bestsellers] = await Promise.all([getCollection("new-in"), getCollection("bestsellers")]);
   return (
     <>
       <Hero />

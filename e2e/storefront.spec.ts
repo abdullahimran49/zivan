@@ -48,6 +48,11 @@ test.describe("Listing", () => {
     await page.goto("/silver");
     await expect(page.getByRole("heading", { level: 1, name: "Silver Jewelry" })).toBeVisible();
     await expect(page.getByText("8 pieces")).toBeVisible();
+    // Product photos fill their 4:5 frame (regression: the placeholder once collapsed to its drawing's height).
+    const photo = page.getByRole("img", { name: "Halo Band Ring, product photo" });
+    const [frame, image] = await Promise.all([photo.locator("..").boundingBox(), photo.boundingBox()]);
+    expect(Math.round(image!.height)).toBe(Math.round(frame!.height));
+    expect(frame!.height / frame!.width).toBeCloseTo(1.25, 1);
     await expectAccessible(page);
     await attachScreenshot(page, testInfo, "listing");
     expect(errors).toEqual([]);
@@ -92,6 +97,11 @@ test.describe("Product", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Halo Band Ring" })).toBeVisible();
     const jsonLd = JSON.parse((await page.locator('script[type="application/ld+json"]').textContent()) ?? "{}");
     expect(jsonLd.offers).toMatchObject({ priceCurrency: "PKR", price: "4950" });
+    // Rating and reviews are read from the seeded database, not hard-coded.
+    expect(jsonLd.aggregateRating).toMatchObject({ ratingValue: 4.8, reviewCount: 23 });
+    await expect(page.getByRole("heading", { name: "4.8 out of 5" })).toBeVisible();
+    await expect(page.getByRole("list", { name: "Latest reviews" }).getByRole("listitem")).toHaveCount(3);
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /\/silver\/rings\/halo-band-ring$/);
     await expectAccessible(page);
     await attachScreenshot(page, testInfo, "product");
     expect(errors).toEqual([]);
@@ -119,5 +129,12 @@ test.describe("Product", () => {
   test("unknown products show the branded 404 page", async ({ page }) => {
     await page.goto("/silver/rings/not-a-real-piece");
     await expect(page.getByRole("heading", { name: "This piece has moved on" })).toBeVisible();
+  });
+
+  test("a real product under the wrong line or category is not found", async ({ page }) => {
+    await page.goto("/fashion/rings/halo-band-ring");
+    await expect(page.getByRole("heading", { name: "This piece has moved on" })).toBeVisible();
+    // A streamed not-found keeps HTTP 200, so Next marks it noindex to keep it out of search results.
+    await expect(page.locator('meta[name="robots"][content*="noindex"]').first()).toBeAttached();
   });
 });

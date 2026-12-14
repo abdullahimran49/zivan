@@ -41,3 +41,6 @@ Read the matching guide in `node_modules/next/dist/docs/` before using a Next.js
 - `npm run test:e2e` — end-to-end and accessibility tests (Playwright + axe) at 375 px and 1440 px; builds first. Full-page screenshots are attached to `playwright-report/`
 - CI (`.github/workflows/ci.yml`) runs all of the above on every pull request and push to `main`. Work on a branch, one pull request per feature
 - `npx prisma validate` / `npx prisma migrate dev` — database schema
+- Local database: `npx prisma dev` (instance `zivan`); copy the URLs it prints into `.env.local` with `DATABASE_POOL_MAX=1` (see `.env.example`). Then `npx prisma migrate dev` and `npx prisma db seed` (demo catalog, repeatable, refuses Neon unless `SEED_ALLOW_REMOTE=1`)
+- The storefront reads the catalog only through `src/lib/catalog.ts` (cached, tag `catalog`). Any admin write to catalog data must call `updateTag(CATALOG_TAG)`
+- Vercel build command: `npm run build:vercel` (applies migrations, then builds)

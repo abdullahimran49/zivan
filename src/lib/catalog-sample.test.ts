@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { bestsellers, categories, findProduct, newIn, productHref, products, relatedTo } from "./catalog-sample";
+import { averageRating, categories, materialLine } from "./catalog-types";
+import { bestsellerSlugs, categoryDescriptions, materials, newInSlugs, products, ratingsFor } from "./catalog-sample";
 
-describe("sample catalog integrity", () => {
+describe("demo catalog integrity (seed source)", () => {
   it("has unique slugs", () => {
     const slugs = products.map((p) => p.slug);
     expect(new Set(slugs).size).toBe(slugs.length);
@@ -17,9 +18,10 @@ describe("sample catalog integrity", () => {
     }
   });
 
-  it("puts every product in a known category", () => {
+  it("puts every product in a known category, and every category has an intro", () => {
     const known = new Set(categories.map((c) => c.slug));
     for (const p of products) expect(known.has(p.category), p.slug).toBe(true);
+    for (const c of categories) expect(categoryDescriptions[c.slug], c.slug).toBeTruthy();
   });
 
   it("keeps sized stock equal to the sum of its sizes", () => {
@@ -35,33 +37,29 @@ describe("sample catalog integrity", () => {
     }
   });
 
-  it("does not badge sold-out pieces as low stock", () => {
-    for (const p of products.filter((x) => x.badge === "Low stock")) expect(p.stock, p.slug).toBeGreaterThan(0);
+  it("maps every material line to structured fields that read back the same", () => {
+    for (const p of products) {
+      const m = materials[p.material];
+      expect(m, p.slug).toBeDefined();
+      expect(materialLine(m), p.slug).toBe(p.material);
+    }
+  });
+
+  it("lists only real products in the home page collections, four each", () => {
+    const slugs = new Set(products.map((p) => p.slug));
+    expect(newInSlugs).toHaveLength(4);
+    expect(bestsellerSlugs).toHaveLength(4);
+    for (const s of [...newInSlugs, ...bestsellerSlugs]) expect(slugs.has(s), s).toBe(true);
   });
 });
 
-describe("catalog helpers", () => {
-  it("finds a product only under its own line and category", () => {
-    expect(findProduct("silver", "rings", "halo-band-ring")?.name).toBe("Halo Band Ring");
-    expect(findProduct("fashion", "rings", "halo-band-ring")).toBeUndefined();
-    expect(findProduct("silver", "earrings", "halo-band-ring")).toBeUndefined();
-  });
-
-  it("builds product links as /line/category/slug", () => {
-    expect(productHref({ line: "silver", category: "rings", slug: "halo-band-ring" })).toBe("/silver/rings/halo-band-ring");
-  });
-
-  it("suggests related pieces from the same line, same category first, never the product itself", () => {
-    const halo = findProduct("silver", "rings", "halo-band-ring")!;
-    const related = relatedTo(halo);
-    expect(related).toHaveLength(4);
-    expect(related.every((p) => p.line === "silver" && p.slug !== halo.slug)).toBe(true);
-    expect(related[0].category).toBe("rings");
-  });
-
-  it("fills the home page rows with four products each", () => {
-    expect(newIn).toHaveLength(4);
-    expect(bestsellers).toHaveLength(4);
-    expect(bestsellers.every(Boolean)).toBe(true);
+describe("ratingsFor", () => {
+  it("returns whole stars from 1 to 5 whose average matches the target", () => {
+    for (const p of products.filter((x) => x.rating && x.reviewCount)) {
+      const stars = ratingsFor(p.rating!, p.reviewCount!);
+      expect(stars, p.slug).toHaveLength(p.reviewCount!);
+      expect(stars.every((s) => Number.isInteger(s) && s >= 1 && s <= 5), p.slug).toBe(true);
+      expect(Math.abs(averageRating(stars)! - p.rating!), p.slug).toBeLessThanOrEqual(0.1);
+    }
   });
 });

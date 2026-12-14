@@ -2,10 +2,10 @@ import Link from "next/link";
 import { Heart } from "lucide-react";
 import { JewelPlaceholder } from "@/components/ui/jewel-placeholder";
 import { formatPKR } from "@/lib/money";
-import { lines, productHref, type SampleProduct } from "@/lib/catalog-sample";
+import { lines, productHref, type CatalogProduct } from "@/lib/catalog-types";
 
 /** Packshot by default, worn shot on hover. Name, material line, price, badge, wishlist. */
-export function ProductCard({ product }: { product: SampleProduct }) {
+export function ProductCard({ product }: { product: CatalogProduct }) {
   const soldOut = product.stock === 0;
   const badge = soldOut ? "Sold out" : product.badge;
   return (

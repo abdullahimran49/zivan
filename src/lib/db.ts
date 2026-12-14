@@ -1,14 +1,13 @@
 import "server-only";
-import { PrismaNeon } from "@prisma/adapter-neon";
 import { PrismaClient } from "@/generated/prisma/client";
+import { adapterFor } from "./db-adapter";
 
-// One PrismaClient per server process (and one across dev hot reloads).
 const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 
 function createClient() {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) throw new Error("DATABASE_URL is not set");
-  return new PrismaClient({ adapter: new PrismaNeon({ connectionString }) });
+  return new PrismaClient({ adapter: adapterFor(connectionString) });
 }
 
 export const db = globalForPrisma.prisma ?? createClient();

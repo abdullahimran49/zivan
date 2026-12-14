@@ -33,10 +33,11 @@ enum PricingMode {
 model Category {
   id        String      @id @default(cuid())
   line      ProductLine
-  name      String
-  slug      String
-  sortOrder Int         @default(0)
-  products  Product[]
+  name        String
+  slug        String
+  description String      @default("") // one line under the listing title
+  sortOrder   Int         @default(0)
+  products    Product[]
   createdAt DateTime    @default(now())
   updatedAt DateTime    @updatedAt
 
@@ -53,6 +54,7 @@ model Product {
   description String        @default("")
   status      ProductStatus @default(DRAFT)
   publishAt   DateTime? // for SCHEDULED
+  sortOrder   Int           @default(0) // merchandised "Featured" order, lowest first
 
   // Materials shown to shoppers
   metal      String? // e.g. "925 Sterling Silver", "Brass", "Stainless steel"
@@ -75,6 +77,7 @@ model Product {
   collections CollectionProduct[]
   reviews     Review[]
   orderItems  OrderItem[]
+  wishlisted  WishlistItem[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -209,6 +212,7 @@ model Address {
 model WishlistItem {
   customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
   customerId String
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
   productId  String
   createdAt  DateTime @default(now())
 
@@ -278,11 +282,13 @@ model Order {
   shipments Shipment[]
   history   OrderStatusChange[]
   exchanges Exchange[]
+  reviews   Review[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([status, createdAt])
+  @@index([createdAt])
   @@index([customerId])
 }
 
@@ -416,6 +422,9 @@ model Review {
   productId  String
   customer   Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
   customerId String?
+  /// The order the reviewer bought this piece in. Only order-linked reviews are shown as "verified".
+  order      Order?    @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  orderId    String?
   rating     Int // 1-5
   title      String?
   body       String

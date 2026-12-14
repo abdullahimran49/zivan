@@ -1,4 +1,4 @@
-import type { JewelShape, Line } from "@/lib/catalog-sample";
+import type { JewelShape, Line } from "@/lib/catalog-types";
 
 /**
  * Stand-in for product photography in design mockups. A fine line drawing on the line's
@@ -20,8 +20,12 @@ export function JewelPlaceholder({
   const bg = line === "silver" ? (worn ? "bg-mist" : "bg-ivory") : worn ? "bg-sand-deep" : "bg-sand";
   const stroke = line === "silver" ? "var(--color-steel)" : "var(--color-gold)";
 
+  // Callers may position it absolutely (e.g. stacked packshot and worn shot); otherwise it is the
+  // positioning context for the "Worn shot" label. Never both: `relative` would override `absolute`.
+  const position = /(^|\s)(absolute|fixed)(\s|$)/.test(className) ? "" : "relative";
+
   return (
-    <div role="img" aria-label={label} className={`relative flex items-center justify-center overflow-hidden ${bg} ${className}`}>
+    <div role="img" aria-label={label} className={`${position} flex items-center justify-center overflow-hidden ${bg} ${className}`}>
       <svg viewBox="0 0 120 120" className={worn ? "h-[62%] w-[62%] opacity-80" : "h-[46%] w-[46%]"} fill="none" stroke={stroke} strokeWidth="1.1" strokeLinecap="round">
         {shape === "ring" && (
           <>

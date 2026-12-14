@@ -1,12 +1,10 @@
 /**
- * Sample catalog for design mockups only. Replaced by database queries once Neon is connected
- * and real products and photos arrive. Prices are integer paisa, weights integer milligrams.
+ * Demo catalog that `prisma/seed.ts` loads into development, CI and preview databases.
+ * The storefront never reads this file: it reads the database through `catalog.ts`.
+ * Replace with the client's real products before launch. Prices are integer paisa, weights integer milligrams.
  */
+import type { JewelShape, Line } from "./catalog-types";
 import { rupees } from "./money";
-
-export type Line = "silver" | "fashion";
-
-export type JewelShape = "ring" | "earring" | "necklace" | "bracelet" | "anklet" | "set";
 
 export type SampleProduct = {
   slug: string;
@@ -31,38 +29,28 @@ export type SampleProduct = {
   age: number;
 };
 
-export const lines: Record<Line, { name: string; short: string; href: string; tagline: string }> = {
-  silver: {
-    name: "Silver Jewelry",
-    short: "Silver",
-    href: "/silver",
-    tagline: "925 sterling silver, made to last a lifetime",
-  },
-  fashion: {
-    name: "Fashion Jewelry",
-    short: "Fashion",
-    href: "/fashion",
-    tagline: "Gold-plated pieces for every outfit and occasion",
-  },
+/** One-line intro shown under each category title. */
+export const categoryDescriptions: Record<string, string> = {
+  rings: "Bands, solitaires and stacks, in sizes 6 to 10.",
+  necklaces: "Pendants and chains, each with an extender for the perfect length.",
+  earrings: "Studs, hoops and drops for every day and every occasion.",
+  bracelets: "Cuffs and chains that sit well alone or stacked.",
+  anklets: "Fine chains and ghungroo, made for summer and mehndi.",
+  sets: "Matching pieces, boxed and ready to give.",
 };
 
-export const isLine = (value: string): value is Line => value === "silver" || value === "fashion";
-
-export const categories: { name: string; slug: string; shape: JewelShape }[] = [
-  { name: "Rings", slug: "rings", shape: "ring" },
-  { name: "Necklaces", slug: "necklaces", shape: "necklace" },
-  { name: "Earrings", slug: "earrings", shape: "earring" },
-  { name: "Bracelets", slug: "bracelets", shape: "bracelet" },
-  { name: "Anklets", slug: "anklets", shape: "anklet" },
-  { name: "Sets", slug: "sets", shape: "set" },
-];
-
-export const priceBands = [
-  { label: "Under Rs 3,000", maxMinor: rupees(3000) },
-  { label: "Under Rs 5,000", maxMinor: rupees(5000) },
-  { label: "Under Rs 10,000", maxMinor: rupees(10000) },
-  { label: "Luxury gifts", maxMinor: undefined },
-];
+/** Structured material fields behind each sample material line (see `materialLine`). */
+export const materials: Record<string, { metal: string; purity?: string; plating?: string; stone?: string; nickelFree?: boolean }> = {
+  "925 Sterling Silver": { metal: "925 Sterling Silver", purity: "925" },
+  "Rhodium-plated 925 sterling silver": { metal: "925 Sterling Silver", purity: "925", plating: "Rhodium" },
+  "925 Sterling Silver, zircon": { metal: "925 Sterling Silver", purity: "925", stone: "Zircon" },
+  "18k gold-plated brass, nickel-free": { metal: "Brass", plating: "18k gold", nickelFree: true },
+  "18k gold-plated brass": { metal: "Brass", plating: "18k gold" },
+  "Gold-plated stainless steel": { metal: "Stainless steel", plating: "Gold" },
+  "Oxidised alloy, nickel-free": { metal: "Oxidised alloy", nickelFree: true },
+  "Gold-plated alloy, kundan stones": { metal: "Alloy", plating: "Gold", stone: "Kundan stones" },
+  "Gold-plated brass, shell pearl": { metal: "Brass", plating: "Gold", stone: "Shell pearl" },
+};
 
 const ringSizes = (soldOut: string[] = []) =>
   ["6", "7", "8", "9", "10"].map((label) => ({ label, stock: soldOut.includes(label) ? 0 : 3 }));
@@ -75,7 +63,7 @@ export const products: SampleProduct[] = [
     description: "A slim, softly domed band with a high polish. Made to be stacked or worn alone, every day.",
   },
   {
-    slug: "noor-drop-earrings", name: "Noor Drop Earrings", line: "silver", category: "earrings", material: "925 Sterling Silver, rhodium",
+    slug: "noor-drop-earrings", name: "Noor Drop Earrings", line: "silver", category: "earrings", material: "Rhodium-plated 925 sterling silver",
     priceMinor: rupees(6450), badge: "Bestseller", shape: "earring", stock: 20, weightMg: 4100, age: 6, rating: 4.9, reviewCount: 58,
     description: "Teardrop earrings that catch the light as you move. Rhodium plated to keep their shine.",
   },
@@ -151,25 +139,40 @@ export const products: SampleProduct[] = [
   },
 ];
 
-export const newIn = products.filter((p) => p.badge === "New").slice(0, 4);
-export const bestsellers = ["noor-drop-earrings", "laila-stack-rings", "rawan-cuff", "mehr-layered-chain"].map(
-  (slug) => products.find((p) => p.slug === slug)!,
-);
+/** Manual collections behind the home page rows, in display order. */
+export const newInSlugs = products
+  .filter((p) => p.badge === "New")
+  .sort((a, b) => a.age - b.age)
+  .map((p) => p.slug);
+export const bestsellerSlugs = ["noor-drop-earrings", "laila-stack-rings", "rawan-cuff", "mehr-layered-chain"];
 
-export const productHref = (p: Pick<SampleProduct, "line" | "category" | "slug">) => `/${p.line}/${p.category}/${p.slug}`;
+/** Demo shoppers who leave the seeded reviews. */
+export const sampleReviewers = [
+  { name: "Ayesha K.", city: "Lahore" },
+  { name: "Hira S.", city: "Karachi" },
+  { name: "Maham R.", city: "Islamabad" },
+  { name: "Zainab A.", city: "Rawalpindi" },
+  { name: "Sana M.", city: "Faisalabad" },
+  { name: "Iqra T.", city: "Multan" },
+  { name: "Fatima N.", city: "Peshawar" },
+  { name: "Mehwish B.", city: "Lahore" },
+];
 
-export const categoryBySlug = (slug: string) => categories.find((c) => c.slug === slug);
-
-export function productsFor(line: Line, category?: string) {
-  return products.filter((p) => p.line === line && (!category || p.category === category));
+/**
+ * Whole-star ratings for `count` reviews whose average is as close to `rating` as whole stars allow.
+ * Highest first: the seed dates them newest first, so the latest reviews reflect the average.
+ */
+export function ratingsFor(rating: number, count: number) {
+  const deficit = 5 * count - Math.round(rating * count);
+  const lower = deficit % count;
+  return Array.from({ length: count }, (_, i) => 5 - Math.floor(deficit / count) - (i >= count - lower ? 1 : 0));
 }
 
-export function findProduct(line: string, category: string, slug: string) {
-  return products.find((p) => p.line === line && p.category === category && p.slug === slug);
-}
-
-/** Same category first, then the rest of the line. */
-export function relatedTo(product: SampleProduct, count = 4) {
-  const others = products.filter((p) => p.line === product.line && p.slug !== product.slug);
-  return [...others.filter((p) => p.category === product.category), ...others.filter((p) => p.category !== product.category)].slice(0, count);
-}
+export const sampleReviewTexts = [
+  "Even prettier in person. Arrived in two days in a lovely box.",
+  "Wear it every day and it still looks new. Ordering another as a gift.",
+  "Beautiful finish. Delivery took four days but the rider called ahead.",
+  "Exactly like the photos. Packaging felt really premium.",
+  "Bought it for my sister's mehndi and everyone asked where it was from.",
+  "Light and comfortable. I forget I am wearing it.",
+];

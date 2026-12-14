@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { JewelPlaceholder } from "@/components/ui/jewel-placeholder";
-import type { JewelShape, Line } from "@/lib/catalog-sample";
+import type { JewelShape, Line } from "@/lib/catalog-types";
 
 type Shot = { worn: boolean; label: string };
 

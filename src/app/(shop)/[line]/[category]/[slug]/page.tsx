@@ -7,18 +7,23 @@ import { ProductRow } from "@/components/product/product-row";
 import { PurchasePanel } from "@/components/product/purchase-panel";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
 import { ProductSkeleton } from "@/components/ui/skeletons";
-import { categoryBySlug, findProduct, lines, productHref, products, relatedTo, type SampleProduct } from "@/lib/catalog-sample";
+import { getCategory, getProduct, getProductParams, getRelated, getReviews } from "@/lib/catalog";
+import { lines, productHref, type CatalogProduct, type CatalogReview } from "@/lib/catalog-types";
 import { formatPKR } from "@/lib/money";
 
-export function generateStaticParams() {
-  return products.map((p) => ({ line: p.line, category: p.category, slug: p.slug }));
+export async function generateStaticParams() {
+  return getProductParams();
 }
 
 export async function generateMetadata({ params }: PageProps<"/[line]/[category]/[slug]">): Promise<Metadata> {
   const { line, category, slug } = await params;
-  const p = findProduct(line, category, slug);
+  const p = await getProduct(line, category, slug);
   if (!p) return {};
-  return { title: p.name, description: `${p.description} ${p.material}. ${formatPKR(p.priceMinor)}, cash on delivery across Pakistan.` };
+  return {
+    title: p.name,
+    description: `${p.description} ${p.material}. ${formatPKR(p.priceMinor)}, cash on delivery across Pakistan.`,
+    alternates: { canonical: productHref(p) },
+  };
 }
 
 export default function ProductPage({ params }: PageProps<"/[line]/[category]/[slug]">) {
@@ -31,11 +36,16 @@ export default function ProductPage({ params }: PageProps<"/[line]/[category]/[s
 
 async function ProductContent({ params }: Pick<PageProps<"/[line]/[category]/[slug]">, "params">) {
   const { line, category, slug } = await params;
-  const product = findProduct(line, category, slug);
+  const product = await getProduct(line, category, slug);
   if (!product) notFound();
 
   const info = lines[product.line];
-  const cat = categoryBySlug(product.category)!;
+  const [cat, related, reviews] = await Promise.all([
+    getCategory(product.line, product.category),
+    getRelated({ slug: product.slug, line: product.line, category: product.category }),
+    product.reviewCount ? getReviews(product.id) : Promise.resolve([]),
+  ]);
+  if (!cat) notFound();
 
   return (
     <>
@@ -126,9 +136,9 @@ async function ProductContent({ params }: Pick<PageProps<"/[line]/[category]/[sl
         </div>
       </div>
 
-      {product.rating && product.reviewCount && <Reviews product={product} />}
+      {product.rating && product.reviewCount && <Reviews product={product} reviews={reviews} />}
 
-      <ProductRow eyebrow="You may also like" title="More to discover" href={info.href} items={relatedTo(product)} />
+      <ProductRow eyebrow="You may also like" title="More to discover" href={info.href} items={related} />
       <div className="pb-20 md:pb-28" />
     </>
   );
@@ -168,13 +178,8 @@ function Detail({ title, open = false, children }: { title: string; open?: boole
   );
 }
 
-/** Sample reviews for the mockup. Real reviews come from verified orders in the database. */
-function Reviews({ product }: { product: SampleProduct }) {
-  const sample = [
-    { name: "Ayesha K.", city: "Lahore", rating: 5, text: "Even prettier in person. Arrived in two days in a lovely box." },
-    { name: "Hira S.", city: "Karachi", rating: 5, text: "Wear it every day and it still looks new. Ordering another as a gift." },
-    { name: "Maham R.", city: "Islamabad", rating: 4, text: "Beautiful finish. Delivery took four days but the rider called ahead." },
-  ];
+/** Approved reviews: the average across all of them, and the latest few in full. */
+function Reviews({ product, reviews }: { product: CatalogProduct; reviews: CatalogReview[] }) {
   return (
     <section aria-labelledby="reviews" className="mx-auto max-w-[1440px] px-4 pt-16 md:px-10 md:pt-24">
       <div className="grid gap-10 md:grid-cols-[1fr_2fr] md:gap-16">
@@ -185,17 +190,20 @@ function Reviews({ product }: { product: SampleProduct }) {
           </h2>
           <div className="mt-3 flex items-center gap-3 text-sm text-stone">
             <Stars rating={product.rating!} />
-            Based on {product.reviewCount} reviews from verified orders
+            Based on {product.reviewCount} {product.reviewCount === 1 ? "review" : "reviews"}
           </div>
         </div>
-        <ul className="divide-y divide-line border-y border-line">
-          {sample.map((r) => (
-            <li key={r.name} className="py-6">
+        <ul aria-label="Latest reviews" className="divide-y divide-line border-y border-line">
+          {reviews.map((r) => (
+            <li key={r.id} className="py-6">
               <div className="flex items-center justify-between gap-4">
                 <Stars rating={r.rating} />
-                <p className="text-xs text-stone">{r.name}, {r.city}</p>
+                <p className="text-right text-xs text-stone">
+                  {r.city ? `${r.author}, ${r.city}` : r.author}
+                  {r.verified && <span className="ml-2 text-ink">· Verified buyer</span>}
+                </p>
               </div>
-              <p className="mt-3 text-sm leading-relaxed text-ink">{r.text}</p>
+              <p className="mt-3 text-sm leading-relaxed text-ink">{r.body}</p>
             </li>
           ))}
         </ul>
@@ -205,7 +213,7 @@ function Reviews({ product }: { product: SampleProduct }) {
 }
 
 /** Structured data so Google can show price and stock in results. */
-function ProductJsonLd({ product }: { product: SampleProduct }) {
+function ProductJsonLd({ product }: { product: CatalogProduct }) {
   const data = {
     "@context": "https://schema.org",
     "@type": "Product",
