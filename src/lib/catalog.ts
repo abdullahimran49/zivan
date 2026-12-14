@@ -93,6 +93,13 @@ function toCatalogProduct(row: ProductRow, rating?: RatingRow): CatalogProduct {
     photos: row.media.map((m) => ({ key: m.key, alt: m.alt || row.name, worn: m.isWorn, width: m.width, height: m.height })),
     ...visibleRating(rating?._avg.rating, rating?._count._all ?? 0),
     newness: (row.publishAt ?? row.createdAt).getTime(),
+    facets: {
+      metal: row.metal?.trim() || null,
+      plating: row.plating?.trim() || null,
+      stone: row.stone?.trim() || null,
+      nickelFree: row.nickelFree,
+      colours: [...new Set(row.variants.flatMap((v) => (v.colour?.trim() ? [v.colour.trim()] : [])))],
+    },
   };
 }
 

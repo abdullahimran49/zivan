@@ -40,7 +40,11 @@ export type CatalogProduct = {
   reviewCount?: number;
   /** Publish time in ms since epoch. Higher is newer; used by the "Newest" sort. */
   newness: number;
+  /** Structured fields the listing filters on (src/lib/listing-filters.ts). Sizes come from `variants`. */
+  facets: ProductFacets;
 };
+
+export type ProductFacets = { metal: string | null; plating: string | null; stone: string | null; nickelFree: boolean; colours: string[] };
 
 export type CatalogCategory = { name: string; slug: string; description: string; shape: JewelShape };
 

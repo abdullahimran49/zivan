@@ -76,6 +76,49 @@ test.describe("Listing", () => {
     await expect(page.getByRole("heading", { level: 3 })).toHaveText(["Halo Band Ring"]);
   });
 
+  test("material and category filters combine, live in the address and survive Back", async ({ page }, testInfo) => {
+    await page.goto("/fashion?metal=brass&category=earrings");
+    await expect(page.getByText("2 pieces", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 3 })).toHaveText(["Zara Hoops", "Mira Pearl Drops"]);
+    const chips = page.getByRole("list", { name: "Filters on" });
+    await expect(chips.getByRole("button")).toHaveCount(2);
+    await expectAccessible(page);
+    await attachScreenshot(page, testInfo, "listing-filtered");
+
+    // Open a piece and come back: the same filters and pieces.
+    await page.getByRole("heading", { level: 3, name: "Zara Hoops" }).click();
+    await expect(page).toHaveURL(/\/fashion\/earrings\/zara-hoops$/);
+    await page.goBack();
+    await expect(page.getByText("2 pieces", { exact: true })).toBeVisible();
+    const back = new URL(page.url());
+    expect([back.pathname, back.searchParams.get("metal"), back.searchParams.get("category")]).toEqual(["/fashion", "brass", "earrings"]);
+
+    // Each chip removes one filter; Clear all removes the rest.
+    await chips.getByRole("button", { name: /Earrings/ }).click();
+    await expect(page).toHaveURL(/\/fashion\?metal=brass$/);
+    await page.getByRole("button", { name: "Clear all" }).click();
+    await expect(page).toHaveURL(/\/fashion$/);
+    await expect(page.getByText("8 pieces", { exact: true })).toBeVisible();
+
+    // Values the listing does not have are ignored, not trusted.
+    await page.goto("/fashion?metal=%3Cscript%3E&size=99");
+    await expect(page.getByText("8 pieces", { exact: true })).toBeVisible();
+    await expect(page.getByRole("list", { name: "Filters on" })).toHaveCount(0);
+  });
+
+  test("on a phone, plating and nickel-free apply from the sheet", async ({ page }, testInfo) => {
+    test.skip(!isMobile(testInfo), "The sheet is the phone's filter panel");
+    await page.goto("/fashion");
+    await page.getByRole("button", { name: /Filter and sort/ }).click();
+    const sheet = page.getByRole("dialog", { name: "Filter and sort" });
+    await sheet.getByLabel(/^18k gold/).check();
+    await sheet.getByLabel("Nickel-free only").check();
+    await sheet.getByRole("button", { name: "Show 1 piece" }).click();
+    await expect(page.getByRole("button", { name: "Filter and sort (2)" })).toBeVisible();
+    await expect(page).toHaveURL(/\/fashion\?plating=18k-gold&nickel=1$/);
+    await expect(page.getByRole("heading", { level: 3 })).toHaveText(["Zara Hoops"]);
+  });
+
   test("sorting by price puts the cheapest first", async ({ page }, testInfo) => {
     test.skip(isMobile(testInfo), "Covered by the sheet on phones; the select is desktop only");
     await page.goto("/fashion");
