@@ -139,7 +139,77 @@ test("signs in with a code, then adds, photographs and publishes a piece", async
   page.once("dialog", (d) => d.accept());
   await page.getByRole("button", { name: "Archive this piece" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Archived" })).toBeVisible();
-  const gone = await page.request.get(shopHref!);
-  expect(await gone.text()).toContain('name="robots" content="noindex"');
+  // A checkout running at the same moment marks the catalog stale (not expired), so one stale
+  // copy can be served while it refreshes in the background. It must be gone straight after.
+  await expect.poll(async () => (await page.request.get(shopHref!)).text(), { timeout: 10_000 }).toContain('name="robots" content="noindex"');
+  expect(errors).toEqual([]);
+});
+
+test("works an order from confirmation to cash received, with a packing slip", async ({ page }, testInfo) => {
+  const errors = watchConsole(page);
+  const project = testInfo.project.name;
+
+  // A shopper orders.
+  await page.goto("/fashion/earrings/zara-hoops");
+  await page.getByRole("button", { name: "Add to bag" }).first().click();
+  await expect(page.getByRole("link", { name: "Bag, 1 item" })).toBeVisible();
+  await page.goto("/checkout");
+  await page.getByLabel("Full name").fill(`Desk ${project}`);
+  await page.getByLabel("Mobile number").fill(`0301 ${String(Math.floor(Math.random() * 1e7)).padStart(7, "0")}`);
+  await page.getByLabel("House number and street").fill("House 7, Street 9");
+  await page.getByLabel("City or town").fill("Karachi");
+  await page.getByRole("button", { name: /^Place order/ }).click();
+  const code = (await page.getByText(/^Order ZV-\d{5,}$/).textContent())!.replace("Order ", "");
+
+  // Staff sign in and find it waiting for confirmation.
+  await signInWithPassword(page, project);
+  await page.getByLabel("Code from your authenticator app").fill(await freshCode(page));
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: /^Hello/ })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Orders needing attention" }).getByRole("link", { name: /^To confirm/ })).toBeVisible();
+  await page.goto("/admin/orders?queue=confirm");
+  await expect(page.getByRole("navigation", { name: "Order queues" }).getByRole("link", { name: /^To confirm/ })).toHaveAttribute("aria-current", "page");
+  await page.getByRole("searchbox").fill(code);
+  await page.getByRole("button", { name: "Find" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "1 order" })).toBeVisible();
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "staff-orders");
+  await page.getByRole("link", { name: new RegExp(code) }).click();
+
+  await expect(page.getByRole("heading", { level: 1, name: `Order ${code}` })).toBeVisible();
+  await expect(page.getByText("Cash to collect")).toBeVisible();
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "staff-order");
+  const orderUrl = page.url();
+  const orderId = orderUrl.split("/").pop()!;
+
+  const step = async (button: string, status: string) => {
+    await page.getByRole("button", { name: button }).click();
+    await expect(page.getByRole("status").filter({ hasText: `Moved to "${status}"` })).toBeVisible();
+  };
+  await step("Confirmed with the customer", "Confirmed");
+  await step("Mark packed", "Packed");
+
+  // Booking needs the tracking number.
+  await page.getByRole("button", { name: "Booked with the courier" }).click();
+  await expect(page.getByLabel("Tracking number")).toBeFocused();
+  await page.getByLabel("Tracking number").fill(`E2E-${Date.now()}`);
+  await step("Booked with the courier", "Booked");
+
+  // The packing slip, without the customer's phone number.
+  await page.goto(`/admin/print/slips?ids=${orderId}`);
+  const slip = page.getByRole("article", { name: `Packing slip ${code}` });
+  await expect(slip).toBeVisible();
+  await expect(slip.getByText("Zara Hoops")).toBeVisible();
+  await expect(slip.getByText(/^0301/)).toHaveCount(0);
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "staff-packing-slip");
+
+  await page.goto(orderUrl);
+  await step("Picked up by the courier", "In transit");
+  await step("Mark delivered", "Delivered");
+  await step("Cash received from the courier", "Cash received");
+  await expect(page.getByText("Nothing left to do on this order.")).toBeVisible();
+  await expect(page.getByRole("region", { name: "History" }).getByText(/^Cash received/)).toBeVisible();
   expect(errors).toEqual([]);
 });

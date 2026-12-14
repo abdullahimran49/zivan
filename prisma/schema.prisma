@@ -279,12 +279,21 @@ model Order {
   confirmedVia String? // "whatsapp", "call"
   source       String? // utm_source / referrer bucket
 
+  /// Confirmation calls staff logged without reaching the customer. Unconfirmed orders are only cancelled automatically after at least one.
+  callAttempts Int       @default(0)
+  lastCallAt   DateTime?
+  /// Why the order was cancelled or came back ("Customer cancelled", "Refused at the door"...).
+  closedReason String?
+  /// Returned because the customer refused the parcel (counts towards switching off cash on delivery).
+  refused      Boolean   @default(false)
+
   items     OrderItem[]
   payments  Payment[]
   shipments Shipment[]
   history   OrderStatusChange[]
   exchanges Exchange[]
   reviews   Review[]
+  notes     OrderNote[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -359,6 +368,19 @@ model OrderStatusChange {
   actor     String // staff user id, "customer", "system", "courier"
   note      String?
   createdAt DateTime     @default(now())
+
+  @@index([orderId, createdAt])
+}
+
+/// Staff notes on an order, including logged calls. Never shown to the customer.
+model OrderNote {
+  id        String    @id @default(cuid())
+  order     Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderId   String
+  staff     StaffUser @relation(fields: [staffId], references: [id])
+  staffId   String
+  body      String
+  createdAt DateTime  @default(now())
 
   @@index([orderId, createdAt])
 }
@@ -504,6 +526,7 @@ model StaffUser {
   twoFactors       StaffTwoFactor[]
   silverRates      SilverRate[]
   auditLogs        AuditLog[]
+  orderNotes       OrderNote[]
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 }

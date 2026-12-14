@@ -1,7 +1,8 @@
 /**
  * What each staff role may do. Pure, so the same rules gate pages, server actions and tests.
  * Plan v2: Owner, Manager, Uploader, Packer. Uploaders add pieces and edit drafts, but cannot put a
- * piece live, change a live piece, or see costs. Packers work orders only (Phase 4).
+ * piece live, change a live piece, or see costs. Packers pack and book orders, and see the delivery
+ * address but not the customer's phone number (client question O6).
  */
 export const roles = ["OWNER", "MANAGER", "UPLOADER", "PACKER"] as const;
 export type Role = (typeof roles)[number];
@@ -19,8 +20,14 @@ export const permissions = {
   "catalog.cost": ["OWNER", "MANAGER"],
   /** Set the daily silver rate. */
   "silver.set": ["OWNER", "MANAGER"],
-  /** Orders (Phase 4). */
+  /** See orders and print packing slips. */
   "orders.view": ["OWNER", "MANAGER", "PACKER"],
+  /** Mark orders packed and booked with the courier. */
+  "orders.pack": ["OWNER", "MANAGER", "PACKER"],
+  /** Confirm, cancel, mark delivered or returned, record cash; log calls; switch cash on delivery back on. */
+  "orders.manage": ["OWNER", "MANAGER"],
+  /** See customers' phone numbers. */
+  "orders.contact": ["OWNER", "MANAGER"],
   /** Add staff, change roles, deactivate accounts. */
   "staff.manage": ["OWNER"],
   /** Read the audit log. */
@@ -42,5 +49,7 @@ export const roleLabels: Record<Role, string> = {
 
 /** Where a role lands after signing in. */
 export function homeFor(role: Role) {
-  return can(role, "catalog.view") ? "/admin/products" : "/admin";
+  if (can(role, "orders.manage")) return "/admin";
+  if (can(role, "catalog.view")) return "/admin/products";
+  return can(role, "orders.view") ? "/admin/orders" : "/admin";
 }
