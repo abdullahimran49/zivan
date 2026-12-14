@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { PageViews } from "@/components/analytics/page-views";
+import { BagDrawer } from "@/components/bag/bag-drawer";
 import { AnnouncementBarSpace, LiveAnnouncementBar } from "@/components/site/announcement-bar";
 import { Footer } from "@/components/site/footer";
 import { Header } from "@/components/site/header";
@@ -18,6 +19,10 @@ export default function ShopLayout({ children }: LayoutProps<"/">) {
         {children}
       </main>
       <Footer />
+      {/* Follows the address (to close on navigation), so it waits for the request; the page shell does not. */}
+      <Suspense fallback={null}>
+        <BagDrawer />
+      </Suspense>
       {/* Reads the address, so it waits for the request; the page shell does not. */}
       <Suspense fallback={null}>
         <PageViews />

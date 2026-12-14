@@ -111,3 +111,29 @@ export function useCartId() {
     return id;
   }, []);
 }
+
+// ─── The slide-out bag ───────────────────────────────────────────────────────
+
+/** What the slide-out bag shows: closed, open, or open just after a piece was added (its name). */
+type DrawerState = { open: false } | { open: true; added: string | null };
+let drawer: DrawerState = { open: false };
+const drawerListeners = new Set<() => void>();
+const setDrawer = (next: DrawerState) => {
+  drawer = next;
+  drawerListeners.forEach((l) => l());
+};
+
+/** Opens the slide-out bag; `added` names the piece just added, for the line at its top. */
+export const openBagDrawer = (added: string | null = null) => setDrawer({ open: true, added });
+export const closeBagDrawer = () => setDrawer({ open: false });
+
+export function useBagDrawer(): DrawerState {
+  return useSyncExternalStore(
+    (l) => {
+      drawerListeners.add(l);
+      return () => drawerListeners.delete(l);
+    },
+    () => drawer,
+    () => drawer,
+  );
+}

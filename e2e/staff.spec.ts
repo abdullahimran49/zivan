@@ -606,8 +606,12 @@ test("makes a hand-picked collection, features it in the menu, switches it to a 
   await page.getByLabel(`Yes, delete "${name}"`).check();
   await page.getByRole("button", { name: "Delete collection" }).click();
   await expect(page.getByText("Collection deleted. Its pieces are still in the shop.")).toBeVisible();
-  await page.goto(slug);
-  await expect(page.getByRole("heading", { name: "This piece has moved on" })).toBeVisible();
+  // A prerendered collection page is regenerated on the first request after a change and may serve the
+  // old copy that once (as product pages do, see the reviews test), so allow a few loads.
+  await expect(async () => {
+    await page.goto(slug);
+    await expect(page.getByRole("heading", { name: "This piece has moved on" })).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000, intervals: [1_000, 2_000, 3_000] });
   expect(errors).toEqual([]);
 });
 
