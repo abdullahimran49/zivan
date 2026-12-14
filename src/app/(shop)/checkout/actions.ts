@@ -60,7 +60,7 @@ const CODE_TRIES = { limit: 8, windowMs: 60_000 };
  * places more than a few real cash-on-delivery orders a day.
  */
 const ORDER_LIMITS = {
-  perClient: { limit: 15, windowMs: 60 * 60_000 },
+  perClient: { limit: 30, windowMs: 60 * 60_000 },
   perPhone: { limit: 5, windowMs: 24 * 60 * 60_000 },
 };
 

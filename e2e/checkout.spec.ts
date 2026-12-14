@@ -118,6 +118,33 @@ test.describe("Checkout", () => {
     expect(errors).toEqual([]);
   });
 
+  test("one mobile number cannot keep placing orders", async ({ page }) => {
+    test.setTimeout(120_000);
+    // A piece no other test buys, so its stock is never short.
+    const mobile = `0304 ${String(Math.floor(Math.random() * 1e7)).padStart(7, "0")}`;
+    const tryOrder = async () => {
+      await page.goto("/fashion/anklets/ghungroo-anklet");
+      if (await page.getByRole("link", { name: "Bag, empty" }).isVisible()) {
+        await page.getByRole("button", { name: "Add to bag" }).first().click();
+        await expect(page.getByRole("link", { name: "Bag, 1 item" })).toBeVisible();
+      }
+      await page.goto("/checkout");
+      await page.getByLabel("Full name").fill("Limit Shopper");
+      await page.getByLabel("Mobile number").fill(mobile);
+      await page.getByLabel("House number and street").fill("House 1, Street 1");
+      await page.getByLabel("City or town").fill("Karachi");
+      await page.getByRole("button", { name: /^Place order/ }).click();
+    };
+    // Five tries go through: the first places the order, the rest (the same bag again) find it.
+    for (let i = 0; i < 5; i++) {
+      await tryOrder();
+      await expect(page).toHaveURL(/\/order\/[^/]+\.[^/]+/);
+    }
+    // The sixth try in a day is refused before anything is looked up.
+    await tryOrder();
+    await expect(page.getByRole("alert").filter({ hasText: "Too many orders from here today" })).toBeVisible();
+  });
+
   test("a tampered order link shows nothing", async ({ page }) => {
     await page.goto("/order/not-an-order.forged-signature");
     await expect(page.getByRole("heading", { name: "This piece has moved on" })).toBeVisible();

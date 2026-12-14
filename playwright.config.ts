@@ -6,6 +6,9 @@ import { E2E_WHATSAPP_SECRET, E2E_WHATSAPP_VERIFY_TOKEN } from "./e2e/whatsapp-k
 // E2E_PORT runs the suite beside another server already on 3100 (another checkout's tests).
 const PORT = Number(process.env.E2E_PORT) || 3100;
 
+/** A private (10.x) address that changes every time the config loads. */
+const testAddress = () => `10.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}.${1 + Math.floor(Math.random() * 254)}`;
+
 /**
  * Whether the production build in .next is newer than everything it is built from, so a local
  * re-run that only changed tests can skip the 2-3 minute build. Any change to the site's code,
@@ -52,9 +55,11 @@ export default defineConfig({
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
+  // Each size shops from its own address, fresh each run, as real shoppers do: limits counted per
+  // address (orders, sign-in) then hold for one size without catching the other or an earlier run.
   projects: [
-    { name: "mobile", use: { ...devices["Pixel 7"], viewport: { width: 375, height: 812 } } },
-    { name: "desktop", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
+    { name: "mobile", use: { ...devices["Pixel 7"], viewport: { width: 375, height: 812 }, extraHTTPHeaders: { "x-forwarded-for": testAddress() } } },
+    { name: "desktop", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { "x-forwarded-for": testAddress() } } },
   ],
   webServer: {
     command: process.env.CI ? `npm run start -- -p ${PORT}` : localServer,
