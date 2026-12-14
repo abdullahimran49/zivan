@@ -1,0 +1,123 @@
+import { expect, test } from "@playwright/test";
+import { attachScreenshot, expectAccessible, isMobile, watchConsole } from "./helpers";
+
+test.describe("Home", () => {
+  test("renders, is accessible and logs no errors", async ({ page }, testInfo) => {
+    const errors = watchConsole(page);
+    await page.goto("/");
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("Made to be worn");
+    await expectAccessible(page);
+    await attachScreenshot(page, testInfo, "home");
+    expect(errors).toEqual([]);
+  });
+
+  test("newsletter sign-up never puts the email in the URL", async ({ page }) => {
+    await page.goto("/");
+    await page.getByLabel("Email address").fill("test@example.com");
+    await page.getByRole("button", { name: "Subscribe" }).click();
+    await expect(page.getByRole("status")).toContainText("Thank you");
+    expect(page.url()).not.toContain("example.com");
+  });
+
+  test("mobile menu moves focus in and returns it on Escape", async ({ page }, testInfo) => {
+    test.skip(!isMobile(testInfo), "The drawer is the phone navigation");
+    await page.goto("/");
+    const open = page.getByRole("button", { name: "Open menu" });
+    await open.click();
+    const drawer = page.getByRole("dialog", { name: "Menu" });
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByRole("button", { name: "Close menu" })).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(drawer.getByRole("link", { name: "Track your order" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Menu" })).toBeHidden();
+    await expect(open).toBeFocused();
+  });
+
+  test("desktop mega-menu opens on focus", async ({ page }, testInfo) => {
+    test.skip(isMobile(testInfo), "The mega-menu is desktop navigation");
+    await page.goto("/");
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Silver" }).focus();
+    await expect(page.getByRole("link", { name: "Everyday Silver" })).toBeVisible();
+  });
+});
+
+test.describe("Listing", () => {
+  test("line page is accessible and lists the line's products", async ({ page }, testInfo) => {
+    const errors = watchConsole(page);
+    await page.goto("/silver");
+    await expect(page.getByRole("heading", { level: 1, name: "Silver Jewelry" })).toBeVisible();
+    await expect(page.getByText("8 pieces")).toBeVisible();
+    await expectAccessible(page);
+    await attachScreenshot(page, testInfo, "listing");
+    expect(errors).toEqual([]);
+  });
+
+  test("price and stock filters narrow the list", async ({ page }, testInfo) => {
+    await page.goto("/silver");
+    if (isMobile(testInfo)) {
+      await page.getByRole("button", { name: /Filter and sort/ }).click();
+      const sheet = page.getByRole("dialog", { name: "Filter and sort" });
+      await sheet.getByLabel("Under Rs 5,000").check();
+      await sheet.getByLabel("In stock only").check();
+      await sheet.getByRole("button", { name: "Show 1 piece" }).click();
+    } else {
+      const sidebar = page.getByRole("complementary", { name: "Filters" });
+      await sidebar.getByLabel("Under Rs 5,000").check();
+      await sidebar.getByLabel("In stock only").check();
+    }
+    await expect(page.getByText("1 piece", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 3 })).toHaveText(["Halo Band Ring"]);
+  });
+
+  test("sorting by price puts the cheapest first", async ({ page }, testInfo) => {
+    test.skip(isMobile(testInfo), "Covered by the sheet on phones; the select is desktop only");
+    await page.goto("/fashion");
+    await page.getByLabel("Sort by").selectOption("price-asc");
+    await expect(page.getByRole("heading", { level: 3 }).first()).toHaveText("Ghungroo Anklet");
+  });
+
+  test("category chips lead to category pages", async ({ page }) => {
+    await page.goto("/silver");
+    await page.getByRole("navigation", { name: "Silver Jewelry categories" }).getByRole("link", { name: "Rings", exact: true }).click();
+    await expect(page).toHaveURL("/silver/rings");
+    await expect(page.getByRole("heading", { level: 1, name: "Silver Rings" })).toBeVisible();
+  });
+});
+
+test.describe("Product", () => {
+  test("is accessible and has structured data", async ({ page }, testInfo) => {
+    const errors = watchConsole(page);
+    await page.goto("/silver/rings/halo-band-ring");
+    await expect(page.getByRole("heading", { level: 1, name: "Halo Band Ring" })).toBeVisible();
+    const jsonLd = JSON.parse((await page.locator('script[type="application/ld+json"]').textContent()) ?? "{}");
+    expect(jsonLd.offers).toMatchObject({ priceCurrency: "PKR", price: "4950" });
+    await expectAccessible(page);
+    await attachScreenshot(page, testInfo, "product");
+    expect(errors).toEqual([]);
+  });
+
+  test("asks for a ring size before adding to the bag", async ({ page }) => {
+    await page.goto("/silver/rings/halo-band-ring");
+    const add = page.getByRole("button", { name: "Add to bag" }).first();
+    await add.click();
+    await expect(page.getByText("Choose a ring size to continue.")).toBeVisible();
+    const sizes = page.getByRole("group", { name: /Ring size/ });
+    await expect(sizes.getByRole("radio", { name: "10, sold out" })).toBeDisabled();
+    await sizes.getByRole("radio", { name: "8", exact: true }).check({ force: true });
+    await expect(sizes).toHaveAccessibleName("Ring size: 8");
+    await add.click();
+    await expect(page.getByRole("status").filter({ hasText: "added" })).toHaveText("Halo Band Ring, size 8, added to your bag.");
+  });
+
+  test("sold-out pieces cannot be added", async ({ page }) => {
+    await page.goto("/silver/anklets/mahi-anklet");
+    await expect(page.getByRole("button", { name: "Sold out" })).toBeDisabled();
+    await expect(page.getByRole("link", { name: "Tell me when it is back" })).toBeVisible();
+  });
+
+  test("unknown products show the branded 404 page", async ({ page }) => {
+    await page.goto("/silver/rings/not-a-real-piece");
+    await expect(page.getByRole("heading", { name: "This piece has moved on" })).toBeVisible();
+  });
+});
