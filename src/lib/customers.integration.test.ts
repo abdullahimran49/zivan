@@ -127,6 +127,16 @@ describe("list", () => {
     expect((await listCustomers(q({ q: loyal.phone.slice(-7) }))).rows.map((r) => r.id)).toContain(loyal.id);
   });
 
+  it("finds the last digits of a number when they start with 0, as well as the start of a local number", async () => {
+    // +923xx 0xxxxxx: the last seven digits start with 0, like the start of a local number would.
+    const tail = `0${String(Math.floor(Math.random() * 1e6)).padStart(6, "0")}`;
+    const phone = `+92345${String(Math.floor(Math.random() * 1e2)).padStart(2, "0")}${tail}`;
+    const c = await db.customer.create({ data: { phone, name: null } });
+    ids.push(c.id);
+    expect((await listCustomers(q({ q: tail }))).rows.map((r) => r.id)).toContain(c.id);
+    expect((await listCustomers(q({ q: `0345${phone.slice(6, 8)}` }))).rows.map((r) => r.id)).toContain(c.id);
+  });
+
   it("treats search text as text, never as SQL or wildcards", async () => {
     for (const text of ["%", "_", "' OR 1=1 --", `${run}%`, "\\"]) {
       const { rows } = await listCustomers(q({ q: text }));
