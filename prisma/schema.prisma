@@ -273,6 +273,8 @@ model Order {
   giftNote      String?
   customerNote  String?
 
+  /// The browser checkout that placed this order. Lets a repeated submit return the same order.
+  checkoutKey  String?
   riskScore    Int     @default(0) // 0-100
   confirmedVia String? // "whatsapp", "call"
   source       String? // utm_source / referrer bucket
@@ -290,6 +292,8 @@ model Order {
   @@index([status, createdAt])
   @@index([createdAt])
   @@index([customerId])
+  @@index([checkoutKey])
+  @@index([shipPhone, createdAt])
 }
 
 /// Frozen at order time: never recalculated from the product.
@@ -386,11 +390,14 @@ model StockReservation {
   variant   Variant  @relation(fields: [variantId], references: [id], onDelete: Cascade)
   variantId String
   cartId    String
+  /// Keyed hash of the shopper's IP address (never the address itself). Caps how many checkouts one visitor can hold stock for.
+  clientKey String?
   quantity  Int
   expiresAt DateTime
 
   @@index([expiresAt])
   @@index([cartId])
+  @@index([clientKey, expiresAt])
 }
 
 // ─── Marketing and content ──────────────────────────────────────────────────

@@ -89,7 +89,7 @@ async function ProductContent({ params }: Pick<PageProps<"/[line]/[category]/[sl
             </p>
             <p className="mt-1 text-xs text-stone">Cash on delivery available across Pakistan.</p>
 
-            <PurchasePanel name={product.name} priceMinor={product.priceMinor} stock={product.stock} sizes={product.sizes} />
+            <PurchasePanel product={product} />
 
             <ul className="mt-8 grid grid-cols-2 gap-x-4 gap-y-5 border-y border-line py-6">
               <Assurance icon={Truck} title="Delivery in 2–5 days" text="Tracked, across Pakistan" />

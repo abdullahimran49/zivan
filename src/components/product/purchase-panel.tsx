@@ -3,21 +3,22 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Heart, MessageCircle } from "lucide-react";
+import { updateBag } from "@/components/bag/bag-store";
+import { addToBag, itemCount, MAX_PER_LINE } from "@/lib/bag";
+import { productHref, type CatalogProduct } from "@/lib/catalog-types";
 import { formatPKR } from "@/lib/money";
 
 type Props = {
-  name: string;
-  priceMinor: number;
-  stock: number;
-  sizes?: { label: string; stock: number }[];
+  product: Pick<CatalogProduct, "id" | "slug" | "name" | "line" | "category" | "shape" | "priceMinor" | "stock" | "sizes" | "variants">;
 };
 
 /**
  * Size choice, Add to bag, wishlist and WhatsApp ordering. On mobile a slim bar with the price
  * and Add to bag stays at the bottom once the main button scrolls out of view.
- * Mockup: adding only shows a confirmation; the bag and stock reservation come with the backend.
+ * The bag lives in the browser; stock is held only once checkout starts.
  */
-export function PurchasePanel({ name, priceMinor, stock, sizes }: Props) {
+export function PurchasePanel({ product }: Props) {
+  const { name, priceMinor, stock, sizes } = product;
   const [size, setSize] = useState<string | null>(null);
   const [error, setError] = useState(false);
   const [status, setStatus] = useState("");
@@ -56,7 +57,37 @@ export function PurchasePanel({ name, priceMinor, stock, sizes }: Props) {
       return;
     }
     setError(false);
-    setStatus(`${name}${size ? `, size ${size},` : ""} added to your bag.`);
+    const variant = sizes ? product.variants.find((v) => v.label === size) : product.variants.find((v) => v.stock > 0);
+    if (!variant) return;
+
+    let added = false;
+    updateBag((bag) => {
+      const before = itemCount(bag);
+      const next = addToBag(
+        bag,
+        {
+          variantId: variant.id,
+          quantity: 1,
+          snapshot: {
+            productId: product.id,
+            name,
+            href: productHref(product),
+            line: product.line,
+            shape: product.shape,
+            variantLabel: sizes && variant.label ? `Size ${variant.label}` : null,
+            priceMinor,
+          },
+        },
+        variant.stock,
+      );
+      added = itemCount(next) > before;
+      return next;
+    });
+    setStatus(
+      added
+        ? `${name}${size ? `, size ${size},` : ""} added to your bag.`
+        : `You already have the most we can sell of this piece (${Math.min(variant.stock, MAX_PER_LINE)}) in your bag.`,
+    );
   };
 
   return (
@@ -140,9 +171,14 @@ export function PurchasePanel({ name, priceMinor, stock, sizes }: Props) {
         </Link>
       )}
 
-      <p role="status" className={status ? "border border-line bg-ivory px-4 py-3 text-sm text-ink" : "sr-only"}>
-        {status}
-      </p>
+      <div role="status" className={status ? "flex items-center justify-between gap-4 border border-line bg-ivory px-4 py-3 text-sm text-ink" : "sr-only"}>
+        <p>{status}</p>
+        {status && (
+          <Link href="/bag" className="label shrink-0 border-b border-ink pb-0.5 text-ink">
+            View bag
+          </Link>
+        )}
+      </div>
 
       {/* Mobile sticky bar */}
       {!soldOut && (

@@ -23,6 +23,8 @@ export function watchConsole(page: Page) {
 /** Full-page screenshot attached to the report, for the 375/1440 px review. */
 export async function attachScreenshot(page: Page, testInfo: TestInfo, name: string) {
   await page.evaluate(() => document.fonts.ready);
+  // From the top, so a sticky header is not captured part-way down a full-page shot.
+  await page.evaluate(() => window.scrollTo(0, 0));
   await testInfo.attach(`${name}-${testInfo.project.name}`, {
     body: await page.screenshot({ fullPage: true, animations: "disabled" }),
     contentType: "image/png",

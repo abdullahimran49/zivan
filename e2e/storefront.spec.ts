@@ -117,7 +117,8 @@ test.describe("Product", () => {
     await sizes.getByRole("radio", { name: "8", exact: true }).check({ force: true });
     await expect(sizes).toHaveAccessibleName("Ring size: 8");
     await add.click();
-    await expect(page.getByRole("status").filter({ hasText: "added" })).toHaveText("Halo Band Ring, size 8, added to your bag.");
+    await expect(page.getByRole("status").filter({ hasText: "added" })).toContainText("Halo Band Ring, size 8, added to your bag.");
+    await expect(page.getByRole("link", { name: "Bag, 1 item" })).toBeVisible();
   });
 
   test("sold-out pieces cannot be added", async ({ page }) => {

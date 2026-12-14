@@ -1,0 +1,97 @@
+import { expect, test, type Page } from "@playwright/test";
+import { attachScreenshot, expectAccessible, watchConsole } from "./helpers";
+
+async function addZaraHoops(page: Page) {
+  await page.goto("/fashion/earrings/zara-hoops");
+  await page.getByRole("button", { name: "Add to bag" }).first().click();
+  await expect(page.getByRole("status").filter({ hasText: "added" })).toContainText("Zara Hoops added to your bag.");
+  await expect(page.getByRole("link", { name: "Bag, 1 item" })).toBeVisible();
+}
+
+test.describe("Bag", () => {
+  test("shows live prices, delivery and quantity changes", async ({ page }, testInfo) => {
+    const errors = watchConsole(page);
+    await addZaraHoops(page);
+    await page.goto("/bag");
+    const summary = page.getByRole("complementary", { name: "Order summary" });
+    await expect(summary.getByText("Rs 1,850").first()).toBeVisible();
+    await expect(summary.getByText("Rs 250")).toBeVisible(); // under Rs 5,000: flat delivery
+    await expect(summary.getByText("Rs 2,100")).toBeVisible();
+    await expect(summary.getByText("Add Rs 3,150 more for free delivery.")).toBeVisible();
+
+    await page.getByRole("group", { name: "Quantity of Zara Hoops" }).getByRole("button", { name: "One more" }).click();
+    await expect(page.getByRole("link", { name: "Bag, 2 items" })).toBeVisible();
+    await expect(summary.getByText("Rs 3,950")).toBeVisible();
+
+    await expectAccessible(page);
+    await attachScreenshot(page, testInfo, "bag");
+
+    await page.getByRole("button", { name: /Remove Zara Hoops/ }).click();
+    await expect(page.getByText("Your bag is empty")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Bag, empty" })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+});
+
+test.describe("Checkout", () => {
+  test("places a cash-on-delivery order and shows the private confirmation", async ({ page }, testInfo) => {
+    const errors = watchConsole(page);
+    await addZaraHoops(page);
+    await page.goto("/bag");
+    await page.getByRole("link", { name: "Checkout" }).click();
+    await expect(page).toHaveURL(/\/checkout$/);
+    const place = page.getByRole("button", { name: "Place order, Rs 2,100" });
+    await expect(place).toBeEnabled();
+
+    // Nothing filled in: every required field explains itself.
+    await place.click();
+    await expect(page.getByRole("alert").filter({ hasText: "Please check the highlighted fields." })).toBeVisible();
+    await expect(page.getByLabel("Full name")).toHaveAttribute("aria-invalid", "true");
+
+    await page.getByLabel("Full name").fill("Test Shopper");
+    await page.getByLabel("Mobile number").fill("12345");
+    await page.getByLabel("House number and street").fill("House 12, Street 4");
+    await page.getByLabel("City or town").fill("lahore");
+    await place.click();
+    await expect(page.getByText("Enter a Pakistani mobile number, like 0300 1234567.")).toBeVisible();
+    // A failed submit keeps what was typed.
+    await expect(page.getByLabel("Full name")).toHaveValue("Test Shopper");
+
+    // A fresh number each run: one number may have only a few orders waiting for confirmation.
+    await page.getByLabel("Mobile number").fill(`0300 ${String(Math.floor(Math.random() * 1e7)).padStart(7, "0")}`);
+    await page.getByLabel("Gift wrap with a handwritten note (free)").check();
+    await page.getByLabel("Your note").fill("Happy birthday!");
+    await expectAccessible(page);
+    await attachScreenshot(page, testInfo, "checkout");
+    await place.click();
+
+    await expect(page).toHaveURL(/\/order\/[^/]+\.[^/]+$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Thank you, Test" })).toBeVisible();
+    await expect(page.getByText(/^Order ZV-\d{5,}$/)).toBeVisible();
+    await expect(page.getByText("Lahore")).toBeVisible(); // city spelling tidied
+    await expect(page.getByText("Gift wrapped, with your note.")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Bag, empty" })).toBeVisible();
+    await expect(page.locator('meta[name="robots"]').first()).toHaveAttribute("content", /noindex/);
+    await expectAccessible(page);
+    await attachScreenshot(page, testInfo, "order-confirmation");
+    expect(errors).toEqual([]);
+  });
+
+  test("a tampered order link shows nothing", async ({ page }) => {
+    await page.goto("/order/not-an-order.forged-signature");
+    await expect(page.getByRole("heading", { name: "This piece has moved on" })).toBeVisible();
+  });
+
+  test("an empty bag cannot check out", async ({ page }) => {
+    await page.goto("/checkout");
+    await expect(page.getByText("Your bag is empty")).toBeVisible();
+  });
+});
+
+test.describe("Hold release job", () => {
+  test("refuses callers without the cron secret", async ({ request }) => {
+    expect((await request.get("/api/cron/release-holds")).status()).toBe(401);
+    expect((await request.get("/api/cron/release-holds", { headers: { authorization: "Bearer wrong" } })).status()).toBe(401);
+    expect((await request.get("/api/cron/release-holds", { headers: { authorization: "Bearer " } })).status()).toBe(401);
+  });
+});
