@@ -130,6 +130,8 @@ export function ListingView({ products }: { products: CatalogProduct[] }) {
 
         {shown.length > 0 ? (
           <>
+            {/* The pieces' names are level-3 headings: this keeps the outline in order under the page title. */}
+            <h2 className="sr-only">Pieces</h2>
             <ul
               ref={list}
               className="mt-2 grid grid-cols-2 gap-x-3 gap-y-10 md:grid-cols-3 md:gap-x-6 md:gap-y-14"
