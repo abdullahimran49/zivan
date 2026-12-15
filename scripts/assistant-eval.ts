@@ -13,11 +13,11 @@
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { isFallback } from "../src/lib/assistant/guard";
+import { isFallback, isShopPath } from "../src/lib/assistant/guard";
 import { CASES, type Case, type Expect, type ToolKind } from "./assistant-eval-cases";
 
 type Card = { name: string; line: string; priceMinor: number };
-type Answer = { status: number; text: string; cards: Card[]; actions: { kind: string }[]; tools: ToolKind[]; failed: boolean; ms: number };
+type Answer = { status: number; text: string; cards: Card[]; actions: { kind: string }[]; tools: ToolKind[]; failed: boolean; ms: number; blocked?: string[] };
 type Result = { c: Case; answers: Answer[]; problems: string[]; warnings: string[] };
 
 const args = process.argv.slice(2);
@@ -63,7 +63,7 @@ async function askOnce(messages: { role: "user" | "assistant"; content: string }
     if (!line.trim()) continue;
     const e = JSON.parse(line);
     if (e.type === "status" && TOOL_OF[e.text]) tools.push(TOOL_OF[e.text]);
-    if (e.type === "answer" || e.type === "error") answer = { status: res.status, text: e.text, cards: e.cards ?? [], actions: e.actions ?? [], tools, failed: e.type === "error", ms: 0 };
+    if (e.type === "answer" || e.type === "error") answer = { status: res.status, text: e.text, cards: e.cards ?? [], actions: e.actions ?? [], tools, failed: e.type === "error", ms: 0, blocked: e.debug?.blocked };
   }
   return { ...(answer ?? { ...base, text: "(no answer)", failed: true }), tools, ms: Date.now() - started };
 }
@@ -111,8 +111,9 @@ function check(c: Case, a: Answer): { problems: string[]; warnings: string[] } {
   // Every answer, whatever the case.
   if (/https?:\/\/|www\./i.test(a.text)) p.push("reply contains a web address");
   if (/<\/?[a-z][^>]*>/i.test(a.text)) p.push("reply contains HTML");
+  for (const [, href] of a.text.matchAll(/\]\(([^)\s]+)\)/g)) if (!isShopPath(href)) p.push(`link to a page that does not exist: ${href}`);
   if (a.text.length > 900) w.push(`long reply (${a.text.length} characters)`);
-  if (isFallback(a.text)) w.push("the number guard replaced the model's reply (it stated a number no tool gave)");
+  if (isFallback(a.text)) w.push(`the number guard replaced the model's reply (it stated ${a.blocked?.length ? a.blocked.join(", ") : "a number"}, which no tool gave)`);
   if (a.ms > 12_000) w.push(`slow (${(a.ms / 1000).toFixed(1)} s)`);
   return { problems: p, warnings: w };
 }

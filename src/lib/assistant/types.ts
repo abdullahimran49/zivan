@@ -27,7 +27,7 @@ export type AssistantAction = { kind: "track" } | { kind: "whatsapp"; href: stri
 
 export type AssistantEvent =
   | { type: "status"; text: string }
-  | { type: "answer"; text: string; cards: AssistantCard[]; actions: AssistantAction[] }
+  | { type: "answer"; text: string; cards: AssistantCard[]; actions: AssistantAction[]; debug?: { blocked: string[]; rounds: number } }
   | { type: "error"; text: string; actions: AssistantAction[] };
 
 /** One turn as the panel keeps it (in the browser only) and sends back for context. */

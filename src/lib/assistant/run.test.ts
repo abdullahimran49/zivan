@@ -73,6 +73,11 @@ describe("answer", () => {
 });
 
 describe("scriptedReply", () => {
+  it("reads the question past the language note, as the real loop sends it", async () => {
+    const out = await answer([{ role: "user", content: "where is my order" }], { provider: { name: "script", complete: async (m) => scriptedReply(m) }, tools: [], runTool: search });
+    expect(out.actions).toEqual([{ kind: "whatsapp", href: "https://wa.me/923000000000" }]);
+  });
+
   const ask = (content: string) => scriptedReply([{ role: "user", content }]).toolCalls[0]?.function;
   it("picks tools from keywords", () => {
     expect(ask("Where is my order?")).toMatchObject({ name: "track_order" });

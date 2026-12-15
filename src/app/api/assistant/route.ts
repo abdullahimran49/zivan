@@ -89,7 +89,8 @@ export async function POST(request: Request) {
         const { blocked, rounds, ...reply } = await answer(turns, { provider, tools: TOOL_SPECS, runTool, emit: send, signal: request.signal });
         // Counts only, never the conversation: how often the guard steps in, and how hard the model worked.
         if (blocked.length) console.warn(`[assistant] guard replaced a reply (${blocked.length} unbacked numbers, ${rounds} rounds)`);
-        send(reply);
+        // Outside production the answer also says what the guard blocked, for the evaluation report.
+        send(process.env.VERCEL_ENV === "production" ? reply : { ...reply, debug: { blocked, rounds } });
       } catch (e) {
         const busy = e instanceof AssistantBusy;
         // A failed answer is an error to look at (Sentry, scrubbed of personal data); a busy provider

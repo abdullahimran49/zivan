@@ -46,7 +46,8 @@ function wordReply(tool: string, out: Record<string, unknown>): string {
 }
 
 export function scriptedReply(messages: ChatMessage[]): Completion {
-  const last = messages[messages.length - 1];
+  // The last message that is not a note from the shop (the language note follows the question).
+  const last = [...messages].reverse().find((m) => m.role !== "system") ?? messages[messages.length - 1];
   if (last.role === "user") return firstTool(last.content);
   if (last.role === "tool") {
     const asked = [...messages].reverse().find((m) => m.role === "assistant" && m.tool_calls?.length);

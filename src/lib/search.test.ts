@@ -44,6 +44,12 @@ describe("reading a query", () => {
     expect(parseQuery("for the")).toEqual([]);
   });
 
+  it("drops Roman Urdu grammar words, so a sentence finds pieces", () => {
+    expect(parseQuery("chandi ki anguthi dikhao").map((g) => g.typed)).toEqual(["chandi", "anguthi"]);
+    expect(parseQuery("mujhe shaadi ke liye jhumka chahiye").map((g) => g.typed)).toEqual(["shaadi", "jhumka"]);
+    expect(names("chandi ki anguthi").length).toBeGreaterThan(0);
+  });
+
   it("caps the length and the number of words", () => {
     expect(parseQuery("ring ".repeat(40)).length).toBe(6);
     expect(parseQuery("a".repeat(500))[0].typed.length).toBe(80);

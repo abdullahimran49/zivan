@@ -44,8 +44,12 @@ export async function answer(
     const last = round === MAX_ROUNDS;
     const { content, toolCalls } = await deps.provider.complete(messages, last ? [] : deps.tools, deps.signal);
     if (!toolCalls.length || last) {
-      const shownCards = [...cards.values()].slice(0, ASSISTANT_LIMITS.cards);
-      const { text, blocked } = guardReply(content ?? "", sources, shownCards.length > 0, lang);
+      const found = [...cards.values()];
+      const { text, blocked } = guardReply(content ?? "", sources, found.length > 0, lang);
+      // When the reply names some of the pieces found, the cards show those (in the reply's order), so
+      // the words and the cards never disagree; a reply naming none keeps every card.
+      const named = found.filter((c) => text.toLowerCase().includes(c.name.toLowerCase())).sort((a, b) => text.toLowerCase().indexOf(a.name.toLowerCase()) - text.toLowerCase().indexOf(b.name.toLowerCase()));
+      const shownCards = (named.length ? named : found).slice(0, ASSISTANT_LIMITS.cards);
       return { type: "answer", text, cards: shownCards, actions: [...actions.values()], blocked, rounds: round };
     }
     messages.push({ role: "assistant", content: content ?? null, tool_calls: toolCalls });

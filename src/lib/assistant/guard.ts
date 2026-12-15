@@ -28,14 +28,26 @@ export function numbersIn(text: string): string[] {
 const ALWAYS = new Set(["0", "1", "2", "3"]);
 
 /** Numbers in the reply that no source backs. Empty means the reply may be shown. */
+/** "2k", "5 hazar" and "1 lakh" as shoppers write budgets, as the plain numbers a reply would use. */
+export function shorthandAmounts(text: string): string[] {
+  const out: string[] = [];
+  for (const [, n, unit] of latinDigits(text).matchAll(/(\d+(?:\.\d+)?)\s*(k|hazar|hazaar|thousand|lakh|lac)\b/gi)) {
+    out.push(String(Math.round(Number(n) * (/^la/i.test(unit) ? 100_000 : 1000))));
+  }
+  return out;
+}
+
 export function unbackedNumbers(reply: string, sources: string[]): string[] {
-  const allowed = new Set(sources.flatMap(numbersIn));
+  const allowed = new Set([...sources.flatMap(numbersIn), ...sources.flatMap(shorthandAmounts)]);
   // "1500" in a tool's paisa or a plain figure also backs "1,500"; both are normalised the same way.
   return [...new Set(numbersIn(reply).filter((n) => !ALWAYS.has(n) && !allowed.has(n)))];
 }
 
-/** Paths on the shop a reply may link to. Anything else (other sites, scripts) stays as text. */
-export const isShopPath = (href: string) => /^\/(?!\/)[A-Za-z0-9\-._~/?=&%#]*$/.test(href);
+/** The shop's public sections. A link elsewhere (a made-up "/whatsapp", another site) stays as text. */
+const SECTIONS = new Set(["", "silver", "fashion", "new", "sets", "gifts", "collections", "search", "track", "bag", "wishlist", "account", "journal", "shipping", "returns", "size-guide", "care", "faq", "about", "contact", "privacy", "terms"]);
+
+/** Paths on the shop a reply may link to: a real section, in a safe shape. */
+export const isShopPath = (href: string) => /^\/(?!\/)[A-Za-z0-9\-._~/?=&%#]*$/.test(href) && SECTIONS.has(href.slice(1).split(/[/?#]/)[0]);
 
 /**
  * The reply as it may be shown: markdown links to other sites become their text, bare web

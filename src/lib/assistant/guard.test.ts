@@ -22,6 +22,12 @@ describe("unbackedNumbers", () => {
   it("allows small counts and numbers the shopper typed", () => {
     expect(unbackedNumbers("Here are 3 pieces under Rs 6000", [...tools, "kuch 6000 tak dikhao"])).toEqual([]);
   });
+  it("reads budgets written as 2k, 5 hazar or 1 lakh", () => {
+    expect(unbackedNumbers("Here are earrings under Rs 2,000", ["earings under 2k"])).toEqual([]);
+    expect(unbackedNumbers("Rs 5,000 tak", ["5 hazar tak"])).toEqual([]);
+    expect(unbackedNumbers("under Rs 1,00,000", ["1 lakh"])).toEqual([]);
+  });
+
   it("does not let one number back a longer one", () => {
     expect(unbackedNumbers("Rs 45", tools)).toEqual(["45"]);
   });
@@ -35,6 +41,8 @@ describe("cleanReply", () => {
     expect(isShopPath("//evil.example")).toBe(false);
     expect(isShopPath("javascript:alert(1)")).toBe(false);
     expect(isShopPath("/silver/rings?price=5000")).toBe(true);
+    expect(isShopPath("/whatsapp")).toBe(false); // a page that does not exist
+    expect(isShopPath("/")).toBe(true);
   });
   it("strips HTML and caps the length", () => {
     expect(cleanReply("<b>Hi</b> <script>x</script>there")).toBe("Hi xthere");

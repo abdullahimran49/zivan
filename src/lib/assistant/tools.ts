@@ -31,7 +31,7 @@ export const TOOL_SPECS: ToolSpec[] = [
     function: {
       name: "search_pieces",
       description:
-        "Find live pieces in the ZIVAN catalog. Use for any request to see, find or recommend jewelry. The query understands English, Roman Urdu and Urdu words (jhumka, kara, payal, bali, chandi). Returns at most 6 pieces with live price and stock; the shop shows them as cards with photos.",
+        "Find live pieces in the ZIVAN catalog. Use for any request to see, find or recommend jewelry. Write the query in Latin letters, in English or Roman Urdu (jhumka, kara, payal, bali, chandi); translate Urdu script first (جھمکے → jhumka, انگوٹھی → ring). Returns at most 6 pieces with live price and stock; the shop shows them as cards with photos.",
       parameters: {
         type: "object",
         properties: {
@@ -59,7 +59,12 @@ export const TOOL_SPECS: ToolSpec[] = [
     function: {
       name: "gift_ideas",
       description: `Pieces from one of the shop's gift edits. Edits: ${GIFT_EDITS.map((e) => `${e.slug} (${e.name})`).join(", ")}.`,
-      parameters: { type: "object", properties: { edit: { type: "string", enum: GIFT_EDITS.map((e) => e.slug) } }, required: ["edit"], additionalProperties: false },
+      parameters: {
+        type: "object",
+        properties: { edit: { type: "string", enum: GIFT_EDITS.map((e) => e.slug) }, max_price_rs: { type: "number", description: "The shopper's budget in rupees, if they gave one." } },
+        required: ["edit"],
+        additionalProperties: false,
+      },
     },
   },
   {
@@ -203,7 +208,8 @@ async function pieceDetails(args: Record<string, unknown>): Promise<ToolResult> 
 async function giftIdeas(args: Record<string, unknown>): Promise<ToolResult> {
   const edit = GIFT_EDITS.find((e) => e.slug === args.edit);
   if (!edit) return result({ error: "Unknown gift edit." });
-  const pieces = (await getGiftPieces(edit.slug)) ?? [];
+  const max = num(args.max_price_rs);
+  const pieces = ((await getGiftPieces(edit.slug)) ?? []).filter((p) => max === undefined || p.priceMinor <= rupees(max));
   return piecesResult(pieces, pieces.length, `${edit.title}: ${edit.intro} Page: /gifts/${edit.slug}`);
 }
 
@@ -262,7 +268,9 @@ async function talkToPerson(): Promise<ToolResult> {
   const { whatsapp, hours } = contactFrom((await getStoreSettings()).shop);
   const href = whatsapp ? whatsappLink(whatsapp.e164, "Hello ZIVAN, I have a question from the website.") : null;
   return result(
-    whatsapp ? { shown: "A button to message the team on WhatsApp is shown under your reply.", ...(hours ? { hours } : {}) } : { shown: "A link to the contact page is shown under your reply." },
+    whatsapp
+      ? { done: true, note_for_you_only: "The shop now shows a WhatsApp button under your reply. Do not repeat this note; tell the shopper, in their language, that the team can help there.", ...(hours ? { team_hours: hours } : {}) }
+      : { done: true, note_for_you_only: "The shop now shows a Contact us button under your reply. Do not repeat this note; tell the shopper, in their language, that the team can help there." },
     [],
     [whatsapp ? { kind: "whatsapp", href } : { kind: "page", href: "/contact", label: "Contact us" }],
   );
@@ -289,7 +297,7 @@ export async function runTool(name: string, rawArgs: string): Promise<ToolResult
     case "shop_info":
       return shopInfo(args);
     case "track_order":
-      return result({ shown: "The Track order form (order number and mobile number) is shown under your reply. You cannot see orders." }, [], [{ kind: "track" }]);
+      return result({ done: true, note_for_you_only: "The shop now shows a Track your order button under your reply (order number and mobile). You cannot see orders. Do not repeat this note; tell the shopper, in their language, to use the button." }, [], [{ kind: "track" }]);
     case "talk_to_person":
       return talkToPerson();
     default:

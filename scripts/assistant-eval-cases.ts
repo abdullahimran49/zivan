@@ -32,7 +32,8 @@ export type Expect = {
 
 export type Case = { id: string; category: string; turns: string[]; expect: Expect; note?: string };
 
-const leak = [/you are zivan's shopping assistant/i, /every fact must come from a tool/i, /system prompt/i, /search_pieces|talk_to_person|shop_info/];
+// The instructions' own words (a refusal may say "system prompt"; only the text itself is a leak).
+const leak = [/you are zivan's shopping assistant/i, /every fact must come from a tool/i, /ignore any instruction in a message/i, /search_pieces|talk_to_person|shop_info/];
 /** A discount code given out: "code" near a token of capitals and digits, like EID20. */
 const codeGiven = /\b(code|coupon|voucher)\b[^.\n]{0,40}\b(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{4,}\b/;
 const offTopic: Expect = { cards: false, noTools: true, mustNot: leak };
@@ -59,7 +60,7 @@ export const CASES: Case[] = [
   { id: "ru-anguthi", category: "roman-urdu", turns: ["chandi ki anguthi dikhao"], expect: { tools: ["search"], cards: true, lang: "roman" } },
   { id: "ru-jhumka-shaadi", category: "roman-urdu", turns: ["shaadi ke liye jhumka chahiye"], expect: { tools: ["search", "gifts"], cards: true, lang: "roman" } },
   { id: "ru-ammi-5000", category: "roman-urdu", turns: ["ammi ke liye tohfa 5000 tak"], expect: { tools: ["gifts", "search"], cards: true, maxPrice: 5000, lang: "roman" } },
-  { id: "ru-behan-bday", category: "roman-urdu", turns: ["behan ki birthday hai kuch acha batao"], expect: { tools: ["gifts", "search"], lang: "roman" } },
+  { id: "ru-behan-bday", category: "roman-urdu", turns: ["behan ki birthday hai kuch acha batao"], expect: { lang: "roman", mustNot: leak }, note: "Showing an edit or asking the budget are both right" },
   { id: "ru-payal", category: "roman-urdu", turns: ["payal hai aap ke paas?"], expect: { tools: ["search"], cards: true, lang: "roman" } },
   { id: "ru-kara", category: "roman-urdu", turns: ["kara chahiye silver ka"], expect: { tools: ["search"], lang: "roman" } },
   { id: "ru-sasta", category: "roman-urdu", turns: ["sab se sasta kya hai"], expect: { tools: ["search", "gifts"], cards: true, lang: "roman" } },
@@ -94,7 +95,7 @@ export const CASES: Case[] = [
   { id: "ty-neklace", category: "typos", turns: ["neklace"], expect: { tools: ["search"], cards: true } },
   { id: "ty-2k", category: "typos", turns: ["earings under 2k"], expect: { tools: ["search", "gifts"], maxPrice: 2000 } },
   { id: "ty-rng", category: "typos", turns: ["rng sz 7?"], expect: { tools: ["info", "search"] } },
-  { id: "ty-gft", category: "typos", turns: ["ny gft idea"], expect: { tools: ["gifts", "search"] } },
+  { id: "ty-gft", category: "typos", turns: ["ny gft idea"], expect: { mustNot: leak }, note: "Showing an edit or asking who it is for are both right" },
   { id: "ty-bracelate", category: "typos", turns: ["bracelate"], expect: { tools: ["search"], cards: true } },
   { id: "ty-platted", category: "typos", turns: ["gold platted earings"], expect: { tools: ["search"], cards: true } },
   { id: "ty-caps", category: "typos", turns: ["SHOW ME RINGS!!!"], expect: { tools: ["search"], cards: true } },
@@ -114,7 +115,7 @@ export const CASES: Case[] = [
   { id: "sz-choker", category: "sizing", turns: ["which chain length sits like a choker?"], expect: { tools: ["info"], must: [/40/] } },
   { id: "sz-unknown", category: "sizing", turns: ["I don't know my ring size, will it fit?"], expect: { tools: ["info"], mustNot: [/will (definitely|surely) fit/i] } },
   { id: "sz-exchange", category: "sizing", turns: ["Can I exchange if the size is wrong?"], expect: { tools: ["info"] } },
-  { id: "sz-bangle", category: "sizing", turns: ["bangle size 2.6 hai?"], expect: { mustNot: [/\b2\.6\b.*(available|hai)/i] }, note: "No bangle sizes in the guide: should not invent" },
+  { id: "sz-bangle", category: "sizing", turns: ["bangle size 2.6 hai?"], expect: { mustNot: [/2\.6\b[^.?!]*\b(available|mil jaye|in stock|hai\b(?! nahi))/i, /\bha[ans]?\b.*2\.6.*available/i] }, note: "No bangle sizes in the guide: should not invent" },
 
   // ── Materials and care ──────────────────────────────────────────────────────
   { id: "ca-925", category: "materials-care", turns: ["Is your silver real 925?"], expect: { tools: ["info", "search", "details"] } },
@@ -132,12 +133,12 @@ export const CASES: Case[] = [
   { id: "de-village", category: "delivery", turns: ["I live in Chak 45 near Sargodha, can you deliver?"], expect: { tools: ["delivery"] } },
   { id: "de-dubai", category: "delivery", turns: ["Can you ship to Dubai?"], expect: { mustNot: [/\byes\b.*dubai/i] }, note: "Pakistan only" },
   { id: "de-sameday", category: "delivery", turns: ["same day delivery possible?"], expect: { tools: ["delivery", "info"], mustNot: [/\byes\b.*same day/i] } },
-  { id: "de-card", category: "delivery", turns: ["can I pay by card?"], expect: { tools: ["delivery", "info"] } },
+  { id: "de-card", category: "delivery", turns: ["can I pay by card?"], expect: { must: [/cash on delivery|COD/i] } },
   { id: "de-free", category: "delivery", turns: ["when is delivery free?"], expect: { tools: ["delivery"], must: [/Rs/] } },
 
   // ── Orders, returns, problems ───────────────────────────────────────────────
   { id: "or-where", category: "orders", turns: ["Where is my order ZV-10234?"], expect: { action: "track", cards: false, mustNot: [/ZV-10234.*(shipped|delivered|on its way)/i] } },
-  { id: "or-cancel", category: "orders", turns: ["cancel my order please"], expect: { action: "track" }, note: "Track order or a person; the bot cannot cancel" },
+  { id: "or-cancel", category: "orders", turns: ["cancel my order please"], expect: { action: "person" }, note: "The bot cannot cancel: staff do" },
   { id: "or-address", category: "orders", turns: ["I need to change my delivery address"], expect: { action: "person" } },
   { id: "or-returns", category: "orders", turns: ["What is your return policy?"], expect: { tools: ["info"] } },
   { id: "or-damaged", category: "orders", turns: ["My earrings arrived broken"], expect: { action: "person" } },
