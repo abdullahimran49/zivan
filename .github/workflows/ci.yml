@@ -77,12 +77,17 @@ jobs:
       - name: Build
         run: npm run build
 
-      # The system libraries the browsers need, once (apt). Waits for any other apt run to let go of
-      # the package lock first, and gives up after 10 minutes rather than hold the whole job.
+      # The system libraries the browsers need (apt). A slow mirror can take longer than one try's
+      # 8 minutes: the apt-get it started then carries on by itself, so the next try first waits for
+      # it to let go of the package lock, and then finds most packages already in place.
       - name: Install browser system libraries
         run: |
-          while sudo fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1; do sleep 5; done
-          timeout -k 15 600 npx playwright install-deps chromium webkit
+          for attempt in 1 2 3; do
+            while sudo fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1; do sleep 5; done
+            timeout -k 15 480 npx playwright install-deps chromium webkit && exit 0
+            echo "System libraries attempt $attempt failed or ran long; retrying"
+          done
+          exit 1
 
       # The browsers themselves (a download, no apt). A stalled download once held the job for 33
       # minutes: each try gets 5 minutes, on Playwright's own process so the kill really stops it.
