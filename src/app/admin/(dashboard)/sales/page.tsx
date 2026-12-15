@@ -6,6 +6,7 @@ import { buttonClass } from "@/components/admin/button-class";
 import { SalesChart } from "@/components/admin/sales-chart";
 import { courierLabel } from "@/lib/admin/order-flow";
 import { change, parseLine, parsePeriod, periodLabels, periodQuery, share, type Line, type Period, type PeriodKey } from "@/lib/admin/report-period";
+import { INTEREST_RULES, viewedNotBought } from "@/lib/admin/interest";
 import { codOperations, inventory, neverSold, paymentMix, productInterest, productPerformance, refunds, salesBreakdown, salesSeries, summary } from "@/lib/admin/reports";
 import { formatPKR } from "@/lib/money";
 import { can } from "@/lib/staff/roles";
@@ -34,7 +35,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/admin/sale
     neverSold(line, 20),
     inventory(line, withCost),
     codOperations(period),
-    productInterest(period, line, 20),
+    productInterest(period, line, 1000),
     refunds(period),
   ]);
   const { current: now, previous: before } = totals;
@@ -43,6 +44,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/admin/sale
   const compareLabel = period.key === "today" ? "yesterday" : `the ${period.days} days before`;
   const totalLine = breakdown.byLine.reduce((s, l) => s + l.sales, 0);
   const totalPayments = payments.reduce((s, p) => s + p.orders, 0);
+  const unbought = viewedNotBought(interest);
 
   return (
     <>
@@ -149,7 +151,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/admin/sale
           label="Most viewed"
           head={["Piece", "Line", "Visitors", "Added to bag", "Viewers who bought", "Pieces sold"]}
           numeric={[2, 3, 4, 5]}
-          rows={interest.map((p) => [
+          rows={interest.slice(0, 20).map((p) => [
             <Link key={p.productId} href={`/admin/products/${p.productId}`} className="underline-offset-4 hover:underline">{p.name}</Link>,
             lineName(p.line),
             num.format(p.viewers),
@@ -158,6 +160,31 @@ export default async function SalesPage({ searchParams }: PageProps<"/admin/sale
             num.format(p.sold),
           ])}
         />
+      </Section>
+
+      <Section
+        title="Viewed a lot, rarely bought"
+        exportHref={exportHref("viewed-unsold")}
+        note={`Pieces at least ${INTEREST_RULES.minViewers} visitors opened, which fewer than half as many of them ordered as the shop's average (${unbought.averagePct}% of viewers order). "Missed" is how many more would have ordered at the average rate. Better photos, a clearer price, more sizes or a closer look at the description often help.`}
+      >
+        {unbought.rows.length === 0 ? (
+          <p className="text-sm text-stone">Nothing stands out in this period.</p>
+        ) : (
+          <Table
+            label="Viewed a lot, rarely bought"
+            head={["Piece", "Line", "Visitors", "Added to bag", "Ordered", "At the average", "Missed"]}
+            numeric={[2, 3, 4, 5, 6]}
+            rows={unbought.rows.slice(0, 20).map((p) => [
+              <Link key={p.productId} href={`/admin/products/${p.productId}`} className="underline-offset-4 hover:underline">{p.name}</Link>,
+              lineName(p.line),
+              num.format(p.viewers),
+              num.format(p.adds),
+              num.format(p.buyers),
+              num.format(p.expected),
+              num.format(p.missed),
+            ])}
+          />
+        )}
       </Section>
 
       <div className="grid gap-6 lg:grid-cols-2">
