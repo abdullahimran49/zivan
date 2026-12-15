@@ -12,6 +12,7 @@ import { PhotoError, removePhotoFiles, storePosterPhoto, storeProductPhoto } fro
 import { confirmUploadedVideo, removeVideoFiles, startVideoUpload, VideoError } from "@/lib/media/videos";
 import { isVideoKeyFor } from "@/lib/media/video-rules";
 import { StorageUnavailableError } from "@/lib/media/storage";
+import { photoWarnings, sharpnessOf, WARNING_TEXT } from "@/lib/media/photo-quality";
 import { audit } from "@/lib/staff/audit";
 import { can } from "@/lib/staff/roles";
 import { requireStaff, type Staff } from "@/lib/staff/session";
@@ -48,7 +49,7 @@ export async function saveProductAction(form: FormData): Promise<ProductFormStat
   return { saved: intents[intent] };
 }
 
-export type PhotoResult = { error?: string };
+export type PhotoResult = { error?: string; warnings?: string[] };
 const MAX_PHOTOS = 12;
 
 /** The product, if this staff member may change its photos. */
@@ -70,8 +71,10 @@ export async function uploadPhotoAction(productId: string, form: FormData): Prom
   if (count >= MAX_PHOTOS) return { error: `A piece can have up to ${MAX_PHOTOS} photos.` };
 
   let stored;
+  let sharpness: number | null = null;
   try {
     stored = await storeProductPhoto(productId, file);
+    sharpness = await sharpnessOf(Buffer.from(await file.arrayBuffer())).catch(() => null);
   } catch (error) {
     if (error instanceof PhotoError || error instanceof StorageUnavailableError) return { error: error.message };
     throw error;
@@ -91,7 +94,8 @@ export async function uploadPhotoAction(productId: string, form: FormData): Prom
     throw error;
   }
   updateTag(CATALOG_TAG);
-  return {};
+  // Kept, but worth replacing: the shop shows it, yet it may look soft.
+  return { warnings: photoWarnings(Math.min(stored.width, stored.height), sharpness).map((w) => WARNING_TEXT[w]) };
 }
 
 export async function updatePhotoAction(mediaId: string, alt: string, isWorn: boolean): Promise<PhotoResult> {

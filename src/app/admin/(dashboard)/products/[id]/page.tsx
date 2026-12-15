@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { PhotoManager } from "@/components/admin/photo-manager";
 import { ProductEditor } from "@/components/admin/product-editor";
 import { VideoManager } from "@/components/admin/video-manager";
+import { PHOTO_QUALITY } from "@/lib/media/photo-quality";
 import { getCategoriesForEdit, getProductForEdit, latestSilverRate } from "@/lib/admin/products";
 import { productHref } from "@/lib/catalog-types";
 import { can } from "@/lib/staff/roles";
@@ -45,7 +46,7 @@ export default async function EditProductPage({ params, searchParams }: PageProp
             productId={product.id}
             productName={product.name}
             readOnly={readOnly}
-            photos={product.media.map((m) => ({ id: m.id, key: m.key, alt: m.alt, isWorn: m.isWorn }))}
+            photos={product.media.map((m) => ({ id: m.id, key: m.key, alt: m.alt, isWorn: m.isWorn, small: Math.min(m.width, m.height) < PHOTO_QUALITY.goodEdge }))}
           />
           <div className="mt-6">
             <VideoManager productId={product.id} productName={product.name} readOnly={readOnly} video={product.videoKey ? { key: product.videoKey, alt: product.videoAlt } : null} />
