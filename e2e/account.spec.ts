@@ -10,7 +10,7 @@ import { latestSignInEmail } from "./mail";
 
 test.describe.configure({ mode: "serial" });
 
-const address = (project: string) => `10.40.${project === "mobile" ? 1 : 2}.${Math.floor(Math.random() * 250)}`;
+const address = (project: string) => `10.40.${["mobile", "desktop", "mobile-safari", "desktop-safari"].indexOf(project) + 1}.${Math.floor(Math.random() * 250)}`;
 
 async function signInWithCode(page: Page, email: string) {
   const sent = Date.now();
@@ -23,6 +23,9 @@ async function signInWithCode(page: Page, email: string) {
 }
 
 test("a shopper signs in, saves an address that fills checkout, and finds their orders", async ({ page, browser }, testInfo) => {
+  // Sign-in sets a Secure __Host- cookie. Chrome keeps Secure cookies on http://localhost, WebKit does
+  // not, so a Safari test cannot stay signed in here. The live shop is HTTPS, where Safari keeps it.
+  test.skip(testInfo.project.name.endsWith("-safari"), "WebKit drops Secure cookies on http://localhost");
   const errors = watchConsole(page);
   const project = testInfo.project.name;
   await page.setExtraHTTPHeaders({ "x-forwarded-for": address(project) });
@@ -127,6 +130,7 @@ test("a shopper signs in, saves an address that fills checkout, and finds their 
 });
 
 test("the wishlist follows the shopper to another device, leaves a device on sign-out, and the account can be deleted", async ({ page, browser }, testInfo) => {
+  test.skip(testInfo.project.name.endsWith("-safari"), "WebKit drops Secure cookies on http://localhost (see the test above)");
   const errors = watchConsole(page);
   const project = testInfo.project.name;
   await page.setExtraHTTPHeaders({ "x-forwarded-for": address(project) });

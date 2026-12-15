@@ -256,8 +256,11 @@ export async function getCategory(line: Line, slug: string) {
 
 /** Published reviews to show at once on a product page; the rest open with "More reviews". */
 export const REVIEWS_SHOWN = 6;
-/** The most a product page lists (newest first). */
-export const REVIEWS_MAX = 60;
+/**
+ * The most a product page lists (newest first). Every review counts towards the average and the
+ * star breakdown; listing them all made pieces with many reviews slow to show on phones.
+ */
+export const REVIEWS_MAX = 20;
 
 /**
  * Published reviews for a product, newest first, with the reviewer's first name and initial, city, and

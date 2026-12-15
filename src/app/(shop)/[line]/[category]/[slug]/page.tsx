@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
+import { atLeastOne, PLACEHOLDER_SLUG } from "@/lib/static-params";
 import { notFound } from "next/navigation";
-import { Suspense } from "react";
 import { ProductView } from "@/components/analytics/page-views";
 import { ProductDetail } from "@/components/product/product-detail";
-import { ProductSkeleton } from "@/components/ui/skeletons";
 import { getCategory, getCompleteLook, getProduct, getProductParams, getRelated, getReviews, getStoreRating } from "@/lib/catalog";
 import { productHref, type CatalogProduct } from "@/lib/catalog-types";
 import { contactFrom, pieceWhatsapp } from "@/lib/contact";
@@ -14,7 +13,7 @@ import { getStoreSettings } from "@/lib/settings";
 import { shopperDelivery } from "@/lib/store-settings";
 
 export async function generateStaticParams() {
-  return getProductParams();
+  return atLeastOne(await getProductParams(), { line: "silver", category: PLACEHOLDER_SLUG, slug: PLACEHOLDER_SLUG });
 }
 
 export async function generateMetadata({ params }: PageProps<"/[line]/[category]/[slug]">): Promise<Metadata> {
@@ -29,15 +28,12 @@ export async function generateMetadata({ params }: PageProps<"/[line]/[category]
   };
 }
 
-export default function ProductPage({ params }: PageProps<"/[line]/[category]/[slug]">) {
-  return (
-    <Suspense fallback={<ProductSkeleton />}>
-      <ProductContent params={params} />
-    </Suspense>
-  );
-}
-
-async function ProductContent({ params }: Pick<PageProps<"/[line]/[category]/[slug]">, "params">) {
+/**
+ * Params are awaited here, outside any Suspense: generateStaticParams lists every live piece, so the
+ * whole page is in the static HTML. A streamed boundary held the name and photos back until a script
+ * revealed them, which made pieces slow to show on phones.
+ */
+export default async function ProductPage({ params }: PageProps<"/[line]/[category]/[slug]">) {
   const { line, category, slug } = await params;
   const product = await getProduct(line, category, slug);
   if (!product) notFound();

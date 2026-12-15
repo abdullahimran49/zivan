@@ -68,7 +68,7 @@ function Hero({ hero }: { hero: HomeContent["hero"] }) {
         )}
         <div className="order-2 flex flex-col justify-center bg-ivory px-6 py-10 md:order-1 md:px-16 md:py-14 lg:px-24">
           {hero.eyebrow && <p className="label animate-fade-up text-stone">{hero.eyebrow}</p>}
-          <h1 className="mt-5 animate-fade-up break-words font-display text-[2.6rem] font-light leading-[1.05] text-ink md:text-6xl lg:text-7xl">
+          <h1 className="mt-5 break-words font-display text-[2.6rem] font-light leading-[1.05] text-ink md:text-6xl lg:text-7xl">
             {hero.headline}
             {hero.emphasis && (
               <>
