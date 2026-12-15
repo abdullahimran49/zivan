@@ -1,3 +1,4 @@
+import { viewedNotBought } from "@/lib/admin/interest";
 import { courierLabel } from "@/lib/admin/order-flow";
 import { type Cell, csvRupees, toCsv } from "@/lib/admin/csv";
 import { parseLine, parsePeriod, share } from "@/lib/admin/report-period";
@@ -51,6 +52,13 @@ const reports: Record<string, (c: Ctx) => Promise<Sheet>> = {
     return {
       header: ["Piece", "Line", "Visitors", "Added to bag", "Viewers who bought (%)", "Pieces sold"],
       rows: rows.map((p) => [p.name, lineName(p.line), p.viewers, p.adds, p.boughtPct, p.sold]),
+    };
+  },
+  async "viewed-unsold"({ period, line }) {
+    const { rows } = viewedNotBought(await productInterest(period, line, 1000));
+    return {
+      header: ["Piece", "Line", "Visitors", "Added to bag", "Ordered", "At the average", "Missed"],
+      rows: rows.map((p) => [p.name, lineName(p.line), p.viewers, p.adds, p.buyers, p.expected, p.missed]),
     };
   },
   async restock({ line, withCost }) {

@@ -576,6 +576,7 @@ test("reads sales, filters by period and line, and downloads safe CSV files", as
   await page.getByRole("navigation", { name: "Period" }).getByRole("link", { name: "Today" }).click();
   await expect(page).toHaveURL(/period=today/);
   await expect(page.getByRole("table", { name: "Bestsellers" }).getByRole("link", { name: "Zara Hoops" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Viewed a lot, rarely bought" })).toBeVisible();
   await expectAccessible(page);
   await attachScreenshot(page, testInfo, "staff-sales");
   // Wide tables scroll inside their box; the page itself never scrolls sideways.
@@ -603,7 +604,10 @@ test("reads sales, filters by period and line, and downloads safe CSV files", as
   expect(body.charCodeAt(0)).toBe(0xfeff);
   expect(body.split("\r\n")[0]).toBe("﻿Piece,Line,Sold,Sales (Rs),In stock,Sell-through (%),Cost (Rs),Margin (%)");
   expect(body).toMatch(/\r\nZara Hoops,Fashion,\d+,/);
-  for (const report of ["sales", "lines", "categories", "restock", "never-sold", "cod-cities"]) {
+  const unsold = await page.request.get("/admin/sales/export/viewed-unsold?period=30d");
+  expect(unsold.status()).toBe(200);
+  expect((await unsold.text()).split("\r\n")[0]).toBe("\ufeffPiece,Line,Visitors,Added to bag,Ordered,At the average,Missed");
+  for (const report of ["sales", "lines", "categories", "restock", "never-sold", "cod-cities", "viewed"]) {
     expect((await page.request.get(`/admin/sales/export/${report}?period=30d&line=FASHION`)).status(), report).toBe(200);
   }
   expect((await page.request.get("/admin/sales/export/nope")).status()).toBe(404);
