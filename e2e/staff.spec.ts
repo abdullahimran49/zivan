@@ -199,6 +199,10 @@ test("signs in with a code, then adds, photographs and publishes a piece", async
   const jpeg = await sharp({ create: { width: 900, height: 1125, channels: 3, background: { r: 214, g: 200, b: 178 } } }).jpeg().toBuffer();
   await page.locator('input[type="file"][accept^="image/"]').setInputFiles({ name: "anklet.jpg", mimeType: "image/jpeg", buffer: jpeg });
   await expect(page.getByRole("status").filter({ hasText: "1 uploaded." })).toBeVisible({ timeout: 30_000 });
+  // Kept, with a warning: 900 px on the short side, and one flat colour (nothing in focus).
+  await expect(page.getByText("anklet.jpg: added. It is smaller than 1200 pixels on its shorter side, so it may look soft on large screens.")).toBeVisible();
+  await expect(page.getByText("anklet.jpg: added. It looks out of focus. A sharper photo sells better.")).toBeVisible();
+  await expect(page.getByText("Small photo: it may look soft on large screens.", { exact: false })).toBeVisible();
   const thumb = page.getByRole("img", { name });
   await expect(thumb).toBeVisible();
   // The earlier "add a photo" error no longer applies.
