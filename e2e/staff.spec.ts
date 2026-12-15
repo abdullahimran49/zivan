@@ -284,6 +284,9 @@ test("works an order from confirmation to cash received, with a packing slip", a
   await signInWithPassword(page, project);
   await enterCode(page);
   await expect(page.getByRole("region", { name: "Orders needing attention" }).getByRole("link", { name: /^To confirm/ })).toBeVisible();
+  // Parcels stuck with the courier, and sold-out bestsellers, lead to the lists to act on.
+  await expect(page.getByRole("region", { name: "Orders needing attention" }).getByRole("link", { name: /^With the courier over 5 days/ })).toHaveAttribute("href", "/admin/orders?queue=transit");
+  await expect(page.getByRole("region", { name: "Catalog" }).getByRole("link", { name: /^Bestsellers sold out/ })).toHaveAttribute("href", "/admin/products?status=LIVE&stock=out");
   await page.goto("/admin/orders?queue=confirm");
   await expect(page.getByRole("navigation", { name: "Order queues" }).getByRole("link", { name: /^To confirm/ })).toHaveAttribute("aria-current", "page");
   await page.getByRole("searchbox").fill(code);

@@ -57,6 +57,8 @@ export const ORDER_RULES = {
   refusalsToBlock: 2,
   /** A confirmed order not booked with the courier after this long needs attention. */
   notShippedHours: 48,
+  /** A parcel still with the courier this long after booking is stuck: chase the courier. */
+  stuckWithCourierDays: 5,
 } as const;
 
 /** Order queues on the orders page, each a group of statuses. */
