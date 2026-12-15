@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Truck } from "lucide-react";
 import { arrivalWindow, estimateFor, windowText } from "@/lib/delivery-estimate";
 import { formatPKR } from "@/lib/money";
@@ -19,8 +19,11 @@ export function DeliveryEstimate({ priceMinor, delivery }: { priceMinor: number;
   const id = useId();
   const [city, setCity] = useState("");
   const [now, setNow] = useState<Date | null>(null);
+  const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    // Typed before the page's script loaded (a slow phone): keep it rather than clear it.
+    const typedEarly = input.current?.value ?? "";
     let saved = "";
     try {
       saved = localStorage.getItem(CITY_KEY) ?? "";
@@ -29,7 +32,11 @@ export function DeliveryEstimate({ priceMinor, delivery }: { priceMinor: number;
     }
     // eslint-disable-next-line react-hooks/set-state-in-effect -- today's date and the saved city are only readable after hydration
     setNow(new Date());
-    if (saved) setCity(saved);
+    if (typedEarly) setCity(typedEarly);
+    else if (saved && input.current) {
+      input.current.value = saved;
+      setCity(saved);
+    }
   }, []);
 
   // Only a city the shop knows (the list, or a delivery zone) gets its own line, so the live text does
@@ -53,9 +60,11 @@ export function DeliveryEstimate({ priceMinor, delivery }: { priceMinor: number;
         <Truck className="h-4 w-4 text-gold" strokeWidth={1.5} aria-hidden /> Deliver to
       </label>
       <input
+        ref={input}
         id={`${id}-city`}
         list={`${id}-cities`}
-        value={city}
+        // Left to the browser (React never writes it), so nothing typed before the script loads is lost.
+        defaultValue=""
         onChange={(e) => remember(e.currentTarget.value)}
         autoComplete="address-level2"
         placeholder="Your city, like Lahore"

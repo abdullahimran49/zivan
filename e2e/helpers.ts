@@ -89,3 +89,12 @@ export async function attachScreenshot(page: Page, testInfo: TestInfo, name: str
 
 /** Phone-sized projects (Chrome and Safari at 375 px). */
 export const isMobile = (testInfo: TestInfo) => (testInfo.project.use.viewport?.width ?? 1440) < 768;
+
+/**
+ * The demo pieces a listing shows, by name. The staff tests put their own "E2E …" pieces live for
+ * a moment (and may run at the same time), so counts leave those out.
+ */
+export async function demoPieceNames(page: Page) {
+  const names = await page.locator("h2.sr-only + ul h3").allTextContents();
+  return names.filter((n) => !n.startsWith("E2E "));
+}
