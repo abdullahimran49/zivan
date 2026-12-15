@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type Page, type TestInfo } from "@playwright/test";
+import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 
 /** Fails on any WCAG 2.2 A/AA violation axe can detect automatically. */
 export async function expectAccessible(page: Page) {
@@ -16,6 +16,9 @@ export async function expectAccessible(page: Page) {
         .map((a) => a.finished.catch(() => undefined)),
     ),
   );
+  // WebKit does not list colour transitions (hover, focus) among the page's animations: give the
+  // 150–300 ms ones time to settle, so axe never measures a button half-way between its colours.
+  if (page.context().browser()?.browserType().name() === "webkit") await page.waitForTimeout(400);
   const results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
     .analyze();
@@ -23,18 +26,55 @@ export async function expectAccessible(page: Page) {
   expect(summary).toEqual([]);
 }
 
+/**
+ * WebKit reports requests the page itself cut off (a reload or navigation while a fetch or a Next.js
+ * background prefetch was still running) as errors: "Load failed", or "…?_rsc=… due to access control
+ * checks". Chrome drops them silently. Nothing reaches the shopper.
+ */
+function webkitCutOff(page: Page, text: string) {
+  return page.context().browser()?.browserType().name() === "webkit" && (/(^|TypeError: )Load failed$/.test(text) || /\?_rsc=\S+ due to access control checks\.?$/.test(text));
+}
+
 /** Collects console errors, ignoring prefetches of pages that are not built yet. */
 export function watchConsole(page: Page) {
   const errors: string[] = [];
   page.on("console", (msg) => {
     if (msg.type() !== "error" || /Failed to load resource: .*404/.test(msg.text())) return;
+    if (webkitCutOff(page, msg.text())) return;
     // A staff sign-in or code refused by the shared rate limit (the tests wait it out and try again).
     if (/status of 429/.test(msg.text()) && /\/api\/auth\/(sign-in|two-factor\/verify-totp)/.test(msg.location().url)) return;
     errors.push(msg.text());
   });
-  page.on("pageerror", (err) => errors.push(err.message));
+  page.on("pageerror", (err) => {
+    if (webkitCutOff(page, err.message)) return;
+    errors.push(err.message);
+  });
   return errors;
 }
+
+/**
+ * Opens a control the way a keyboard user would in Safari. macOS Safari does not focus a button or
+ * link that is clicked with the mouse, so "focus goes back to what opened it" is a keyboard promise
+ * there; Chrome focuses on click too, so it is tested with a click.
+ */
+export async function activate(locator: Locator, browserName: string) {
+  if (browserName === "webkit") {
+    await locator.focus();
+    await locator.press("Enter");
+  } else await locator.click();
+}
+
+/**
+ * Chooses a ring size by clicking its box, as a shopper does: the radio inside is visually hidden,
+ * and WebKit will not tick a hidden input directly.
+ */
+export async function pickSize(group: Locator, size: string) {
+  await group.locator("label").filter({ has: group.page().getByRole("radio", { name: size, exact: true }) }).click();
+  await expect(group.getByRole("radio", { name: size, exact: true })).toBeChecked();
+}
+
+/** Safari's Tab moves between form fields only by default; Option+Tab reaches every control. */
+export const tabKey = (browserName: string) => (browserName === "webkit" ? "Alt+Tab" : "Tab");
 
 /** Full-page screenshot attached to the report, for the 375/1440 px review. */
 export async function attachScreenshot(page: Page, testInfo: TestInfo, name: string) {
@@ -47,4 +87,5 @@ export async function attachScreenshot(page: Page, testInfo: TestInfo, name: str
   });
 }
 
-export const isMobile = (testInfo: TestInfo) => testInfo.project.name === "mobile";
+/** Phone-sized projects (Chrome and Safari at 375 px). */
+export const isMobile = (testInfo: TestInfo) => (testInfo.project.use.viewport?.width ?? 1440) < 768;
