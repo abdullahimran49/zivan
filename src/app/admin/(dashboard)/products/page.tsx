@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Plus } from "lucide-react";
+import { Plus, Upload } from "lucide-react";
 import { buttonClass } from "@/components/admin/button-class";
 import { ProductList } from "@/components/admin/product-list";
 import { getHandPickedCollections, listProducts } from "@/lib/admin/products";
@@ -25,9 +25,14 @@ export default async function ProductsPage({ searchParams }: PageProps<"/admin/p
     <>
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="font-display text-3xl">Products</h1>
-        <Link href="/admin/products/new" className={buttonClass("solid")}>
-          <Plus className="h-4 w-4" aria-hidden strokeWidth={1.5} /> Add a piece
-        </Link>
+        <div className="flex flex-wrap gap-3">
+          <Link href="/admin/products/import" className={buttonClass("outline")}>
+            <Upload className="h-4 w-4" aria-hidden strokeWidth={1.5} /> Import from a spreadsheet
+          </Link>
+          <Link href="/admin/products/new" className={buttonClass("solid")}>
+            <Plus className="h-4 w-4" aria-hidden strokeWidth={1.5} /> Add a piece
+          </Link>
+        </div>
       </div>
 
       <form role="search" aria-label="Find pieces" className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_auto_auto_auto_auto]">

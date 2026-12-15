@@ -61,136 +61,146 @@ function nextStatus(staff: Staff, current: Prisma.ProductGetPayload<object>["sta
  * a scheduled piece goes live through `publishScheduled`, run by a cron job.
  */
 export async function saveProduct(staff: Staff, productId: string | null, input: ProductInput, intent: Intent, updatedAtWas: string | null, publishAt: Date | null = null) {
-  const seeCost = can(staff.role, "catalog.cost");
-
   try {
-    return await db.$transaction(async (tx) => {
-      const before = productId ? await tx.product.findUnique({ where: { id: productId }, include: snapshotInclude }) : null;
-      if (productId && !before) throw new ProductSaveError("This piece no longer exists.");
-      if (before && updatedAtWas && before.updatedAt.toISOString() !== updatedAtWas) {
-        throw new ProductSaveError("Someone else saved this piece while you were editing. Reload the page to see their changes, then make yours again.");
-      }
-
-      const category = await tx.category.findUnique({ where: { id: input.categoryId } });
-      if (!category || category.line !== input.line) throw new ProductSaveError("Choose a category from this line.", { categoryId: "Choose a category from this line." });
-
-      const status = nextStatus(staff, before?.status ?? null, intent);
-      if ((status === "LIVE" && before?.status !== "LIVE") || intent === "schedule") {
-        const photos = before?.media ?? [];
-        const doing = intent === "schedule" ? "scheduling this piece" : "putting this piece live";
-        if (photos.length === 0) throw new ProductSaveError(`Add at least one photo before ${doing}.`);
-        if (photos.some((m) => !m.alt.trim())) throw new ProductSaveError(`Describe every photo (alt text) before ${doing}.`);
-      }
-      if (intent === "schedule") {
-        if (before?.status === "LIVE") throw new ProductSaveError("This piece is already live. Hide it first if it should go live again later.");
-        const problem = scheduleError(publishAt);
-        if (problem) throw new ProductSaveError(problem, { publishAt: problem });
-      }
-      // Go-live time: set when scheduled; "now" when a scheduled piece is put live early (it orders "New in");
-      // cleared when a piece is hidden or archived. Otherwise unchanged.
-      const goLive =
-        intent === "schedule" ? { publishAt } : status === "LIVE" && before?.status === "SCHEDULED" ? { publishAt: new Date() } : status === "DRAFT" || status === "ARCHIVED" ? { publishAt: null } : {};
-
-      let rate: number | null = null;
-      if (input.pricingMode === "SILVER_RATE") {
-        const latest = await tx.silverRate.findFirst({ orderBy: { createdAt: "desc" } });
-        if (!latest) throw new ProductSaveError("Set today's silver rate first, or price this piece by hand.", { pricingMode: "No silver rate is set yet." });
-        rate = latest.ratePaisaPerGram;
-      }
-
-      // Slug: follows the name while a draft; fixed once a piece has been live, so links keep working.
-      const slug = !before || before.status === "DRAFT" ? await uniqueSlug(tx, input.name, productId) : before.slug;
-
-      const data = {
-        name: input.name,
-        slug,
-        line: input.line,
-        categoryId: input.categoryId,
-        description: input.description,
-        status,
-        pricingMode: input.pricingMode,
-        makingChargeMinor: input.pricingMode === "SILVER_RATE" ? input.makingCharge : null,
-        metal: input.metal,
-        purity: input.purity,
-        plating: input.plating,
-        stone: input.stone,
-        nickelFree: input.nickelFree,
-        dimensions: input.dimensions,
-        careNotes: input.careNotes,
-        inTheBox: input.inTheBox,
-        seoTitle: input.seoTitle,
-        seoDescription: input.seoDescription,
-        ...goLive,
-      } satisfies Prisma.ProductUncheckedUpdateInput;
-
-      const product = before ? await tx.product.update({ where: { id: before.id }, data }) : await tx.product.create({ data });
-
-      // Variants: update those kept, delete those removed (unless sold), create new ones.
-      const existing = new Map((before?.variants ?? []).map((v) => [v.id, v]));
-      const keep = new Set(input.variants.map((v) => v.id).filter(Boolean));
-      for (const v of input.variants) {
-        if (v.id && !existing.has(v.id)) throw new ProductSaveError("One of the sizes was removed by someone else. Reload the page and try again.");
-      }
-      const removed = [...existing.values()].filter((v) => !keep.has(v.id));
-      if (removed.length) {
-        const sold = await tx.orderItem.findFirst({ where: { variantId: { in: removed.map((v) => v.id) } }, select: { sku: true } });
-        if (sold) throw new ProductSaveError(`${sold.sku} has been ordered before, so it cannot be removed. Set its stock to 0 instead.`);
-        await tx.variant.deleteMany({ where: { id: { in: removed.map((v) => v.id) } } });
-      }
-
-      const prefix = skuPrefix(input.line, category.slug);
-      let usedSkus: string[] | null = null;
-      const fields: Record<string, string> = {};
-      for (const [i, v] of input.variants.entries()) {
-        let sku = v.sku;
-        if (!sku) {
-          usedSkus ??= (await tx.variant.findMany({ where: { sku: { startsWith: prefix } }, select: { sku: true } })).map((r) => r.sku);
-          sku = nextSku(prefix, usedSkus);
-          usedSkus.push(sku);
-        }
-        const priceMinor = input.pricingMode === "SILVER_RATE" ? silverPrice(v.weight!, rate!, input.makingCharge ?? 0) : v.price!;
-        const values = {
-          sku,
-          size: v.size,
-          colour: v.colour,
-          priceMinor,
-          compareAtMinor: v.compareAt !== null && v.compareAt > priceMinor ? v.compareAt : null,
-          weightMg: v.weight,
-          sortOrder: i,
-          isDefault: i === 0,
-          ...(seeCost ? { costMinor: v.cost } : {}),
-        };
-        if (v.id) {
-          await tx.variant.update({ where: { id: v.id }, data: values });
-          // Stock moves by the change the staff member made, so sales made while they were editing are kept.
-          const delta = v.stock - v.stockWas;
-          if (delta !== 0) {
-            const moved = await tx.$executeRaw`UPDATE "Variant" SET stock = stock + ${delta}::int WHERE id = ${v.id} AND stock + ${delta}::int >= 0`;
-            if (moved === 0) fields[`variants.${i}.stock`] = "Stock changed while you were editing (an order came in). Check the number and save again.";
-          }
-        } else {
-          await tx.variant.create({ data: { ...values, productId: product.id, stock: v.stock } });
-        }
-      }
-      if (Object.keys(fields).length) throw new ProductSaveError("Some stock numbers changed while you were editing.", fields);
-
-      const after = await tx.product.findUniqueOrThrow({ where: { id: product.id }, include: snapshotInclude });
-      await audit(tx, {
-        staffId: staff.id,
-        action: before ? (before.status !== status ? `product.${status.toLowerCase()}` : "product.update") : "product.create",
-        entity: "Product",
-        entityId: product.id,
-        before: before ? snapshot(before) : undefined,
-        after: snapshot(after),
-      });
-      return { id: product.id, slug: product.slug, status };
-    }, TX);
+    return await db.$transaction((tx) => writeProduct(tx, staff, productId, input, intent, updatedAtWas, publishAt), TX);
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-      throw new ProductSaveError("One of these SKUs is already used by another piece. Change it, or leave it blank to number it automatically.");
-    }
-    throw error;
+    throw skuClash(error);
   }
+}
+
+/** A unique-SKU clash from the database, as words a staff member can act on. */
+export function skuClash(error: unknown) {
+  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+    return new ProductSaveError("One of these SKUs is already used by another piece. Change it, or leave it blank to number it automatically.");
+  }
+  return error;
+}
+
+/**
+ * The work of saving a piece, inside a transaction the caller holds: the product editor (one piece)
+ * and the spreadsheet import (many pieces, all or nothing) share every rule this way.
+ */
+export async function writeProduct(tx: Prisma.TransactionClient, staff: Staff, productId: string | null, input: ProductInput, intent: Intent, updatedAtWas: string | null, publishAt: Date | null = null) {
+  const seeCost = can(staff.role, "catalog.cost");
+  const before = productId ? await tx.product.findUnique({ where: { id: productId }, include: snapshotInclude }) : null;
+  if (productId && !before) throw new ProductSaveError("This piece no longer exists.");
+  if (before && updatedAtWas && before.updatedAt.toISOString() !== updatedAtWas) {
+    throw new ProductSaveError("Someone else saved this piece while you were editing. Reload the page to see their changes, then make yours again.");
+  }
+
+  const category = await tx.category.findUnique({ where: { id: input.categoryId } });
+  if (!category || category.line !== input.line) throw new ProductSaveError("Choose a category from this line.", { categoryId: "Choose a category from this line." });
+
+  const status = nextStatus(staff, before?.status ?? null, intent);
+  if ((status === "LIVE" && before?.status !== "LIVE") || intent === "schedule") {
+    const photos = before?.media ?? [];
+    const doing = intent === "schedule" ? "scheduling this piece" : "putting this piece live";
+    if (photos.length === 0) throw new ProductSaveError(`Add at least one photo before ${doing}.`);
+    if (photos.some((m) => !m.alt.trim())) throw new ProductSaveError(`Describe every photo (alt text) before ${doing}.`);
+  }
+  if (intent === "schedule") {
+    if (before?.status === "LIVE") throw new ProductSaveError("This piece is already live. Hide it first if it should go live again later.");
+    const problem = scheduleError(publishAt);
+    if (problem) throw new ProductSaveError(problem, { publishAt: problem });
+  }
+  // Go-live time: set when scheduled; "now" when a scheduled piece is put live early (it orders "New in");
+  // cleared when a piece is hidden or archived. Otherwise unchanged.
+  const goLive =
+    intent === "schedule" ? { publishAt } : status === "LIVE" && before?.status === "SCHEDULED" ? { publishAt: new Date() } : status === "DRAFT" || status === "ARCHIVED" ? { publishAt: null } : {};
+
+  let rate: number | null = null;
+  if (input.pricingMode === "SILVER_RATE") {
+    const latest = await tx.silverRate.findFirst({ orderBy: { createdAt: "desc" } });
+    if (!latest) throw new ProductSaveError("Set today's silver rate first, or price this piece by hand.", { pricingMode: "No silver rate is set yet." });
+    rate = latest.ratePaisaPerGram;
+  }
+
+  // Slug: follows the name while a draft; fixed once a piece has been live, so links keep working.
+  const slug = !before || before.status === "DRAFT" ? await uniqueSlug(tx, input.name, productId) : before.slug;
+
+  const data = {
+    name: input.name,
+    slug,
+    line: input.line,
+    categoryId: input.categoryId,
+    description: input.description,
+    status,
+    pricingMode: input.pricingMode,
+    makingChargeMinor: input.pricingMode === "SILVER_RATE" ? input.makingCharge : null,
+    metal: input.metal,
+    purity: input.purity,
+    plating: input.plating,
+    stone: input.stone,
+    nickelFree: input.nickelFree,
+    dimensions: input.dimensions,
+    careNotes: input.careNotes,
+    inTheBox: input.inTheBox,
+    seoTitle: input.seoTitle,
+    seoDescription: input.seoDescription,
+    ...goLive,
+  } satisfies Prisma.ProductUncheckedUpdateInput;
+
+  const product = before ? await tx.product.update({ where: { id: before.id }, data }) : await tx.product.create({ data });
+
+  // Variants: update those kept, delete those removed (unless sold), create new ones.
+  const existing = new Map((before?.variants ?? []).map((v) => [v.id, v]));
+  const keep = new Set(input.variants.map((v) => v.id).filter(Boolean));
+  for (const v of input.variants) {
+    if (v.id && !existing.has(v.id)) throw new ProductSaveError("One of the sizes was removed by someone else. Reload the page and try again.");
+  }
+  const removed = [...existing.values()].filter((v) => !keep.has(v.id));
+  if (removed.length) {
+    const sold = await tx.orderItem.findFirst({ where: { variantId: { in: removed.map((v) => v.id) } }, select: { sku: true } });
+    if (sold) throw new ProductSaveError(`${sold.sku} has been ordered before, so it cannot be removed. Set its stock to 0 instead.`);
+    await tx.variant.deleteMany({ where: { id: { in: removed.map((v) => v.id) } } });
+  }
+
+  const prefix = skuPrefix(input.line, category.slug);
+  let usedSkus: string[] | null = null;
+  const fields: Record<string, string> = {};
+  for (const [i, v] of input.variants.entries()) {
+    let sku = v.sku;
+    if (!sku) {
+      usedSkus ??= (await tx.variant.findMany({ where: { sku: { startsWith: prefix } }, select: { sku: true } })).map((r) => r.sku);
+      sku = nextSku(prefix, usedSkus);
+      usedSkus.push(sku);
+    }
+    const priceMinor = input.pricingMode === "SILVER_RATE" ? silverPrice(v.weight!, rate!, input.makingCharge ?? 0) : v.price!;
+    const values = {
+      sku,
+      size: v.size,
+      colour: v.colour,
+      priceMinor,
+      compareAtMinor: v.compareAt !== null && v.compareAt > priceMinor ? v.compareAt : null,
+      weightMg: v.weight,
+      sortOrder: i,
+      isDefault: i === 0,
+      ...(seeCost ? { costMinor: v.cost } : {}),
+    };
+    if (v.id) {
+      await tx.variant.update({ where: { id: v.id }, data: values });
+      // Stock moves by the change the staff member made, so sales made while they were editing are kept.
+      const delta = v.stock - v.stockWas;
+      if (delta !== 0) {
+        const moved = await tx.$executeRaw`UPDATE "Variant" SET stock = stock + ${delta}::int WHERE id = ${v.id} AND stock + ${delta}::int >= 0`;
+        if (moved === 0) fields[`variants.${i}.stock`] = "Stock changed while you were editing (an order came in). Check the number and save again.";
+      }
+    } else {
+      await tx.variant.create({ data: { ...values, productId: product.id, stock: v.stock } });
+    }
+  }
+  if (Object.keys(fields).length) throw new ProductSaveError("Some stock numbers changed while you were editing.", fields);
+
+  const after = await tx.product.findUniqueOrThrow({ where: { id: product.id }, include: snapshotInclude });
+  await audit(tx, {
+    staffId: staff.id,
+    action: before ? (before.status !== status ? `product.${status.toLowerCase()}` : "product.update") : "product.create",
+    entity: "Product",
+    entityId: product.id,
+    before: before ? snapshot(before) : undefined,
+    after: snapshot(after),
+  });
+  return { id: product.id, slug: product.slug, status };
 }
 
 export type AdminProductFilter = { q?: string; line?: string; status?: string; stock?: string; page?: number };

@@ -1489,3 +1489,65 @@ test("deeper reports: the funnel, sources, lifetime value and cohorts, with thei
   expect((await cohortsCsv.text()).replace(/^﻿/, "")).toMatch(/^First order month,Customers,Ordered in month 1 \(%\)/);
   expect(errors).toEqual([]);
 });
+
+test("bulk upload: a file with problems saves nothing, then pieces and their photos arrive as drafts", async ({ page }, testInfo) => {
+  const errors = watchConsole(page);
+  const project = testInfo.project.name;
+  await signIn(page, project);
+  await page.goto("/admin/products");
+  await page.getByRole("link", { name: "Import from a spreadsheet" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Import pieces" })).toBeVisible();
+  await expectAccessible(page);
+
+  // The template downloads with the columns the import reads.
+  const template = await page.request.get("/admin/products/import/template");
+  expect(template.status()).toBe(200);
+  expect(await template.text()).toMatch(/^﻿?handle,name,line,category,/);
+
+  const stamp = `${project}-${Date.now()}`;
+  const head = "handle,name,line,category,price,stock,size";
+  const csv = (...rows: string[]) => ({ name: "pieces.csv", mimeType: "text/csv", buffer: Buffer.from([head, ...rows].join("\n")) });
+  const sheet = page.getByLabel("Choose the CSV file");
+
+  // Problems are listed by row; nothing can be imported.
+  await sheet.setInputFiles(csv(`bad-${stamp},E2E bad,Gold,Earrings,100,1,`, `bad2-${stamp},E2E bad 2,Fashion,Earrings,,1,`));
+  const problems = page.getByRole("alert").filter({ hasText: "Nothing was saved" });
+  await expect(problems).toContainText("Row 2 · line");
+  await expect(problems).toContainText("Row 3 · price");
+  await expect(page.getByRole("button", { name: "Import" })).toBeDisabled();
+
+  // A good file: two pieces, the second in two sizes.
+  const a = `hoop-${stamp}`;
+  const nameA = `E2E ${stamp} hoops`;
+  await sheet.setInputFiles(csv(`${a},${nameA},Fashion,Earrings,1850,4,`, `ring-${stamp},E2E ${stamp} ring,Fashion,Rings,1200,2,6`, `ring-${stamp},,,,1200,3,7`));
+  const table = page.getByRole("table");
+  await expect(table.getByRole("caption")).toHaveText("2 pieces from 3 rows, ready to add as drafts.");
+  await expect(table.getByRole("row", { name: new RegExp(nameA) })).toContainText("Rs 1,850");
+
+  // Photos, matched by name; one that matches nothing is named.
+  const jpeg = await sharp({ create: { width: 1300, height: 1300, channels: 3, background: { r: 214, g: 200, b: 178 } } }).jpeg().toBuffer();
+  await page.getByLabel("Choose photos").setInputFiles([
+    { name: `${a}.jpg`, mimeType: "image/jpeg", buffer: jpeg },
+    { name: `${a}-2-worn.jpg`, mimeType: "image/jpeg", buffer: jpeg },
+    { name: "mystery.jpg", mimeType: "image/jpeg", buffer: jpeg },
+  ]);
+  await expect(page.getByText("3 photos chosen: 2 matched to 1 piece.")).toBeVisible();
+  await expect(page.getByText(/Not matched to any piece.*mystery\.jpg/)).toBeVisible();
+  await expect(table.getByRole("row", { name: new RegExp(nameA) }).getByRole("cell").nth(4)).toHaveText("2");
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "bulk-import-check");
+
+  await page.getByRole("button", { name: "Import 2 pieces as drafts" }).click();
+  await expect(page.getByRole("heading", { name: "2 pieces added as drafts" })).toBeVisible({ timeout: 25_000 });
+  await expect(page.getByText("Photos: 2 of 2 uploaded.")).toBeVisible({ timeout: 30_000 });
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "bulk-import-done");
+
+  // The piece is a draft with both photos, the worn shot second.
+  await page.getByRole("link", { name: `Open ${nameA}` }).click();
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue(nameA);
+  await expect(page.getByRole("main").getByText("draft", { exact: true })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Photo 1 (shown in listings): describe it" })).toHaveValue(nameA);
+  await expect(page.getByRole("textbox", { name: "Photo 2: describe it" })).toHaveValue(`${nameA}, worn`);
+  expect(errors).toEqual([]);
+});
