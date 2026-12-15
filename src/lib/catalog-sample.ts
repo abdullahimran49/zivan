@@ -99,7 +99,7 @@ export const products: SampleProduct[] = [
   },
   {
     slug: "zara-hoops", name: "Zara Hoops", line: "fashion", category: "earrings", material: "18k gold-plated brass, nickel-free",
-    priceMinor: rupees(1850), badge: "New", shape: "earring", stock: 30, age: 1, rating: 4.7, reviewCount: 41,
+    priceMinor: rupees(1850), badge: "New", shape: "earring", stock: 80, age: 1, rating: 4.7, reviewCount: 41,
     description: "Chunky everyday hoops, light enough to wear from morning to night.",
   },
   {
