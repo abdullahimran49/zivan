@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { attachScreenshot, expectAccessible, watchConsole } from "./helpers";
+import { activate, attachScreenshot, expectAccessible, watchConsole } from "./helpers";
 
 async function addZaraHoops(page: Page) {
   await page.goto("/fashion/earrings/zara-hoops");
@@ -60,7 +60,7 @@ test.describe("Add to your order", () => {
 });
 
 test.describe("Slide-out bag", () => {
-  test("opens on Add to bag and from the header, removes pieces, and leads to checkout", async ({ page }, testInfo) => {
+  test("opens on Add to bag and from the header, removes pieces, and leads to checkout", async ({ page, browserName }, testInfo) => {
     const errors = watchConsole(page);
     await page.goto("/fashion/earrings/zara-hoops");
     await page.getByRole("button", { name: "Add to bag" }).first().click();
@@ -76,7 +76,7 @@ test.describe("Slide-out bag", () => {
     await page.keyboard.press("Escape");
     await expect(drawer).toBeHidden();
     const bagLink = page.getByRole("link", { name: "Bag, 1 item" });
-    await bagLink.click();
+    await activate(bagLink, browserName);
     await expect(drawer).toBeVisible();
     await expect(page).toHaveURL(/\/zara-hoops$/);
     await page.keyboard.press("Escape");

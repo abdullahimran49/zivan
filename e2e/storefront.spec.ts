@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { attachScreenshot, expectAccessible, isMobile, watchConsole } from "./helpers";
+import { activate, attachScreenshot, expectAccessible, isMobile, pickSize, watchConsole } from "./helpers";
 
 test.describe("Home", () => {
   test("renders, is accessible and logs no errors", async ({ page }, testInfo) => {
@@ -161,11 +161,11 @@ test.describe("Product", () => {
     expect(errors).toEqual([]);
   });
 
-  test("opens a photo full screen, zooms in, moves between photos and gives focus back", async ({ page }, testInfo) => {
+  test("opens a photo full screen, zooms in, moves between photos and gives focus back", async ({ page, browserName }, testInfo) => {
     const errors = watchConsole(page);
     await page.goto("/silver/rings/halo-band-ring");
     const first = page.getByRole("button", { name: /^Zoom in: .*photo 1 of 4$/ });
-    await first.click();
+    await activate(first, browserName);
     const zoom = page.getByRole("dialog");
     await expect(zoom).toHaveAccessibleName("Halo Band Ring, photo 1 of 4");
     await expect(zoom.getByText("Photo 1 of 4")).toBeVisible();
@@ -242,7 +242,7 @@ test.describe("Product", () => {
     await expect(page.getByText("Choose a ring size to continue.")).toBeVisible();
     const sizes = page.getByRole("group", { name: /Ring size/ });
     await expect(sizes.getByRole("radio", { name: "10, sold out" })).toBeDisabled();
-    await sizes.getByRole("radio", { name: "8", exact: true }).check({ force: true });
+    await pickSize(sizes, "8");
     await expect(sizes).toHaveAccessibleName("Ring size: 8");
     await add.click();
     await expect(page.getByRole("status").filter({ hasText: "added" })).toContainText("Halo Band Ring, size 8, added to your bag.");
@@ -279,6 +279,8 @@ test.describe("Product", () => {
 
   test("Buy now asks for a size, then goes straight to checkout with the piece, once", async ({ page }, testInfo) => {
     const errors = watchConsole(page);
+    // Each project buys its own size: checkout holds stock, and each size has only 3 in the demo catalog.
+    const size = ["6", "7", "8", "9"][["mobile", "desktop", "mobile-safari", "desktop-safari"].indexOf(testInfo.project.name)] ?? "6";
     await page.goto("/silver/rings/halo-band-ring");
     const buy = page.getByRole("button", { name: "Buy now" });
     await buy.click();
@@ -287,7 +289,7 @@ test.describe("Product", () => {
     await expectAccessible(page);
     await attachScreenshot(page, testInfo, "product-buy-now");
 
-    await page.getByRole("group", { name: /Ring size/ }).getByRole("radio", { name: "8", exact: true }).check({ force: true });
+    await pickSize(page.getByRole("group", { name: /Ring size/ }), size);
     await buy.click();
     await expect(page).toHaveURL(/\/checkout$/);
     await expect(page.getByRole("dialog", { name: /^Your bag/ })).toBeHidden(); // no slide-out bag on the way
@@ -297,7 +299,7 @@ test.describe("Product", () => {
 
     // Back and Buy now again: the piece is already in the bag, so it is not added twice.
     await page.goBack();
-    await page.getByRole("group", { name: /Ring size/ }).getByRole("radio", { name: "8", exact: true }).check({ force: true });
+    await pickSize(page.getByRole("group", { name: /Ring size/ }), size);
     await buy.click();
     await expect(page).toHaveURL(/\/checkout$/);
     await expect(page.getByRole("link", { name: "Bag, 1 item" })).toBeVisible();

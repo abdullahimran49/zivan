@@ -16,7 +16,7 @@ jobs:
   checks:
     name: Type check, lint, tests, build
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     # Throwaway Postgres for this run only. The storefront prerenders from the database at build time.
     services:
       postgres:
@@ -77,10 +77,10 @@ jobs:
       - name: Build
         run: npm run build
 
-      - name: Install Playwright browser
-        run: npx playwright install --with-deps chromium
+      - name: Install Playwright browsers (Chrome, and WebKit for Safari)
+        run: npx playwright install --with-deps chromium webkit
 
-      - name: End-to-end and accessibility tests (375 px and 1440 px)
+      - name: End-to-end and accessibility tests (375 px and 1440 px, Chrome and Safari)
         run: npm run test:e2e
 
       - name: Upload Playwright report

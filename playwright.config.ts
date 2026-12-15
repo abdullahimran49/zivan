@@ -60,6 +60,10 @@ export default defineConfig({
   projects: [
     { name: "mobile", use: { ...devices["Pixel 7"], viewport: { width: 375, height: 812 }, extraHTTPHeaders: { "x-forwarded-for": testAddress() } } },
     { name: "desktop", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { "x-forwarded-for": testAddress() } } },
+    // Safari's engine (WebKit) at the same two sizes: iPhone Safari and desktop Safari are launch
+    // targets. The staff dashboard is tested in Chrome only (its test accounts are made per Chrome project).
+    { name: "mobile-safari", testIgnore: /staff\.spec\.ts/, use: { ...devices["iPhone 13"], viewport: { width: 375, height: 812 }, extraHTTPHeaders: { "x-forwarded-for": testAddress() } } },
+    { name: "desktop-safari", testIgnore: /staff\.spec\.ts/, use: { ...devices["Desktop Safari"], viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { "x-forwarded-for": testAddress() } } },
   ],
   webServer: {
     command: process.env.CI ? `npm run start -- -p ${PORT}` : localServer,
