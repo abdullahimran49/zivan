@@ -114,7 +114,7 @@ export const products: SampleProduct[] = [
   },
   {
     slug: "ghungroo-anklet", name: "Ghungroo Anklet", line: "fashion", category: "anklets", material: "Oxidised alloy, nickel-free",
-    priceMinor: rupees(1250), shape: "anklet", stock: 22, age: 11, rating: 4.4, reviewCount: 19,
+    priceMinor: rupees(1250), shape: "anklet", stock: 80, age: 11, rating: 4.4, reviewCount: 19,
     description: "Traditional ghungroo bells on an oxidised chain. Made for mehndi nights.",
   },
   {
