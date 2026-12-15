@@ -1,10 +1,10 @@
 # WhatsApp templates for ZIVAN
 
-The shop sends three WhatsApp messages by itself. Meta only allows business-started messages that use
-templates approved in **WhatsApp Manager → Message templates**. Create these three before launch,
+The shop sends four WhatsApp messages by itself. Meta only allows business-started messages that use
+templates approved in **WhatsApp Manager → Message templates**. Create these four before launch,
 exactly as written. The `{{1}}`, `{{2}}`… values are filled in by the shop in this order, so keep
 them in place. Names and language can be changed with `WHATSAPP_TEMPLATE_CONFIRM`,
-`WHATSAPP_TEMPLATE_SHIPPED`, `WHATSAPP_TEMPLATE_SUMMARY` and `WHATSAPP_TEMPLATE_LANGUAGE`.
+`WHATSAPP_TEMPLATE_SHIPPED`, `WHATSAPP_TEMPLATE_SUMMARY`, `WHATSAPP_TEMPLATE_BAG_REMINDER` and `WHATSAPP_TEMPLATE_LANGUAGE`.
 
 ## 1. Order confirmation
 
@@ -50,6 +50,24 @@ summary email. Counts and piece names only, never customer details.
 - **Buttons:** none.
 
 Meta may file it under another category when it reviews it; it costs one message per Owner per day.
+
+## 4. Bag reminder
+
+Sent once, about an hour after a shopper leaves checkout, and only if they ticked "Remind me on
+WhatsApp if I don't finish" there (Meta requires this opt-in for marketing messages). At most one a
+week per number, never after they order, never to a number with cash on delivery switched off.
+
+- **Name:** `bag_reminder`
+- **Category:** Marketing
+- **Language:** English (`en`)
+- **Body:**
+
+  > Assalam o alaikum {{1}}, you left {{2}} in your ZIVAN bag. They are still waiting for you: {{3}}
+
+  Sample values for review: `Ayesha`, `Zara Hoops and Noor Ring`, `https://zivan.pk/bag/restore/abc123`.
+- **Buttons:** none. The link puts the same pieces back in the bag, on any phone, for a week.
+
+Marketing messages cost more than utility ones (about $0.047 each in Pakistan; check Meta's rate card).
 
 ## Webhook
 

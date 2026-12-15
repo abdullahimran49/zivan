@@ -224,11 +224,15 @@ describe("data requests", () => {
     const local = `0${loyal.phone.slice(3)}`;
     const { email } = await db.customer.findUniqueOrThrow({ where: { id: loyal.id }, select: { email: true } });
     const signup = await db.newsletterSignup.create({ data: { email: email! } });
+    // A checkout saved for a WhatsApp bag reminder under this number.
+    const reminder = await db.abandonedCheckout.create({ data: { cartId: crypto.randomUUID(), phone: loyal.phone, firstName: "Loyal", lines: [], consentAt: new Date() } });
     const exported = await customerDataExport(owner, loyal.id);
     expect(exported.customer.newsletter.map((n) => n.email)).toEqual([email]);
+    expect(exported.customer.bagReminders).toMatchObject([{ firstName: "Loyal", status: "PENDING" }]);
 
     const result = await eraseCustomer(owner, loyal.id, local);
     expect(await db.newsletterSignup.findUnique({ where: { id: signup.id } })).toBeNull();
+    expect(await db.abandonedCheckout.findUnique({ where: { id: reminder.id } })).toBeNull();
     expect(result).toEqual({ orders: 6, keptPhone: false });
 
     const c = await db.customer.findUniqueOrThrow({ where: { id: loyal.id }, include: { addresses: true } });
