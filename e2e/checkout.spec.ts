@@ -192,6 +192,33 @@ test.describe("Hold release job", () => {
   });
 });
 
+test.describe("WhatsApp bag reminder", () => {
+  test("is offered at checkout, saved only when ticked with a full number, and a bad link explains itself", async ({ page }, testInfo) => {
+    const errors = watchConsole(page);
+    await addZaraHoops(page);
+    await page.goto("/checkout");
+    const box = page.getByLabel(/Remind me on WhatsApp if I don.t finish/);
+    await expect(box).not.toBeChecked(); // opt-in only
+    const saved = page.getByRole("status").filter({ hasText: "we will message you once" });
+    await page.getByLabel("Full name").fill("Reminder Test");
+    await box.check();
+    await page.getByLabel("Mobile number").fill("0300 12");
+    await page.waitForTimeout(1200);
+    await expect(saved).toHaveCount(0); // not a full number yet: nothing saved
+    await page.getByLabel("Mobile number").fill(`0307 ${String(Math.floor(Math.random() * 1e7)).padStart(7, "0")}`);
+    await expect(saved).toBeVisible();
+    await expectAccessible(page);
+    await attachScreenshot(page, testInfo, "checkout-reminder");
+    await box.uncheck();
+    await expect(saved).toHaveCount(0);
+
+    await page.goto("/bag/restore/not-a-reminder.forged");
+    await expect(page.getByRole("heading", { level: 1, name: "This link has expired" })).toBeVisible();
+    await expect(page.locator('meta[name="robots"][content*="noindex"]').first()).toBeAttached();
+    expect(errors).toEqual([]);
+  });
+});
+
 test.describe("Health check", () => {
   test("answers 200 with nothing but ok, never cached", async ({ request }) => {
     const res = await request.get("/api/health");

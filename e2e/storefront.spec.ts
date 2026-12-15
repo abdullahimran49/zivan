@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { activate, attachScreenshot, expectAccessible, isMobile, pickSize, watchConsole } from "./helpers";
+import { activate, attachScreenshot, demoPieceNames, expectAccessible, isMobile, pickSize, watchConsole } from "./helpers";
 
 test.describe("Home", () => {
   test("renders, is accessible and logs no errors", async ({ page }, testInfo) => {
@@ -48,7 +48,7 @@ test.describe("Listing", () => {
     const errors = watchConsole(page);
     await page.goto("/silver");
     await expect(page.getByRole("heading", { level: 1, name: "Silver Jewelry" })).toBeVisible();
-    await expect(page.getByText("8 pieces")).toBeVisible();
+    await expect.poll(async () => (await demoPieceNames(page)).length).toBe(8);
     // Product photos fill their 4:5 frame (regression: the placeholder once collapsed to its drawing's height).
     const photo = page.getByRole("img", { name: "Halo Band Ring, product photo" });
     const [frame, image] = await Promise.all([photo.locator("..").boundingBox(), photo.boundingBox()]);
@@ -98,11 +98,11 @@ test.describe("Listing", () => {
     await expect(page).toHaveURL(/\/fashion\?metal=brass$/);
     await page.getByRole("button", { name: "Clear all" }).click();
     await expect(page).toHaveURL(/\/fashion$/);
-    await expect(page.getByText("8 pieces", { exact: true })).toBeVisible();
+    await expect.poll(async () => (await demoPieceNames(page)).length).toBe(8);
 
     // Values the listing does not have are ignored, not trusted.
     await page.goto("/fashion?metal=%3Cscript%3E&size=99");
-    await expect(page.getByText("8 pieces", { exact: true })).toBeVisible();
+    await expect.poll(async () => (await demoPieceNames(page)).length).toBe(8);
     await expect(page.getByRole("list", { name: "Filters on" })).toHaveCount(0);
   });
 
@@ -306,9 +306,12 @@ test.describe("Product", () => {
     expect(errors).toEqual([]);
   });
 
-  test("unknown products show the branded 404 page", async ({ page }) => {
+  test("unknown products show the branded 404 page, kept out of search results", async ({ page }) => {
     await page.goto("/silver/rings/not-a-real-piece");
     await expect(page.getByRole("heading", { name: "This piece has moved on" })).toBeVisible();
+    // The page streams, so its status is 200 (a new piece must render without a rebuild, so unknown
+    // addresses cannot be refused up front). Next.js marks it noindex instead: no soft 404 in results.
+    await expect(page.locator('meta[name="robots"][content="noindex"]').first()).toBeAttached();
   });
 
   test("a real product under the wrong line or category is not found", async ({ page }) => {
