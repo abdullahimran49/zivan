@@ -3,10 +3,12 @@
 import { useState, useTransition } from "react";
 import { newsletterSignUp } from "./newsletter-actions";
 
-/** Email sign-up. Sent by a Server Action (never in the URL); the address stays in the box if it is refused. */
+/**
+ * Email sign-up. Sent by a Server Action (never in the URL); the address stays in the box if it is
+ * refused. The boxes are left to the browser (read on submit, not held in React state): on a slow
+ * phone someone can type before the page's script has loaded, and a React-held value would wipe it.
+ */
 export function NewsletterForm() {
-  const [email, setEmail] = useState("");
-  const [website, setWebsite] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -26,6 +28,9 @@ export function NewsletterForm() {
       className="mt-8"
       onSubmit={(e) => {
         e.preventDefault();
+        const form = new FormData(e.currentTarget);
+        const email = String(form.get("email") ?? "");
+        const website = String(form.get("website") ?? "");
         startTransition(async () => {
           try {
             const result = await newsletterSignUp(email, website);
@@ -47,18 +52,14 @@ export function NewsletterForm() {
           type="email"
           autoComplete="email"
           required
-          value={email}
-          onChange={(e) => {
-            setEmail(e.target.value);
-            setError(null);
-          }}
+          onChange={() => setError(null)}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? "newsletter-error" : undefined}
           placeholder="Email address"
           className="min-h-12 flex-1 border border-line bg-paper px-4 text-sm text-ink placeholder:text-stone focus:border-ink focus:outline-none aria-invalid:border-alert"
         />
         {/* Left empty by people; bots fill every field. */}
-        <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" value={website} onChange={(e) => setWebsite(e.target.value)} className="hidden" />
+        <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" className="hidden" />
         <button type="submit" disabled={pending} className="label min-h-12 bg-ink px-8 text-paper transition-colors hover:bg-ink-soft disabled:bg-ink-soft">
           {pending ? "Signing up" : "Subscribe"}
         </button>

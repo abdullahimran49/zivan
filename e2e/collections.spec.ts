@@ -18,9 +18,15 @@ async function openSilverMenu(page: Page) {
 
 test("the menu lists the shop's featured collections, and each one opens", async ({ page, request }) => {
   await page.goto("/");
-  const menu = await openSilverMenu(page);
-  const links = menu.locator('a[href^="/collections/"]');
-  await expect(links.filter({ hasText: "Bridal Silver" })).toBeVisible();
+  // The menu's list is cached and refreshed in the background after a staff edit (the staff tests
+  // edit collections at the same time), so it may take a reload to show the shop's featured ones.
+  let links = page.locator("nothing-yet");
+  await expect(async () => {
+    await page.reload();
+    const menu = await openSilverMenu(page);
+    links = menu.locator('a[href^="/collections/"]');
+    await expect(links.filter({ hasText: "Bridal Silver" })).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 30_000 });
   await expect(links.filter({ hasText: "Everyday Silver" })).toBeVisible();
   // Fashion collections stay under Fashion.
   await expect(links.filter({ hasText: "Gold Tones" })).toHaveCount(0);

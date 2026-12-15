@@ -1101,8 +1101,10 @@ test("discounts: a refused save keeps what was typed; a code is applied at check
   await attachScreenshot(page, testInfo, "checkout-code-applied");
   await page.getByRole("button", { name: "Place order, Rs 1,730" }).click();
   const number = (await page.getByText(/^Order ZV-\d{5,}$/).textContent({ timeout: 25_000 }))!.replace("Order ", "");
-  await expect(page.getByText(`E2E twenty ${code}`)).toBeVisible();
-  await expect(page.getByText("−Rs 370")).toBeVisible();
+  // On the order's own summary (the checkout can still be on its way out of the page for a moment).
+  const ordered = page.getByRole("region", { name: "What you ordered" });
+  await expect(ordered.getByText(`E2E twenty ${code}`, { exact: true })).toBeVisible();
+  await expect(ordered.getByText("−Rs 370")).toBeVisible();
 
   // Used up: the next shopper is told so, and the total stays as it was.
   await page.goto("/fashion/earrings/zara-hoops");
@@ -1119,7 +1121,8 @@ test("discounts: a refused save keeps what was typed; a code is applied at check
   await expect(page.getByText(`E2E twenty ${code}, code ${code}`)).toBeVisible();
   await page.goto("/admin/discounts");
   await expect(page.getByText(code, { exact: true })).toBeVisible();
-  await expect(page.getByText("1 order of 1 · Rs 370 saved")).toBeVisible();
+  // This run's discount only: a retried run can leave an earlier one behind.
+  await expect(page.getByRole("listitem").filter({ hasText: code }).getByText("1 order of 1 · Rs 370 saved")).toBeVisible();
   await page.getByRole("link", { name: `E2E twenty ${code}` }).click();
   await expect(page.getByLabel("Code", { exact: true }).filter({ visible: true })).toHaveCount(0); // used: the code is shown, not editable
   await expect(page.getByRole("button", { name: "Delete" })).toHaveCount(0);
