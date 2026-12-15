@@ -222,6 +222,26 @@ test("signs in with a code, then adds, photographs and publishes a piece", async
   await expectAccessible(page);
   await attachScreenshot(page, testInfo, "staff-product-editor");
 
+  // The last save, exactly as the shop will show it, while it is still a draft. Buying is switched off.
+  const editorUrl = page.url();
+  const productId = new URL(editorUrl).pathname.split("/").pop()!;
+  await expect(page.getByRole("link", { name: /Preview the last save/ })).toHaveAttribute("href", `/preview/product/${productId}`);
+  await page.goto(`/preview/product/${productId}`);
+  await expect(page.getByRole("region", { name: "Preview" })).toContainText("a draft: shoppers cannot see it yet");
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "In listings" })).toBeVisible();
+  await expect(page.getByLabel("The anklet turning in daylight, video")).toBeVisible();
+  expect(await page.getByRole("button", { name: "Add to bag", includeHidden: true }).first().evaluate((b) => Boolean(b.closest("[inert]")))).toBe(true);
+  await expect(page.locator('meta[name="robots"]').first()).toHaveAttribute("content", /noindex/);
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "staff-product-preview");
+  const signedOut = await page.context().browser()!.newContext({ baseURL: new URL(editorUrl).origin });
+  const outsider = await signedOut.newPage();
+  await outsider.goto(`/preview/product/${productId}`);
+  await expect(outsider).toHaveURL(/\/admin\/sign-in$/);
+  await signedOut.close();
+  await page.goto(editorUrl);
+
   await page.getByRole("button", { name: "Save and put live" }).click();
   await expect(page.getByRole("status").filter({ hasText: "live on the shop" })).toBeVisible();
 

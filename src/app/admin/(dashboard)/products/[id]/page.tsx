@@ -38,6 +38,9 @@ export default async function EditProductPage({ params, searchParams }: PageProp
       <div className="mt-3 flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <h1 className="font-display text-3xl">{product.name}</h1>
         <span className="label text-stone">{product.status.toLowerCase()}</span>
+        <Link href={`/preview/product/${product.id}`} prefetch={false} target="_blank" className="text-sm text-ink underline underline-offset-4 hover:text-stone">
+          Preview the last save<span className="sr-only"> (opens in a new tab)</span>
+        </Link>
       </div>
 
       <div className="mt-8 grid gap-10 lg:grid-cols-[1fr_340px]">

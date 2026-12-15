@@ -221,6 +221,16 @@ export async function getRelated(product: Pick<CatalogProduct, "slug" | "line" |
   return relatedFrom(product, await load({ line: LINE[product.line] }), count) as CatalogProduct[];
 }
 
+/**
+ * A piece in any state (draft, scheduled, hidden), as the shop would show it: the saved version, for
+ * the staff preview. Never cached, so the preview always shows the last save. Staff only.
+ */
+export async function getProductForPreview(id: string) {
+  const row = await db.product.findUnique({ where: { id }, include: productInclude });
+  if (!row) return null;
+  return { product: toCatalogProduct(row, (await ratingsFor([row.id])).get(row.id)), status: row.status as string };
+}
+
 /** "Complete the look" for a piece: other categories of its line that wear well with it (src/lib/complete-look.ts). */
 export async function getCompleteLook(product: Pick<CatalogProduct, "slug" | "line">) {
   "use cache";
