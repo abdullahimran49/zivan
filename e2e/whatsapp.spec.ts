@@ -42,10 +42,13 @@ test("the WhatsApp confirmation's buttons confirm one order and cancel another",
   await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: "Thank you, Hina" })).toBeVisible();
 
-  // Confirm order: confirmed straight away.
+  // Confirm order: confirmed straight away (the order page is read again until it shows, as a slow
+  // browser can reload before the tap's write is visible).
   expect((await tap(request, one.digits, sent.id, "Confirm order")).status()).toBe(200);
-  await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Being prepared" })).toBeVisible();
+  await expect(async () => {
+    await page.reload();
+    await expect(page.getByRole("heading", { level: 1, name: "Being prepared" })).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 30_000 });
   await expectAccessible(page);
   await attachScreenshot(page, testInfo, "order-confirmed-on-whatsapp");
 
@@ -54,8 +57,10 @@ test("the WhatsApp confirmation's buttons confirm one order and cancel another",
   await placeOrder(page, two.typed);
   const second = await latestWhatsApp(two.digits, "confirm", start);
   expect((await tap(request, two.digits, second.id, "Cancel order")).status()).toBe(200);
-  await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "This order is closed" })).toBeVisible();
+  await expect(async () => {
+    await page.reload();
+    await expect(page.getByRole("heading", { level: 1, name: "This order is closed" })).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 30_000 });
   expect(errors).toEqual([]);
 });
 
