@@ -25,6 +25,10 @@
     {
       "path": "/api/cron/prune-events",
       "schedule": "30 22 * * *"
+    },
+    {
+      "path": "/api/cron/abandoned-checkouts",
+      "schedule": "*/30 * * * *"
     }
   ]
 }

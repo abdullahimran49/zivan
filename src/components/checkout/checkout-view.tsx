@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useActionState, useEffect, useId, useRef, useState, useTransition } from "react";
 import { Lock } from "lucide-react";
 import { track } from "@/components/analytics/track";
-import { applyCode, placeOrder, startCheckout, type BagQuote, type CheckoutState } from "@/app/(shop)/checkout/actions";
+import { applyCode, placeOrder, setCheckoutReminder, startCheckout, type BagQuote, type CheckoutState } from "@/app/(shop)/checkout/actions";
 import { useBag, useBagReady, useCartId } from "@/components/bag/bag-store";
 import { ButtonLink } from "@/components/ui/button-link";
 import { discountedTotals, DISCOUNT_LIMITS, type ShopperDiscount } from "@/lib/discounts";
@@ -18,7 +18,8 @@ type SavedDetails = { email: string; name: string; phone: string; line1: string;
 const initial: CheckoutState = {};
 
 /** Guest checkout, cash on delivery. Holds stock on arrival and re-checks it when the order is placed. */
-export function CheckoutView() {
+/** `reminders`: the shop can send WhatsApp messages, so the "remind me" box is offered. */
+export function CheckoutView({ reminders = false }: { reminders?: boolean }) {
   const bag = useBag();
   const ready = useBagReady();
   const cartId = useCartId();
@@ -27,6 +28,9 @@ export function CheckoutView() {
   const [state, action, placing] = useActionState(placeOrder, initial);
   const [, startPlacing] = useTransition();
   const [giftWrap, setGiftWrap] = useState(false);
+  const [remind, setRemind] = useState(false);
+  const [reminderSaved, setReminderSaved] = useState(false);
+  const [contact, setContact] = useState({ name: "", phone: "" });
   // The city sets the delivery fee (its zone), so the total follows what is typed. The server works it out again.
   const [city, setCity] = useState("");
   const linesKey = JSON.stringify(bag.lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity })));
@@ -97,6 +101,23 @@ export function CheckoutView() {
   }, [ready, linesKey, cartId, refreshes, recheck]);
 
   // One checkout_started per visit to this page, once there is something to check out.
+  // The reminder box: saved (debounced) while ticked with a mobile that looks complete, forgotten when unticked.
+  const reminderOn = useRef(false);
+  useEffect(() => {
+    if (!reminders || !ready) return;
+    // Unticked: tell the server only if it was on (so nothing kept is left behind), never on every keystroke.
+    if (!remind && !reminderOn.current) return;
+    const timer = window.setTimeout(() => {
+      const looksComplete = contact.phone.replace(/\D/g, "").length >= 10;
+      if (remind && !looksComplete) return setReminderSaved(false);
+      reminderOn.current = remind;
+      void setCheckoutReminder(cartId(), remind, contact.phone, contact.name, JSON.parse(linesKey))
+        .then((r) => setReminderSaved(r.saved))
+        .catch(() => setReminderSaved(false));
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [reminders, ready, remind, contact, linesKey, cartId]);
+
   const started = useRef(false);
   const hasLines = bag.lines.length > 0;
   useEffect(() => {
@@ -159,7 +180,7 @@ export function CheckoutView() {
               Have an account? <Link href="/account/sign-in?next=/checkout" className="text-ink underline underline-offset-4">Sign in</Link> to fill this in and keep the order in it.
             </p>
           ) : null}
-          <Field name="name" label="Full name" autoComplete="name" state={state} />
+          <Field name="name" label="Full name" autoComplete="name" state={state} onChange={(e) => { const name = e.currentTarget.value; setContact((c) => ({ ...c, name })); }} />
           <Field
             name="phone"
             label="Mobile number"
@@ -168,8 +189,24 @@ export function CheckoutView() {
             inputMode="tel"
             autoComplete="tel"
             state={state}
-            onChange={(e) => (phoneRef.current = e.currentTarget.value)}
+            onChange={(e) => {
+              phoneRef.current = e.currentTarget.value;
+              const phone = e.currentTarget.value;
+              setContact((c) => ({ ...c, phone }));
+            }}
           />
+          {reminders && (
+            <div>
+              <label className="flex min-h-11 cursor-pointer items-start gap-3 text-sm text-ink">
+                <input type="checkbox" checked={remind} onChange={(e) => setRemind(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-ink" />
+                <span>
+                  Remind me on WhatsApp if I don&apos;t finish
+                  <span className="block text-xs text-stone">One message, about an hour later, with a link back to this bag. Nothing else.</span>
+                </span>
+              </label>
+              <p role="status" className="text-xs text-stone">{remind && reminderSaved ? "Saved: we will message you once if you leave without ordering." : ""}</p>
+            </div>
+          )}
           <Field name="line1" label="House number and street" autoComplete="address-line1" state={state} />
           <Field name="area" label="Area or sector (optional)" autoComplete="address-line2" state={state} />
           <Field name="city" label="City or town" autoComplete="address-level2" list="pk-cities" state={state} onChange={(e) => setCity(e.currentTarget.value)} />

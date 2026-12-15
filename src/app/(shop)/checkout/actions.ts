@@ -7,6 +7,7 @@ import { getAccount } from "@/lib/account/session";
 import { recordOrderPlaced } from "@/lib/analytics/record";
 import { CATALOG_TAG, getBagExtras, type BagExtra } from "@/lib/catalog";
 import { clientKey, hashedKey } from "@/lib/client-key";
+import { forgetCheckout, markCheckoutConverted, rememberCheckout } from "@/lib/abandoned-cart";
 import { takeLimits } from "@/lib/rate-limit";
 import { db } from "@/lib/db";
 import { discountsFor } from "@/lib/discount-offers";
@@ -106,6 +107,27 @@ export async function bagExtras(rawLines: unknown, rawToFreeMinor: unknown): Pro
   return getBagExtras(lines.map((l) => l.variantId), toFree);
 }
 
+const REMINDER_SAVES = { limit: 30, windowMs: 10 * 60_000 };
+
+/**
+ * The checkout's "Remind me on WhatsApp if I don't finish" box. Ticked with a valid mobile, the
+ * checkout is saved for one reminder (src/lib/abandoned-cart.ts); unticked, it is forgotten. Saves
+ * nothing else the shopper typed but their first name.
+ */
+export async function setCheckoutReminder(cartId: unknown, wanted: unknown, rawPhone: unknown, rawName: unknown, rawLines: unknown): Promise<{ saved: boolean }> {
+  if (!isCartId(cartId)) return { saved: false };
+  if (wanted !== true) {
+    await forgetCheckout(cartId);
+    return { saved: false };
+  }
+  const phone = typeof rawPhone === "string" ? normalisePkMobile(rawPhone.slice(0, 20)) : null;
+  if (!phone) return { saved: false };
+  const key = await clientKey();
+  if (!(await takeLimits(...(key ? [["reminder:client", key, REMINDER_SAVES] as [string, string, typeof REMINDER_SAVES]] : []), ["reminder:cart", cartId, REMINDER_SAVES]))) return { saved: false };
+  await rememberCheckout({ cartId, phone, name: typeof rawName === "string" ? rawName.slice(0, 80) : "", lines: rawLines });
+  return { saved: true };
+}
+
 /** Holds stock for this checkout and returns the quote the shopper will pay. */
 export async function startCheckout(cartId: unknown, rawLines: unknown): Promise<BagQuote & { expiresAt: string | null; short: string[] }> {
   const lines = cleanLines(rawLines);
@@ -196,6 +218,8 @@ export async function placeOrder(_prev: CheckoutState, form: FormData): Promise<
       },
     });
     token = orderToken(order.id);
+    // Best effort: the reminder job also checks for an order before it sends anything.
+    await markCheckoutConverted(cartId).catch((error) => console.error("markCheckoutConverted failed", error));
     await recordOrderPlaced(order.id);
     // The WhatsApp confirmation goes out once the shopper is on their order page (the cron job retries it).
     if (!order.duplicate) after(() => deliverMessage(order.id, "CONFIRM"));
