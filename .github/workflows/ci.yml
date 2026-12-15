@@ -77,13 +77,20 @@ jobs:
       - name: Build
         run: npm run build
 
-      # A stalled download or package mirror once held this step for 33 minutes: give each try
-      # 6 minutes and retry, so a stall costs minutes, not the whole run.
+      # The system libraries the browsers need, once (apt). Waits for any other apt run to let go of
+      # the package lock first, and gives up after 10 minutes rather than hold the whole job.
+      - name: Install browser system libraries
+        run: |
+          while sudo fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1; do sleep 5; done
+          timeout -k 15 600 npx playwright install-deps chromium webkit
+
+      # The browsers themselves (a download, no apt). A stalled download once held the job for 33
+      # minutes: each try gets 5 minutes, on Playwright's own process so the kill really stops it.
       - name: Install Playwright browsers (Chrome, and WebKit for Safari)
         run: |
           for attempt in 1 2 3; do
-            timeout 360 npx playwright install --with-deps chromium webkit && exit 0
-            echo "Install attempt $attempt failed or stalled; retrying"
+            timeout -k 15 300 node node_modules/playwright/cli.js install chromium webkit && exit 0
+            echo "Browser download attempt $attempt failed or stalled; retrying"
           done
           exit 1
 
