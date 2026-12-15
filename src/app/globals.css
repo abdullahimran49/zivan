@@ -23,6 +23,7 @@
 
   --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
   --animate-fade-up: fade-up 500ms var(--ease-soft) both;
+  --animate-fade-in: fade-in 400ms var(--ease-soft) both;
 
   --animate-slide-in: slide-in 400ms var(--ease-soft) both;
 
@@ -32,6 +33,12 @@
     }
     to {
       transform: none;
+    }
+  }
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
     }
   }
 

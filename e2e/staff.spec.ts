@@ -716,6 +716,8 @@ test("edits the home page: a refused save keeps what was typed, then upload, pre
   await page.getByLabel("Upload photo").setInputFiles({ name: "hero.jpg", mimeType: "image/jpeg", buffer: jpeg });
   await expect(page.getByRole("img", { name: "The hero photo" })).toBeVisible({ timeout: 15_000 });
   await page.getByLabel("Photo description").fill("E2E hero photo");
+  await page.getByLabel("Choose a video").setInputFiles({ name: "hero.mp4", mimeType: "video/mp4", buffer: await recordClip(page) });
+  await expect(page.getByRole("status").filter({ hasText: "Video uploaded" })).toBeVisible({ timeout: 30_000 });
   await page.getByLabel("Row 3: collection").selectOption({ label: "Bridal Silver" });
   await page.getByLabel("Row 3: title").fill(`Bridal ${stamp}`);
   await page.getByRole("button", { name: "Save and preview" }).click();
@@ -743,7 +745,25 @@ test("edits the home page: a refused save keeps what was typed, then upload, pre
   await expect(page.getByRole("link", { name: "Shop Silver" })).toHaveAttribute("href", "/gifts/eid");
   await expect(page.getByRole("img", { name: "E2E hero photo" })).toBeVisible();
   await expect(page.getByRole("heading", { name: `Bridal ${stamp}` })).toBeVisible();
+  // On a computer the hero video plays silently over the photo, and can be paused.
+  const heroVideo = page.locator("section video[autoplay]");
+  await expect(heroVideo).toBeVisible();
+  await expect.poll(() => heroVideo.evaluate((v: HTMLVideoElement) => !v.paused && v.muted && v.loop)).toBe(true);
+  await page.getByRole("button", { name: "Pause the video" }).click();
+  await expect(page.getByRole("button", { name: "Play the video" })).toBeVisible();
+  expect(await heroVideo.evaluate((v: HTMLVideoElement) => v.paused)).toBe(true);
   await expectAccessible(page);
+  // Phones, and anyone who asks for less motion, keep the photo and never load the video.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.reload();
+  await expect(page.getByRole("img", { name: "E2E hero photo" })).toBeVisible();
+  await expect(page.locator("section video[autoplay]")).toHaveCount(0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.reload();
+  await expect(page.getByRole("img", { name: "E2E hero photo" })).toBeVisible();
+  await expect(page.locator("section video[autoplay]")).toHaveCount(0);
+  await page.emulateMedia({ reducedMotion: null });
   for (const path of ["/gifts/eid", "/new", "/silver", "/collections/bridal-silver"]) {
     const res = await request.get(path);
     expect(res.status(), path).toBe(200);
@@ -755,6 +775,7 @@ test("edits the home page: a refused save keeps what was typed, then upload, pre
   await page.getByLabel("Small line above").first().fill("The Silver Edit, 2026");
   await page.getByLabel("Main button link").fill("/silver");
   await page.getByLabel("Message 1").fill("Cash on delivery across Pakistan");
+  await page.getByRole("button", { name: "Remove the video" }).click();
   await page.getByRole("button", { name: "Remove photo" }).click();
   await page.getByLabel("Row 3: collection").selectOption("");
   await page.getByRole("button", { name: "Save draft" }).click();
@@ -764,6 +785,7 @@ test("edits the home page: a refused save keeps what was typed, then upload, pre
   await page.goto("/");
   await expect(page.getByText("The Silver Edit, 2026")).toBeVisible();
   await expect(page.getByText(`E2E notice ${stamp}`)).toHaveCount(0);
+  await expect(page.locator("section video[autoplay]")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
