@@ -77,8 +77,15 @@ jobs:
       - name: Build
         run: npm run build
 
+      # A stalled download or package mirror once held this step for 33 minutes: give each try
+      # 6 minutes and retry, so a stall costs minutes, not the whole run.
       - name: Install Playwright browsers (Chrome, and WebKit for Safari)
-        run: npx playwright install --with-deps chromium webkit
+        run: |
+          for attempt in 1 2 3; do
+            timeout 360 npx playwright install --with-deps chromium webkit && exit 0
+            echo "Install attempt $attempt failed or stalled; retrying"
+          done
+          exit 1
 
       - name: End-to-end and accessibility tests (375 px and 1440 px, Chrome and Safari)
         run: npm run test:e2e
