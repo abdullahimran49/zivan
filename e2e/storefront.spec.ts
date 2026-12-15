@@ -149,10 +149,12 @@ test.describe("Product", () => {
     // Rating and reviews are read from the seeded database, not hard-coded.
     expect(jsonLd.aggregateRating).toMatchObject({ ratingValue: 4.8, reviewCount: 23 });
     await expect(page.getByRole("heading", { name: "4.8 out of 5" })).toBeVisible();
-    // The 6 newest in full; the other 17 open with "More reviews", which needs no script.
+    // The 6 newest in full; the next 14 open with "More reviews", which needs no script. All 23 count
+    // towards the rating; the page lists the 20 newest, so phones are not slowed by long review lists.
     await expect(page.getByRole("list", { name: "Latest reviews" }).getByRole("listitem")).toHaveCount(6);
-    await page.getByText("More reviews (17)").click();
-    await expect(page.getByRole("list", { name: "More reviews" }).getByRole("listitem")).toHaveCount(17);
+    await page.getByText("More reviews (14)").click();
+    await expect(page.getByRole("list", { name: "More reviews" }).getByRole("listitem")).toHaveCount(14);
+    await expect(page.getByText("Showing the 20 newest of 23 reviews.", { exact: false })).toBeVisible();
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /\/silver\/rings\/halo-band-ring$/);
     await expectAccessible(page);
     await attachScreenshot(page, testInfo, "product");

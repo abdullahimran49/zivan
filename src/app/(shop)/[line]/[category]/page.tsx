@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
+import { atLeastOne, PLACEHOLDER_SLUG } from "@/lib/static-params";
 import { notFound } from "next/navigation";
-import { Suspense } from "react";
 import { ListingPage } from "@/components/listing/listing-page";
-import { ListingSkeleton } from "@/components/ui/skeletons";
 import { getCategories, getCategory } from "@/lib/catalog";
 import { isLine, lines } from "@/lib/catalog-types";
 
@@ -10,7 +9,7 @@ export async function generateStaticParams() {
   const perLine = await Promise.all(
     (["silver", "fashion"] as const).map(async (line) => (await getCategories(line)).map((c) => ({ line, category: c.slug }))),
   );
-  return perLine.flat();
+  return atLeastOne(perLine.flat(), { line: "silver", category: PLACEHOLDER_SLUG });
 }
 
 export async function generateMetadata({ params }: PageProps<"/[line]/[category]">): Promise<Metadata> {
@@ -25,15 +24,8 @@ export async function generateMetadata({ params }: PageProps<"/[line]/[category]
   };
 }
 
-export default function CategoryPage({ params }: PageProps<"/[line]/[category]">) {
-  return (
-    <Suspense fallback={<ListingSkeleton />}>
-      <CategoryListing params={params} />
-    </Suspense>
-  );
-}
-
-async function CategoryListing({ params }: Pick<PageProps<"/[line]/[category]">, "params">) {
+/** Params are awaited outside any Suspense: generateStaticParams lists every address, so the whole page is in the static HTML and shows at once. */
+export default async function CategoryPage({ params }: PageProps<"/[line]/[category]">) {
   const { line, category } = await params;
   if (!isLine(line) || !(await getCategory(line, category))) notFound();
   return <ListingPage line={line} category={category} />;

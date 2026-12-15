@@ -1,13 +1,12 @@
 import type { Metadata } from "next";
+import { atLeastOne, PLACEHOLDER_SLUG } from "@/lib/static-params";
 import { notFound } from "next/navigation";
-import { Suspense } from "react";
 import { EditListing } from "@/components/listing/edit-listing";
-import { ListingSkeleton } from "@/components/ui/skeletons";
 import { getCollectionListing, getCollectionSlugs, getMenuCollections } from "@/lib/catalog";
 import { lines } from "@/lib/catalog-types";
 
 export async function generateStaticParams() {
-  return (await getCollectionSlugs()).map((slug) => ({ slug }));
+  return atLeastOne((await getCollectionSlugs()).map((slug) => ({ slug })), { slug: PLACEHOLDER_SLUG });
 }
 
 export async function generateMetadata({ params }: PageProps<"/collections/[slug]">): Promise<Metadata> {
@@ -21,15 +20,8 @@ export async function generateMetadata({ params }: PageProps<"/collections/[slug
   };
 }
 
-export default function CollectionPage({ params }: PageProps<"/collections/[slug]">) {
-  return (
-    <Suspense fallback={<ListingSkeleton />}>
-      <CollectionListing params={params} />
-    </Suspense>
-  );
-}
-
-async function CollectionListing({ params }: Pick<PageProps<"/collections/[slug]">, "params">) {
+/** Params are awaited outside any Suspense: generateStaticParams lists every address, so the whole page is in the static HTML and shows at once. */
+export default async function CollectionPage({ params }: PageProps<"/collections/[slug]">) {
   const { slug } = await params;
   const [c, menu] = await Promise.all([getCollectionListing(slug), getMenuCollections()]);
   if (!c) notFound();
