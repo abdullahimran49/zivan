@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultHome, isInternalHref, parseHome, photoKeys, rowHref, type HomeContent } from "./homepage";
+import { defaultHome, isInternalHref, mediaKeys, parseHome, rowHref, type HomeContent } from "./homepage";
 
 const withHero = (hero: Partial<HomeContent["hero"]>): unknown => ({ ...defaultHome, hero: { ...defaultHome.hero, ...hero } });
 
@@ -75,11 +75,21 @@ describe("home page content", () => {
     expect(parseHome(withHero({ headline: "  New season  " }))?.hero.headline).toBe("New season");
   });
 
-  it("knows which photo files a version uses", () => {
+  it("knows which photo and video files a version uses", () => {
     const photo = { key: "home/abcdefghijkl", width: 1200, height: 1500, alt: "Model wearing a pendant" };
-    expect(photoKeys(parseHome(withHero({ photo })))).toEqual(["home/abcdefghijkl"]);
-    expect(photoKeys(defaultHome)).toEqual([]);
-    expect(photoKeys(null)).toEqual([]);
+    const video = { key: "home/video-abcdefghijkl", width: 1920, height: 1080 };
+    expect(mediaKeys(parseHome(withHero({ photo })))).toEqual(["home/abcdefghijkl"]);
+    expect(mediaKeys(parseHome(withHero({ photo, video })))).toEqual(["home/abcdefghijkl", "home/video-abcdefghijkl"]);
+    expect(mediaKeys(defaultHome)).toEqual([]);
+    expect(mediaKeys(null)).toEqual([]);
+  });
+
+  it("needs a photo with a video, and still reads versions saved before videos existed", () => {
+    const video = { key: "home/video-abcdefghijkl", width: 1920, height: 1080 };
+    expect(parseHome(withHero({ photo: null, video }))).toBeNull();
+    const older: Record<string, unknown> = { ...defaultHome.hero };
+    delete older.video;
+    expect(parseHome({ ...defaultHome, hero: older })?.hero.video).toBeNull();
   });
 });
 

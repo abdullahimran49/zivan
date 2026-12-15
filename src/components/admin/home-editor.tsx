@@ -1,18 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState, useTransition, type FormEvent } from "react";
+import { useActionState, useId, useRef, useState, useTransition, type FormEvent } from "react";
+import { Film, Trash2 } from "lucide-react";
 import {
+  confirmHomeVideoAction,
   discardHomeDraftAction,
   publishHomeAction,
+  startHomeVideoUploadAction,
   saveHomeDraftAction,
   uploadHomePhotoAction,
   type HomeFormState,
   type HomeStepState,
 } from "@/app/admin/(dashboard)/homepage/actions";
 import { LIMITS, type HomeContent, type HomePhoto } from "@/lib/homepage";
+import { videoUrl } from "@/lib/media/url";
+import { videoFileProblem } from "@/lib/media/video-rules";
 import { buttonClass, Checkbox, Notice, SelectField, SubmitButton, TextArea, TextField } from "./form";
 import { PhotoUpload, type UploadedPhoto } from "./photo-upload";
+import { putVideo, readVideo, UNPLAYABLE } from "./video-upload";
 
 type Collection = { slug: string; name: string };
 
@@ -65,6 +71,7 @@ export function HomeEditor({ content, version, collections, notice }: { content:
         <legend className="font-display text-2xl">Hero</legend>
         <p className="text-xs text-stone">The first thing shoppers see: a photo, a headline and up to two buttons.</p>
         <HeroPhotoField initial={hero.photo} altError={f.photoAlt} error={f.photoKey ?? f.photoWidth ?? f.photoHeight} />
+        <HeroVideoField initial={hero.video} error={f.videoKey ?? f.videoWidth ?? f.videoHeight} />
         <TextField label="Small line above" name="eyebrow" defaultValue={hero.eyebrow} error={f.eyebrow} maxLength={LIMITS.eyebrow} autoComplete="off" hint="Optional, for example the name of the season's edit." />
         <div className="grid gap-4 sm:grid-cols-2">
           <TextField label="Headline" name="headline" defaultValue={hero.headline} error={f.headline} maxLength={LIMITS.headline} autoComplete="off" required />
@@ -141,6 +148,86 @@ function HeroPhotoField({ initial, error, altError }: { initial: HomePhoto | nul
           required
         />
       )}
+    </div>
+  );
+}
+
+/**
+ * The hero's optional desktop video. Uploaded straight to storage from the browser; its key travels
+ * with the form in hidden fields, and the home page changes only once the draft is published.
+ */
+function HeroVideoField({ initial, error }: { initial: HomeContent["hero"]["video"]; error?: string }) {
+  const [video, setVideo] = useState(initial);
+  const [problem, setProblem] = useState("");
+  const [status, setStatus] = useState("");
+  const [busy, start] = useTransition();
+  const input = useRef<HTMLInputElement>(null);
+  const inputId = useId();
+
+  function upload(file: File | undefined) {
+    if (!file) return;
+    setProblem("");
+    start(async () => {
+      try {
+        const early = videoFileProblem(file.type, file.size);
+        if (early) return setProblem(early);
+        setStatus("Reading the video…");
+        let info;
+        try {
+          info = await readVideo(file);
+        } catch {
+          return setProblem(UNPLAYABLE);
+        }
+        const late = videoFileProblem(file.type, file.size, info.seconds);
+        if (late) return setProblem(late);
+        const started = await startHomeVideoUploadAction(file.type, file.size);
+        if (started.error || !started.key || !started.url) return setProblem(started.error ?? "The upload could not start. Please try again.");
+        await putVideo(started.url, file, (p) => setStatus(`Uploading… ${p}%`));
+        const confirmed = await confirmHomeVideoAction(started.key, file.size);
+        if (confirmed.error) return setProblem(confirmed.error);
+        setVideo({ key: started.key, width: info.width, height: info.height });
+        setStatus("Video uploaded. Save the draft to keep it.");
+      } catch {
+        setProblem("The upload did not finish. Check your connection and try again.");
+      } finally {
+        if (input.current) input.current.value = "";
+        setStatus((s) => (s.startsWith("Video uploaded") ? s : ""));
+      }
+    });
+  }
+
+  const message = problem || error;
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-ink">Video on computers (optional)</p>
+      <p className="text-xs text-stone">
+        Plays silently on a loop behind the words on computers, with a pause button. Phones, and anyone who asks their device for less motion, see the photo instead. Up to 60 seconds; a short, calm clip works best.
+      </p>
+      {video && (
+        <>
+          <input type="hidden" name="videoKey" value={video.key} />
+          <input type="hidden" name="videoWidth" value={video.width} />
+          <input type="hidden" name="videoHeight" value={video.height} />
+          <video controls muted playsInline preload="metadata" aria-label="The hero video" className="aspect-video w-full max-w-sm bg-ivory object-cover">
+            <source src={videoUrl(video.key)} type="video/mp4" />
+          </video>
+        </>
+      )}
+      <div aria-live="polite" className="space-y-2">
+        {message && <p role="alert" className="text-sm text-alert">{message}</p>}
+        {status && <p role="status" className="text-sm text-stone">{status}</p>}
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <input ref={input} id={inputId} type="file" accept="video/mp4,video/quicktime" className="sr-only" disabled={busy} onChange={(e) => upload(e.target.files?.[0])} />
+        <label htmlFor={inputId} className={buttonClass("outline", `cursor-pointer ${busy ? "pointer-events-none opacity-60" : ""}`)}>
+          <Film className="h-4 w-4" aria-hidden strokeWidth={1.5} /> {busy ? "Uploading…" : video ? "Choose another video" : "Choose a video"}
+        </label>
+        {video && !busy && (
+          <button type="button" onClick={() => { setVideo(null); setStatus("Video removed. Save the draft to keep this."); }} className="flex min-h-11 items-center gap-2 text-sm text-stone hover:text-ink">
+            <Trash2 className="h-4 w-4" aria-hidden strokeWidth={1.5} /> Remove the video
+          </button>
+        )}
+      </div>
     </div>
   );
 }

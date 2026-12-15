@@ -30,6 +30,8 @@ export const LIMITS = {
 
 /** Photo keys come only from the home photo upload: `home/` and the random name it makes. */
 export const HOME_PHOTO_KEY = /^home\/[a-z0-9]{12}$/;
+/** Hero video keys come only from the home video upload: `home/video-` and a random name. */
+export const HOME_VIDEO_KEY = /^home\/video-[a-z0-9]{12}$/;
 
 /**
  * A link on the home page must stay on this shop: a path starting with one "/", in plain URL
@@ -68,6 +70,15 @@ const photo = z
   })
   .strict();
 
+/** The hero's desktop video (src/lib/media/videos.ts). Phones, and anyone who asks for less motion, see the photo. */
+const video = z
+  .object({
+    key: z.string().regex(HOME_VIDEO_KEY),
+    width: z.number().int().min(1).max(20_000),
+    height: z.number().int().min(1).max(20_000),
+  })
+  .strict();
+
 const row = z
   .object({
     collection: z.string().refine(isCollectionSlug, "Choose a collection."),
@@ -88,8 +99,11 @@ export const homeSchema = z
         primary: button,
         secondary: button.nullable(),
         photo: photo.nullable(),
+        // Added later: versions saved before videos existed have no such field, and still fit.
+        video: video.nullable().default(null),
       })
-      .strict(),
+      .strict()
+      .refine((h) => !h.video || h.photo, { message: "Add a photo as well. Phones show the photo, and it shows while the video loads.", path: ["video"] }),
     rows: z
       .array(row)
       .max(LIMITS.rows)
@@ -112,6 +126,7 @@ export const defaultHome: HomeContent = {
     primary: { label: "Shop Silver", href: "/silver" },
     secondary: { label: "Shop Fashion", href: "/fashion" },
     photo: null,
+    video: null,
   },
   rows: [
     { collection: "new-in", eyebrow: "Just arrived", title: "New in" },
@@ -132,5 +147,5 @@ export function rowHref(slug: string) {
   return edit && isCollectionEdit(edit) ? `/gifts/${slug}` : `/collections/${slug}`;
 }
 
-/** Photo keys one content version uses, for removing files nobody shows any more. */
-export const photoKeys = (content: HomeContent | null) => (content?.hero.photo ? [content.hero.photo.key] : []);
+/** Photo and video keys one content version uses, for removing files nobody shows any more. */
+export const mediaKeys = (content: HomeContent | null) => [content?.hero.photo?.key, content?.hero.video?.key].filter((k): k is string => Boolean(k));

@@ -16,13 +16,22 @@ export const localUploadSecret = () => process.env.BETTER_AUTH_SECRET ?? "";
 /**
  * Starts a video upload for a product: a fresh key and an address the browser PUTs the file to.
  * On R2 that is a signed link valid for 10 minutes and for exactly this size; locally it is
- * /admin/video-upload with a signed token. The product row changes only once the upload is
- * confirmed (`confirmUploadedVideo`).
+ * /admin/video-upload with a signed token. Nothing shows the video until the upload is
+ * confirmed (`confirmUploadedVideo`) and saved.
  */
-export async function startVideoUpload(productId: string, type: string, bytes: number) {
+export function startVideoUpload(productId: string, type: string, bytes: number) {
+  return startUpload(`products/${productId}/video-`, type, bytes);
+}
+
+/** The same for the home page hero's desktop video (key home/video-<random>). */
+export function startHomeVideoUpload(type: string, bytes: number) {
+  return startUpload("home/video-", type, bytes);
+}
+
+async function startUpload(prefix: string, type: string, bytes: number) {
   const problem = videoFileProblem(type, bytes);
   if (problem) throw new VideoError(problem);
-  const key = `products/${productId}/video-${randomKeyPart()}`;
+  const key = `${prefix}${randomKeyPart()}`;
   const storage = photoStorage();
   if (storage.signedPut) return { key, url: await storage.signedPut(videoFile(key), "video/mp4", bytes) };
   const expires = Date.now() + 10 * 60_000;
