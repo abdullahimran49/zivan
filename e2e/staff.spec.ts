@@ -1451,6 +1451,45 @@ test("every page is sent with the security headers", async ({ request }) => {
   expect(admin["cache-control"]).toContain("no-store");
 });
 
+test("deeper reports: the funnel, sources, lifetime value and cohorts, with their downloads", async ({ page }, testInfo) => {
+  const errors = watchConsole(page);
+  await signIn(page, testInfo.project.name);
+  await page.goto("/admin/sales?period=30d");
+  const tabs = page.getByRole("navigation", { name: "Reports" });
+  await expect(tabs.getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
+
+  // Funnel and marketing keeps the period chosen on the overview.
+  await tabs.getByRole("link", { name: "Funnel and marketing" }).click();
+  await expect(page).toHaveURL(/\/admin\/sales\/funnel\?period=30d/);
+  await expect(page.getByRole("heading", { level: 2, name: "Funnel" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Marketing by source" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Line" })).toHaveCount(0); // visits have no line
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "report-funnel");
+  for (const [report, header] of [
+    ["funnel", "Step,Visitors,Of the step before (%)"],
+    ["sources", "Source,Visitors,Orders,Conversion (%)"],
+  ]) {
+    const res = await page.request.get(`/admin/sales/export/${report}?period=30d`);
+    expect(res.status()).toBe(200);
+    expect((await res.text()).replace(/^﻿/, "")).toMatch(new RegExp(`^${header.replace(/[()]/g, "\\$&")}`));
+  }
+
+  // Customers: lifetime value and cohorts.
+  await page.getByRole("navigation", { name: "Reports" }).getByRole("link", { name: "Customers" }).click();
+  await expect(page).toHaveURL(/\/admin\/sales\/customers$/);
+  const value = page.getByRole("list", { name: "Customer value" });
+  await expect(value.getByText("Customers", { exact: true })).toBeVisible();
+  await expect(value.getByText("Came back", { exact: true })).toBeVisible();
+  await expect(page.getByRole("table", { name: "Cohorts by first-order month" })).toBeVisible();
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "report-customers");
+  const cohortsCsv = await page.request.get("/admin/sales/export/cohorts");
+  expect(cohortsCsv.status()).toBe(200);
+  expect((await cohortsCsv.text()).replace(/^﻿/, "")).toMatch(/^First order month,Customers,Ordered in month 1 \(%\)/);
+  expect(errors).toEqual([]);
+});
+
 test("bulk upload: a file with problems saves nothing, then pieces and their photos arrive as drafts", async ({ page }, testInfo) => {
   const errors = watchConsole(page);
   const project = testInfo.project.name;
