@@ -1,8 +1,9 @@
 import { viewedNotBought } from "@/lib/admin/interest";
 import { courierLabel } from "@/lib/admin/order-flow";
 import { type Cell, csvRupees, toCsv } from "@/lib/admin/csv";
-import { parseLine, parsePeriod, share } from "@/lib/admin/report-period";
-import { codOperations, inventory, neverSold, productInterest, productPerformance, salesBreakdown, salesSeries } from "@/lib/admin/reports";
+import { parseLine, parsePeriod, pkDay, share } from "@/lib/admin/report-period";
+import { addMonths, COHORT_MONTHS, COHORT_SPAN, funnelFor, sourceRows } from "@/lib/admin/insights";
+import { cohorts, codOperations, funnelCounts, inventory, marketingSources, neverSold, productInterest, productPerformance, salesBreakdown, salesSeries } from "@/lib/admin/reports";
 import { can } from "@/lib/staff/roles";
 import { getStaff } from "@/lib/staff/session";
 
@@ -19,6 +20,29 @@ type Sheet = { header: string[]; rows: Cell[][] };
 type Ctx = { period: ReturnType<typeof parsePeriod>["period"]; line: ReturnType<typeof parseLine>; withCost: boolean };
 
 const reports: Record<string, (c: Ctx) => Promise<Sheet>> = {
+  async funnel({ period }) {
+    const counts = await funnelCounts(period);
+    const [all, mobile, desktop] = (["all", "mobile", "desktop"] as const).map((d) => funnelFor(counts, d));
+    return {
+      header: ["Step", "Visitors", "Of the step before (%)", "Of all visitors (%)", "Phones", "Computers"],
+      rows: all.map((s, i) => [s.label, s.visitors, s.ofPrevious, s.ofFirst, mobile[i].visitors, desktop[i].visitors]),
+    };
+  },
+  async sources({ period }) {
+    const { visits, orders } = await marketingSources(period);
+    return {
+      header: ["Source", "Visitors", "Orders", "Conversion (%)", "Sales (Rs)", "Average order (Rs)", "Delivered", "Came back", "Delivered (%)", "Delivered sales (Rs)"],
+      rows: sourceRows(visits, orders).map((s) => [s.label, s.visitors, s.orders, s.conversion, csvRupees(s.sales), s.orders ? csvRupees(s.aov) : null, s.delivered, s.returned, s.successRate, csvRupees(s.deliveredSales)]),
+    };
+  },
+  async cohorts() {
+    const thisMonth = pkDay(new Date()).slice(0, 7);
+    const rows = await cohorts(addMonths(thisMonth, -(COHORT_MONTHS - 1)), thisMonth, COHORT_SPAN);
+    return {
+      header: ["First order month", "Customers", ...Array.from({ length: COHORT_SPAN }, (_, i) => `Ordered in month ${i + 1} (%)`), "Ordered again (%)", "Delivered sales per customer (Rs)"],
+      rows: rows.map((r) => [r.cohort, r.customers, ...r.returned, r.ever, csvRupees(r.valuePerCustomer)]),
+    };
+  },
   async sales({ period, line }) {
     const points = await salesSeries(period, line);
     return { header: [period.bucket === "day" ? "Day" : "Month", "Orders", "Sales (Rs)"], rows: points.map((p) => [p.key, p.orders, csvRupees(p.sales)]) };
