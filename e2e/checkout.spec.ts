@@ -150,10 +150,14 @@ test.describe("Checkout", () => {
     const mobile = `0304 ${String(Math.floor(Math.random() * 1e7)).padStart(7, "0")}`;
     const tryOrder = async () => {
       await page.goto("/fashion/anklets/ghungroo-anklet");
-      if (await page.getByRole("link", { name: "Bag, empty" }).isVisible()) {
-        await page.getByRole("button", { name: "Add to bag" }).first().click();
-        await expect(page.getByRole("link", { name: "Bag, 1 item" })).toBeVisible();
-      }
+      // Until the page's script has read the bag, the header says "Bag, empty" whatever is in it, and a
+      // tap does nothing yet (a slow browser shows both). So: tap only while the bag really is empty,
+      // and look again until it is not; a bag kept from the last try needs no tap at all.
+      const bagLink = page.getByRole("link", { name: /^Bag, / }).first();
+      await expect(async () => {
+        if ((await bagLink.getAttribute("aria-label")) === "Bag, empty") await page.getByRole("button", { name: "Add to bag" }).first().click();
+        await expect(page.getByRole("link", { name: /^Bag, \d+ items?$/ }).first()).toBeAttached({ timeout: 3_000 });
+      }).toPass({ timeout: 30_000 });
       await page.goto("/checkout");
       await page.getByLabel("Full name").fill("Limit Shopper");
       await page.getByLabel("Mobile number").fill(mobile);

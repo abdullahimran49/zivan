@@ -28,12 +28,13 @@ export async function expectAccessible(page: Page) {
 
 /**
  * WebKit reports requests the page itself cut off (a reload or navigation while a fetch or a Next.js
- * background prefetch was still running) as errors: "Load failed", or "…?_rsc=… due to access
- * control checks" (with _rsc first in the query or after another value, as in ?next=…&_rsc=…).
- * Chrome drops them silently. Nothing reaches the shopper.
+ * background prefetch was still running) as errors: "Load failed", or "<this site's address> due to
+ * access control checks" (a page, a prefetch like ?_rsc=…, or an API call such as
+ * /api/account/checkout). Only this site's own addresses are ignored, and only in WebKit. Chrome
+ * drops them silently. Nothing reaches the shopper.
  */
 function webkitCutOff(page: Page, text: string) {
-  return page.context().browser()?.browserType().name() === "webkit" && (/(^|TypeError: )Load failed$/.test(text) || /[?&]_rsc=\S+ due to access control checks\.?$/.test(text));
+  return page.context().browser()?.browserType().name() === "webkit" && (/(^|TypeError: )Load failed$/.test(text) || /localhost:\d+\/\S* due to access control checks\.?$/.test(text));
 }
 
 /** Collects console errors, ignoring prefetches of pages that are not built yet. */
