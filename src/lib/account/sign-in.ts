@@ -1,7 +1,7 @@
 import "server-only";
 import { createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { db } from "@/lib/db";
-import { mailOutboxDir, sendEmail } from "@/lib/email/resend";
+import { emailConfigured, mailOutboxDir, sendEmail } from "@/lib/email/resend";
 import { siteUrl as shopUrl } from "@/lib/seo";
 import { ACCOUNT_RULES, safeNext } from "./rules";
 import { hashToken, startSession } from "./session";
@@ -34,9 +34,9 @@ export function siteUrl() {
   return (process.env.BETTER_AUTH_URL ?? shopUrl()).replace(/\/$/, "");
 }
 
-/** Whether sign-in emails can go out here: Resend is set up, or emails are written to an outbox. */
+/** Whether sign-in emails can go out here: SMTP or Resend is set up, or emails are written to an outbox. */
 export function signInAvailable() {
-  return Boolean(mailOutboxDir() || (process.env.RESEND_API_KEY && (process.env.ACCOUNT_FROM_EMAIL || process.env.SUMMARY_FROM_EMAIL)));
+  return Boolean(mailOutboxDir() || emailConfigured(process.env.ACCOUNT_FROM_EMAIL || process.env.SUMMARY_FROM_EMAIL));
 }
 
 export type StartResult = { ok: true } | { ok: false; reason: "limited" | "unavailable" | "failed" };
