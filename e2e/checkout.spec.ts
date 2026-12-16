@@ -87,6 +87,8 @@ test.describe("Slide-out bag", () => {
     await drawer.getByRole("link", { name: "Checkout" }).click();
     await expect(page).toHaveURL(/\/checkout$/);
     await expect(drawer).toBeHidden();
+    // Let checkout finish arriving first: Safari otherwise counts the next page load as interrupted by it.
+    await expect(page.getByRole("button", { name: /^Place order/ })).toBeVisible();
 
     // Removing the last piece empties it.
     await page.goto("/fashion/earrings/zara-hoops");
@@ -112,6 +114,8 @@ test.describe("Checkout", () => {
     await place.click();
     await expect(page.getByRole("alert").filter({ hasText: "Please check the highlighted fields." })).toBeVisible();
     await expect(page.getByLabel("Full name")).toHaveAttribute("aria-invalid", "true");
+    // The first field to fix gets the focus, so a phone shows it.
+    await expect(page.getByLabel("Full name")).toBeFocused();
 
     await page.getByLabel("Full name").fill("Test Shopper");
     await page.getByLabel("Mobile number").fill("12345");
@@ -174,7 +178,12 @@ test.describe("Checkout", () => {
     }
     // The sixth try in a day is refused before anything is looked up.
     await tryOrder();
-    await expect(page.getByRole("alert").filter({ hasText: "Too many orders from here today" })).toBeVisible();
+    const refused = page.getByRole("alert").filter({ hasText: "Too many orders from here today" });
+    await expect(refused).toBeVisible();
+    // A refusal shows by the button that was pressed, on screen, not at the top of the form.
+    await expect(refused).toBeInViewport();
+    const [alertBox, buttonBox] = await Promise.all([refused.boundingBox(), page.getByRole("button", { name: /^Place order/ }).boundingBox()]);
+    expect(buttonBox!.y - (alertBox!.y + alertBox!.height)).toBeLessThan(40);
   });
 
   test("a tampered order link shows nothing", async ({ page }) => {

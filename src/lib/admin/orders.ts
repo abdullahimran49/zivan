@@ -314,9 +314,11 @@ export async function listOrders(staff: Staff, queue: Queue, query: string, page
   };
   const working = queue !== "done" && queue !== "closed";
   const take = ORDERS_PAGE_SIZE;
-  const current = Math.max(1, Math.min(page, 1000));
-  const [total, rows] = await Promise.all([
-    db.order.count({ where }),
+  // Counted first, so a page past the end (an old link, a typed address) shows the last page, never an empty list.
+  const total = await db.order.count({ where });
+  const pages = Math.max(1, Math.ceil(total / take));
+  const current = Math.min(Math.max(1, Number.isFinite(page) ? Math.trunc(page) : 1), pages);
+  const [rows] = await Promise.all([
     db.order.findMany({
       where,
       orderBy: [{ createdAt: working ? "asc" : "desc" }, { id: "asc" }],
@@ -342,7 +344,7 @@ export async function listOrders(staff: Staff, queue: Queue, query: string, page
       },
     }),
   ]);
-  return { total, page: current, pages: Math.max(1, Math.ceil(total / take)), rows };
+  return { total, page: current, pages, rows };
 }
 
 export async function getOrderForStaff(staff: Staff, orderId: string) {

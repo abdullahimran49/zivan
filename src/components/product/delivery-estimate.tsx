@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Truck } from "lucide-react";
 import { arrivalWindow, estimateFor, windowText } from "@/lib/delivery-estimate";
 import { formatPKR } from "@/lib/money";
+import { CityCombobox } from "@/components/ui/city-combobox";
 import { cities, normaliseCity } from "@/lib/pakistan";
 import type { ShopperDelivery } from "@/lib/store-settings";
 
@@ -19,11 +20,11 @@ export function DeliveryEstimate({ priceMinor, delivery }: { priceMinor: number;
   const id = useId();
   const [city, setCity] = useState("");
   const [now, setNow] = useState<Date | null>(null);
-  const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    const input = document.getElementById(`${id}-city`) as HTMLInputElement | null;
     // Typed before the page's script loaded (a slow phone): keep it rather than clear it.
-    const typedEarly = input.current?.value ?? "";
+    const typedEarly = input?.value ?? "";
     let saved = "";
     try {
       saved = localStorage.getItem(CITY_KEY) ?? "";
@@ -33,11 +34,11 @@ export function DeliveryEstimate({ priceMinor, delivery }: { priceMinor: number;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- today's date and the saved city are only readable after hydration
     setNow(new Date());
     if (typedEarly) setCity(typedEarly);
-    else if (saved && input.current) {
-      input.current.value = saved;
+    else if (saved && input) {
+      input.value = saved;
       setCity(saved);
     }
-  }, []);
+  }, [id]);
 
   // Only a city the shop knows (the list, or a delivery zone) gets its own line, so the live text does
   // not change, and is not read out, at every letter typed. Anything else gets the standard terms.
@@ -59,23 +60,18 @@ export function DeliveryEstimate({ priceMinor, delivery }: { priceMinor: number;
       <label htmlFor={`${id}-city`} className="flex items-center gap-2 text-sm text-ink">
         <Truck className="h-4 w-4 text-gold" strokeWidth={1.5} aria-hidden /> Deliver to
       </label>
-      <input
-        ref={input}
-        id={`${id}-city`}
-        list={`${id}-cities`}
-        // Left to the browser (React never writes it), so nothing typed before the script loads is lost.
-        defaultValue=""
-        onChange={(e) => remember(e.currentTarget.value)}
-        autoComplete="address-level2"
-        placeholder="Your city, like Lahore"
-        aria-describedby={`${id}-estimate`}
-        className="mt-2 min-h-11 w-full border border-line bg-paper px-3 text-base focus:border-ink focus:outline-none"
-      />
-      <datalist id={`${id}-cities`}>
-        {cities.map((c) => (
-          <option key={c} value={c} />
-        ))}
-      </datalist>
+      <div className="mt-2">
+        <CityCombobox
+          id={`${id}-city`}
+          // Left to the browser (React never writes it), so nothing typed before the script loads is lost.
+          defaultValue=""
+          onValue={remember}
+          autoComplete="address-level2"
+          placeholder="Your city, like Lahore"
+          aria-describedby={`${id}-estimate`}
+          className="min-h-11 w-full border border-line bg-paper px-3 text-base focus:border-ink focus:outline-none"
+        />
+      </div>
       <p id={`${id}-estimate`} className="mt-2 text-sm text-stone" aria-live="polite">
         {estimate && now ? (
           <>

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Pager } from "@/components/admin/pager";
 import { forbidden } from "next/navigation";
 import { Printer } from "lucide-react";
 import { buttonClass } from "@/components/admin/button-class";
@@ -110,13 +111,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ord
         </ul>
       )}
 
-      {pages > 1 && (
-        <nav aria-label="Pages" className="mt-6 flex items-center justify-between text-sm">
-          {page > 1 ? <Link href={href({ page: String(page - 1) })} className="min-h-11 py-3 underline underline-offset-4">Previous</Link> : <span />}
-          <span className="text-stone">Page {page} of {pages}</span>
-          {page < pages ? <Link href={href({ page: String(page + 1) })} className="min-h-11 py-3 underline underline-offset-4">Next</Link> : <span />}
-        </nav>
-      )}
+      <Pager page={page} pages={pages} href={(p) => href({ page: String(p) })} />
     </>
   );
 }

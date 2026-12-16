@@ -3,7 +3,8 @@ import { atLeastOne, PLACEHOLDER_SLUG } from "@/lib/static-params";
 import { notFound } from "next/navigation";
 import { ProductView } from "@/components/analytics/page-views";
 import { ProductDetail } from "@/components/product/product-detail";
-import { getCategory, getCompleteLook, getProduct, getProductParams, getRelated, getReviews, getStoreRating } from "@/lib/catalog";
+import { getBoughtTogether, getCategory, getCompleteLook, getProduct, getProductParams, getRelated, getReviews, getStoreRating } from "@/lib/catalog";
+import { withoutRepeats } from "@/lib/bought-together";
 import { productHref, type CatalogProduct } from "@/lib/catalog-types";
 import { contactFrom, pieceWhatsapp } from "@/lib/contact";
 import { photoUrl } from "@/lib/media/url";
@@ -45,8 +46,9 @@ export default async function ProductPage({ params }: PageProps<"/[line]/[catego
   const product = await getProduct(line, category, slug);
   if (!product) notFound();
 
-  const [cat, look, moreRelated, reviews, settings, storeRating] = await Promise.all([
+  const [cat, together, fullLook, moreRelated, reviews, settings, storeRating] = await Promise.all([
     getCategory(product.line, product.category),
+    getBoughtTogether(product.id),
     getCompleteLook({ slug: product.slug, line: product.line }),
     getRelated({ slug: product.slug, line: product.line, category: product.category }, 8),
     product.reviewCount ? getReviews(product.id) : Promise.resolve(null),
@@ -57,16 +59,16 @@ export default async function ProductPage({ params }: PageProps<"/[line]/[catego
   const delivery = shopperDelivery(settings.delivery);
   const shopWhatsapp = contactFrom(settings.shop).whatsapp;
   const whatsapp = shopWhatsapp ? pieceWhatsapp(shopWhatsapp.e164, product.name, absoluteUrl(productHref(product))) : null;
-  // "You may also like" never repeats what "Complete the look" already suggests.
-  const lookIds = new Set(look.map((p) => p.id));
-  const related = moreRelated.filter((p) => !lookIds.has(p.id)).slice(0, 4);
+  // No piece is suggested twice: "Complete the look" leaves out what shoppers already buy with it, and
+  // "You may also like" leaves out both (a look of one piece is not shown).
+  const { look, related } = withoutRepeats(together, fullLook, moreRelated);
   if (!cat) notFound();
 
   return (
     <>
       <ProductJsonLd product={product} />
       <ProductView productId={product.id} />
-      <ProductDetail product={product} category={cat} look={look} related={related} reviews={reviews} storeRating={storeRating} delivery={delivery} whatsapp={whatsapp} />
+      <ProductDetail product={product} category={cat} together={together} look={look} related={related} reviews={reviews} storeRating={storeRating} delivery={delivery} whatsapp={whatsapp} />
     </>
   );
 }
