@@ -29,6 +29,13 @@ export async function generateMetadata({ params }: PageProps<"/[line]/[category]
 }
 
 /**
+ * Instant-navigation validation is off for this page on purpose: params are awaited outside any
+ * Suspense so the whole page is in the static HTML (Lighthouse speed gate). Wrapping it would stream
+ * the page and hold the content back on phones. Nothing else changes: it is still prerendered and prefetched.
+ */
+export const instant = false;
+
+/**
  * Params are awaited here, outside any Suspense: generateStaticParams lists every live piece, so the
  * whole page is in the static HTML. A streamed boundary held the name and photos back until a script
  * revealed them, which made pieces slow to show on phones.

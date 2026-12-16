@@ -24,6 +24,13 @@ export async function generateMetadata({ params }: PageProps<"/[line]/[category]
   };
 }
 
+/**
+ * Instant-navigation validation is off for this page on purpose: params are awaited outside any
+ * Suspense so the whole page is in the static HTML (Lighthouse speed gate). Wrapping it would stream
+ * the page and hold the content back on phones. Nothing else changes: it is still prerendered and prefetched.
+ */
+export const instant = false;
+
 /** Params are awaited outside any Suspense: generateStaticParams lists every address, so the whole page is in the static HTML and shows at once. */
 export default async function CategoryPage({ params }: PageProps<"/[line]/[category]">) {
   const { line, category } = await params;
