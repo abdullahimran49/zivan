@@ -54,6 +54,11 @@ describe("parseAddress", () => {
       errors: { name: expect.any(String), phone: expect.any(String), line1: expect.any(String), city: expect.any(String) },
     });
   });
+  it("takes only a listed city, read through short forms", () => {
+    const at = (city: string) => parseAddress({ name: "Ayesha Khan", phone: "0300 1234567", line1: "House 5, Street 9", city });
+    expect(at("Lahorre")).toEqual({ ok: false, errors: { city: expect.stringMatching(/from the list/) } });
+    expect(at("pindi")).toMatchObject({ ok: true, address: { city: "Rawalpindi" } });
+  });
   it("drops control characters and caps lengths", () => {
     const r = parseAddress({ name: "Sana\u0000 Ali", phone: "03001234567", line1: "x".repeat(500), city: "Karachi" });
     expect(r.ok && r.address.name).toBe("Sana Ali");

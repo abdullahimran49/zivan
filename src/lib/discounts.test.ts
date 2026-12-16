@@ -27,6 +27,7 @@ const d = (over: Partial<ShopperDiscount>): ShopperDiscount => ({
   value: 10_00,
   minSubtotalMinor: null,
   minQuantity: null,
+  maxDiscountMinor: null,
   covers: all,
   ...over,
 });
@@ -167,6 +168,29 @@ describe("words", () => {
     expect(offerText({ kind: "FIXED_AMOUNT", value: 500_00, minQuantity: null })).toBe("Rs 500 off");
     expect(offerText({ kind: "BUNDLE", value: 20_00, minQuantity: 3 })).toBe("Any 3 for 20% off");
     expect(offerText({ kind: "FREE_SHIPPING", value: 0, minQuantity: null })).toBe("Free delivery");
+    expect(offerText({ kind: "PERCENT", value: 20_00, minQuantity: null, maxDiscountMinor: 5_000_00 })).toBe("20% off, up to Rs 5,000");
+    expect(offerText({ kind: "BUNDLE", value: 20_00, minQuantity: 3, maxDiscountMinor: 1_000_00 })).toBe("Any 3 for 20% off, up to Rs 1,000");
+  });
+});
+
+describe("a cap on a percentage", () => {
+  const big = [{ variantId: "a", priceMinor: 40_000_00, quantity: 1 }];
+  it("takes off the percentage until it reaches the cap", () => {
+    expect(priceDiscount(d({ value: 20_00, maxDiscountMinor: 5_000_00, covers: ["a"] }), big, 0)).toEqual({ ok: true, itemsMinor: 5_000_00, shippingOffMinor: 0 });
+    // Under the cap the percentage is taken as it is.
+    expect(priceDiscount(d({ value: 10_00, maxDiscountMinor: 5_000_00, covers: ["a"] }), big, 0)).toEqual({ ok: true, itemsMinor: 4_000_00, shippingOffMinor: 0 });
+  });
+  it("caps set prices too", () => {
+    const three = [{ variantId: "a", priceMinor: 10_000_00, quantity: 3 }];
+    expect(priceDiscount(d({ kind: "BUNDLE", value: 20_00, minQuantity: 3, maxDiscountMinor: 2_500_00, covers: ["a"] }), three, 0)).toEqual({ ok: true, itemsMinor: 2_500_00, shippingOffMinor: 0 });
+  });
+  it("a capped code can lose to a bigger automatic sale", () => {
+    const sale = d({ id: "sale", value: 15_00, covers: ["a"] });
+    const code = d({ id: "code", code: "BIG20", value: 20_00, maxDiscountMinor: 5_000_00, covers: ["a"] });
+    const { applied, codeOutdone } = bestDiscount([sale, code], big, 0);
+    expect(applied?.discount.id).toBe("sale");
+    expect(applied?.itemsMinor).toBe(6_000_00);
+    expect(codeOutdone).toBe(true);
   });
 });
 
@@ -179,6 +203,7 @@ describe("discountInputSchema", () => {
     line: null,
     collectionId: null,
     minSubtotalMinor: null,
+    maxDiscountMinor: null,
     minQuantity: null,
     firstOrderOnly: false,
     oncePerCustomer: false,
@@ -201,6 +226,14 @@ describe("discountInputSchema", () => {
     expect(problems({ value: 0 }).value).toBeDefined();
     expect(problems({ kind: "FIXED_AMOUNT", value: 50 }).value).toBeDefined();
     expect(problems({ kind: "FREE_SHIPPING", value: 10 }).value).toBeDefined();
+  });
+
+  it("lets only percentages have a cap, from Rs 1", () => {
+    expect(problems({ maxDiscountMinor: 5_000_00 })).toEqual({});
+    expect(problems({ kind: "BUNDLE", minQuantity: 3, maxDiscountMinor: 5_000_00 })).toEqual({});
+    expect(problems({ maxDiscountMinor: 50 }).maxDiscountMinor).toBeDefined();
+    expect(problems({ kind: "FIXED_AMOUNT", value: 500_00, maxDiscountMinor: 5_000_00 }).maxDiscountMinor).toBeDefined();
+    expect(problems({ kind: "FREE_SHIPPING", value: 0, maxDiscountMinor: 5_000_00 }).maxDiscountMinor).toBeDefined();
   });
 
   it("needs a set size for set prices only", () => {

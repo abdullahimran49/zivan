@@ -84,6 +84,8 @@ export function readDiscountForm(form: FormData): { input: DiscountInput } | { f
 
   const minSub = parseRupees(str(form.get("minSubtotal")));
   if (Number.isNaN(minSub)) fields.minSubtotalMinor = "Type an amount in rupees, like 5000.";
+  const maxOff = kind === "PERCENT" || kind === "BUNDLE" ? parseRupees(str(form.get("maxDiscount"))) : null;
+  if (Number.isNaN(maxOff)) fields.maxDiscountMinor = "Type an amount in rupees, like 5000.";
   const minQty = kind === "BUNDLE" ? parseCount(str(form.get("minQuantity"))) : null;
   if (Number.isNaN(minQty)) fields.minQuantity = "Type a number of pieces, like 3.";
   const limit = automatic ? null : parseCount(str(form.get("usageLimit")));
@@ -108,6 +110,7 @@ export function readDiscountForm(form: FormData): { input: DiscountInput } | { f
     line,
     collectionId,
     minSubtotalMinor: minSub,
+    maxDiscountMinor: maxOff,
     minQuantity: minQty,
     firstOrderOnly: !automatic && form.get("firstOrderOnly") === "on",
     oncePerCustomer: !automatic && form.get("oncePerCustomer") === "on",

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, useTransition, type FormEvent } from "reac
 import { Plus, Trash2 } from "lucide-react";
 import { saveProductAction, type ProductFormState } from "@/app/admin/(dashboard)/products/actions";
 import { MAX_VARIANTS, gramsValue, rupeesValue } from "@/lib/admin/product-input";
+import { sizesFrom } from "@/lib/admin/sizes";
 import { formatPkDateTime, pkDateTimeInput } from "@/lib/admin/schedule";
 import { formatPKR } from "@/lib/money";
 import { Checkbox, Notice, SelectField, TextArea, TextField, buttonClass } from "./form";
@@ -99,6 +100,55 @@ export function ProductEditor({
   );
   const dirty = useRef(false);
   const messageRef = useRef<HTMLDivElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  // A size added with "Another size" gets the focus once its row is on the page.
+  const focusRow = useRef<string | null>(null);
+  const [sizesText, setSizesText] = useState("");
+  const [sizesNote, setSizesNote] = useState("");
+
+  /** What an option's boxes hold right now (they are left to the browser, so typing is never reset). */
+  const typed = (index: number) => {
+    const box = (field: string) => (formRef.current?.elements.namedItem(`v.${index}.${field}`) as HTMLInputElement | null)?.value ?? "";
+    return { size: box("size"), colour: box("colour"), price: box("price"), compareAt: box("compareAt"), cost: box("cost"), weight: box("weight") };
+  };
+  /** A new option with the details of option `index` (price, was price, cost, weight; colour too for another size), its own size, SKU and stock. */
+  const copyOf = (index: number, size: string, keepColour: boolean): Row => {
+    const from = typed(index);
+    return { ...blankRow(), size, colour: keepColour ? from.colour : "", price: from.price, compareAt: from.compareAt, cost: from.cost, weight: from.weight };
+  };
+  const addAfter = (index: number) => {
+    dirty.current = true;
+    const row = copyOf(index, "", true);
+    focusRow.current = row.key;
+    setRows((r) => [...r.slice(0, index + 1), row, ...r.slice(index + 1)]);
+  };
+  const addSizes = () => {
+    const sizesNow = rows.map((_, i) => typed(i).size);
+    // A piece with one option and no size yet: the first size typed is that option's size.
+    const fillFirst = rows.length === 1 && !sizesNow[0].trim();
+    const { sizes, skipped } = sizesFrom(sizesText, sizesNow, MAX_VARIANTS - rows.length + (fillFirst ? 1 : 0));
+    if (sizes.length === 0) {
+      setSizesNote(skipped.length ? `Already added: ${skipped.join(", ")}.` : "Type the sizes first, like 6, 7, 8.");
+      return;
+    }
+    dirty.current = true;
+    const last = rows.length - 1;
+    const toAdd = [...sizes];
+    if (fillFirst) {
+      const box = formRef.current?.elements.namedItem("v.0.size") as HTMLInputElement | null;
+      if (box) box.value = toAdd.shift() ?? "";
+    }
+    const added = toAdd.map((size) => copyOf(last, size, true));
+    setRows((r) => [...r, ...added]);
+    setSizesText("");
+    setSizesNote(`Added ${sizes.join(", ")}, each with the price and details of the option above. Set each size's stock.${skipped.length ? ` Left out: ${skipped.join(", ")}.` : ""}`);
+  };
+  useEffect(() => {
+    const key = focusRow.current;
+    if (!key) return;
+    focusRow.current = null;
+    formRef.current?.querySelector<HTMLInputElement>(`[data-row="${key}"] input[name$=".size"]`)?.focus();
+  }, [rows]);
 
   // Warn before leaving with unsaved changes.
   useEffect(() => {
@@ -141,7 +191,7 @@ export function ProductEditor({
   }
 
   return (
-    <form onSubmit={submit} onChange={() => (dirty.current = true)} noValidate className="space-y-10" aria-describedby={state.error ? "editor-message" : undefined}>
+    <form ref={formRef} onSubmit={submit} onChange={() => (dirty.current = true)} noValidate className="space-y-10" aria-describedby={state.error ? "editor-message" : undefined}>
       <div ref={messageRef} tabIndex={-1} className="outline-none" aria-live="polite">
         {state.error && <Notice tone="error" id="editor-message">{state.error}</Notice>}
         {state.saved && !state.error && <Notice tone="success">{state.saved}</Notice>}
@@ -232,21 +282,50 @@ export function ProductEditor({
                   dirty.current = true;
                   setRows((r) => r.filter((x) => x.key !== row.key));
                 }}
+                onAnotherSize={rows.length < MAX_VARIANTS ? () => addAfter(i) : undefined}
               />
             ))}
           </div>
           {err("variants") && <p className="text-sm text-alert">{err("variants")}</p>}
           {rows.length < MAX_VARIANTS && (
-            <button
-              type="button"
-              onClick={() => {
-                dirty.current = true;
-                setRows((r) => [...r, blankRow()]);
-              }}
-              className={buttonClass("outline")}
-            >
-              <Plus className="h-4 w-4" aria-hidden strokeWidth={1.5} /> Add a size or option
-            </button>
+            <div className="space-y-4 border border-dashed border-line p-4">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                <div className="min-w-0 flex-1">
+                  <label htmlFor="add-sizes" className="mb-1.5 block text-sm text-ink">Add several sizes at once</label>
+                  {/* No name: it is not part of the piece, only a quick way to add options. */}
+                  <input
+                    id="add-sizes"
+                    value={sizesText}
+                    onChange={(e) => setSizesText(e.currentTarget.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        addSizes();
+                      }
+                    }}
+                    placeholder="e.g. 6, 7, 8, 9"
+                    autoComplete="off"
+                    aria-describedby="add-sizes-hint"
+                    className="min-h-11 w-full border border-line bg-paper px-3 text-base text-ink focus:border-ink focus:outline-none"
+                  />
+                </div>
+                <button type="button" onClick={addSizes} className={buttonClass("outline")}>
+                  <Plus className="h-4 w-4" aria-hidden strokeWidth={1.5} /> Add sizes
+                </button>
+              </div>
+              <p id="add-sizes-hint" className="text-xs text-stone">Separate sizes with commas. Each one copies the price, weight and colour of the last option; only its stock is left to fill in.</p>
+              <p role="status" className="text-sm text-ink">{sizesNote}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  dirty.current = true;
+                  setRows((r) => [...r, copyOf(r.length - 1, "", false)]);
+                }}
+                className="inline-flex min-h-11 items-center gap-2 text-left text-sm text-stone underline-offset-4 hover:text-ink hover:underline"
+              >
+                <Plus className="h-4 w-4 shrink-0" aria-hidden strokeWidth={1.5} /> Add another colour or option
+              </button>
+            </div>
           )}
         </section>
 
@@ -334,6 +413,7 @@ function VariantRow({
   canSeeCost,
   err,
   onRemove,
+  onAnotherSize,
 }: {
   row: Row;
   index: number;
@@ -342,17 +422,26 @@ function VariantRow({
   canSeeCost: boolean;
   err: (name: string) => string | undefined;
   onRemove: () => void;
+  /** Adds an option right after this one with the same details and a new size. */
+  onAnotherSize?: () => void;
 }) {
   const n = (f: string) => `v.${index}.${f}`;
   const e = (f: string) => err(`variants.${index}.${f}`);
   const title = row.size || row.colour || (count > 1 ? `Option ${index + 1}` : "The only option");
   return (
-    <fieldset className="border border-line p-4">
+    <fieldset data-row={row.key} className="border border-line p-4">
       <legend className="px-1 text-sm text-stone">{title}</legend>
       {row.id && <input type="hidden" name={n("id")} value={row.id} />}
       <input type="hidden" name={n("stockWas")} value={row.stockWas} />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <TextField label="Size (optional)" name={n("size")} defaultValue={row.size} placeholder="e.g. US 7, 18 inch" error={e("size")} />
+        <div>
+          <TextField label="Size (optional)" name={n("size")} defaultValue={row.size} placeholder="e.g. US 7, 18 inch" error={e("size")} />
+          {onAnotherSize && (
+            <button type="button" onClick={onAnotherSize} className="mt-1 inline-flex min-h-11 items-center gap-1.5 text-sm text-ink underline-offset-4 hover:underline">
+              <Plus className="h-4 w-4" aria-hidden strokeWidth={1.5} /> Another size<span className="sr-only"> like {title}</span>
+            </button>
+          )}
+        </div>
         <TextField label="Colour (optional)" name={n("colour")} defaultValue={row.colour} placeholder="e.g. Gold" error={e("colour")} />
         <TextField label="SKU" name={n("sku")} defaultValue={row.sku} hint={row.id ? undefined : "Blank: numbered for you"} error={e("sku")} autoCapitalize="characters" />
         <TextField

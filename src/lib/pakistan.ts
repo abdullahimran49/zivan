@@ -45,6 +45,14 @@ export function normaliseCity(input: string) {
   return byKey.get(key) ?? aliases.get(key) ?? tidy;
 }
 
+const listed = new Set<string>(PK_CITIES);
+
+/** Whether a typed city is one of the listed cities (any case, dots, short forms). */
+export const isListedCity = (input: string) => listed.has(normaliseCity(input));
+
+/** The message for a city that is not on the list. */
+export const CITY_NOT_LISTED = "Choose your city from the list. If your town is not there, pick the nearest city.";
+
 /**
  * Cities for the list under a city box, best first: with nothing typed, every city (big cities
  * first, then A–Z); otherwise a short form's city, names that start with the text, names with a

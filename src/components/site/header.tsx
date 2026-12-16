@@ -11,6 +11,7 @@ import { useWishlist } from "@/components/wishlist/wishlist-store";
 import { WishlistAnnouncer } from "@/components/wishlist/wishlist-button";
 import { WishlistSync } from "@/components/wishlist/wishlist-sync";
 import { itemCount } from "@/lib/bag";
+import { menuColumns, type MenuCollection } from "@/lib/menu";
 import type { JewelShape, Line } from "@/lib/catalog-types";
 
 type MenuLine = {
@@ -21,15 +22,7 @@ type MenuLine = {
 };
 
 const categories = ["Rings", "Necklaces", "Earrings", "Bracelets", "Anklets", "Sets"];
-/** Price bands the listings filter by (?price=, read by ListingView). */
-const prices = [
-  { label: "Under Rs 3,000", query: "?price=3000" },
-  { label: "Under Rs 5,000", query: "?price=5000" },
-  { label: "Under Rs 10,000", query: "?price=10000" },
-  { label: "All prices", query: "" },
-];
-
-export type MenuCollections = Record<Line, { name: string; slug: string }[]>;
+export type MenuCollections = Record<Line, MenuCollection[]>;
 type MenuItem = { label: string; href: string };
 
 const menuLines: MenuLine[] = [
@@ -125,6 +118,7 @@ export function Header() {
   };
 
   const active = menuLines.find((l) => l.key === open);
+  const activeColumns = active ? menuColumns(active.href, collections[active.key]) : { collections: [], prices: [] };
 
   return (
     <header
@@ -196,12 +190,12 @@ export function Header() {
         <div className="absolute inset-x-0 top-full hidden border-b border-line bg-paper lg:block animate-fade-up">
           <div className="mx-auto grid max-w-[1440px] grid-cols-[1fr_1fr_1fr_1.4fr] gap-10 px-10 py-10">
             <MenuColumn title="Categories" items={categories.map((c) => ({ label: c, href: `${active.href}/${slug(c)}` }))} />
-            {collections[active.key].length > 0 || !loaded ? (
-              <MenuColumn title="Collections" items={collections[active.key].map((c) => ({ label: c.name, href: `/collections/${c.slug}` }))} />
+            {activeColumns.collections.length > 0 || !loaded ? (
+              <MenuColumn title="Collections" items={activeColumns.collections} />
             ) : (
               <MenuColumn title="Gifts" items={[{ label: "Gift edits", href: "/gifts" }, { label: "Sets", href: "/sets" }, { label: "New in", href: "/new" }]} />
             )}
-            <MenuColumn title="Shop by price" items={prices.map((p) => ({ label: p.label, href: `${active.href}${p.query}` }))} />
+            <MenuColumn title="Shop by price" items={activeColumns.prices} />
             <Link href={active.href} className="group block">
               <JewelPlaceholder shape={active.feature.shape} line={active.key} label={active.feature.title} className="aspect-[16/10]" />
               <p className="mt-3 font-display text-xl text-ink">{active.feature.title}</p>
@@ -245,20 +239,37 @@ export function Header() {
                       </li>
                     ))}
                   </ul>
-                  {collections[l.key].length > 0 && (
-                    <>
-                      <p className="label mt-5 text-stone">Collections</p>
-                      <ul className="mt-3 space-y-3">
-                        {collections[l.key].map((c) => (
-                          <li key={c.slug}>
-                            <Link href={`/collections/${c.slug}`} className="text-sm text-ink" onClick={() => setDrawer(false)}>
-                              {c.name}
-                            </Link>
-                          </li>
-                        ))}
-                      </ul>
-                    </>
-                  )}
+                  {(() => {
+                    const columns = menuColumns(l.href, collections[l.key]);
+                    return (
+                      <>
+                        {columns.collections.length > 0 && (
+                          <>
+                            <p className="label mt-5 text-stone">Collections</p>
+                            <ul className="mt-3 space-y-3">
+                              {columns.collections.map((c) => (
+                                <li key={c.href}>
+                                  <Link href={c.href} className="text-sm text-ink" onClick={() => setDrawer(false)}>
+                                    {c.label}
+                                  </Link>
+                                </li>
+                              ))}
+                            </ul>
+                          </>
+                        )}
+                        <p className="label mt-5 text-stone">Shop by price</p>
+                        <ul className="mt-3 grid grid-cols-2 gap-y-3">
+                          {columns.prices.map((p) => (
+                            <li key={p.href}>
+                              <Link href={p.href} className="text-sm text-ink" onClick={() => setDrawer(false)}>
+                                {p.label}
+                              </Link>
+                            </li>
+                          ))}
+                        </ul>
+                      </>
+                    );
+                  })()}
                 </details>
               ))}
               <ul className="mt-6 space-y-4">

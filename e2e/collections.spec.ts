@@ -37,6 +37,29 @@ test("the menu lists the shop's featured collections, and each one opens", async
   }
 });
 
+test("a collection that is only a price shows under Shop by price, in price order", async ({ page }) => {
+  await page.goto("/");
+  const openFashion = async () => {
+    if ((page.viewportSize()?.width ?? 0) >= 1024) {
+      await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Fashion" }).hover();
+      return page.locator("header");
+    }
+    await page.getByRole("button", { name: "Open menu" }).click();
+    const fashion = page.getByRole("dialog", { name: "Menu" }).locator("details").filter({ hasText: "Fashion Jewelry" });
+    await fashion.getByText("Fashion Jewelry").click();
+    return fashion;
+  };
+  await expect(async () => {
+    await page.reload();
+    const menu = await openFashion();
+    await expect(menu.getByRole("link", { name: "Under Rs 2,000" })).toBeVisible({ timeout: 3_000 });
+    const texts = (await menu.getByRole("link").allInnerTexts()).map((t) => t.trim());
+    // Straight before the fixed bands (Shop by price), never with Gold Tones under Collections.
+    expect(texts.indexOf("Under Rs 3,000") - texts.indexOf("Under Rs 2,000")).toBe(1);
+    expect(texts.indexOf("Under Rs 2,000")).toBeGreaterThan(texts.indexOf("Gold Tones"));
+  }).toPass({ timeout: 30_000 });
+});
+
 test("a hand-picked collection keeps the shop's order and links to its siblings", async ({ page }, testInfo) => {
   const errors = watchConsole(page);
   await page.goto("/collections/bridal-silver");

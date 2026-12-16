@@ -51,6 +51,8 @@ export type DiscountRule = {
   value: number;
   minSubtotalMinor: number | null;
   minQuantity: number | null;
+  /** Percentages only: the most it takes off, in paisa. */
+  maxDiscountMinor: number | null;
 };
 
 /** A discount as the shopper's browser gets it: the rule and which pieces in this bag it covers. */
@@ -62,6 +64,9 @@ export type BagLine = { variantId: string; priceMinor: number; quantity: number 
 export const percentText = (bps: number) => `${(bps / 100).toLocaleString("en-PK", { maximumFractionDigits: 2 })}%`;
 
 const share = (minor: number, bps: number) => Math.floor((minor * bps) / 10_000);
+/** A percentage of the covered pieces, never more than they cost or than the discount's cap. */
+const percentOff = (d: Pick<DiscountRule, "value" | "maxDiscountMinor">, coveredMinor: number) =>
+  Math.min(share(coveredMinor, d.value), coveredMinor, d.maxDiscountMinor ?? Infinity);
 
 export type Priced =
   | { ok: true; itemsMinor: number; shippingOffMinor: number }
@@ -85,7 +90,7 @@ export function priceDiscount(d: ShopperDiscount, lines: BagLine[], shippingMino
 
   switch (d.kind) {
     case "PERCENT":
-      return { ok: true, itemsMinor: Math.min(share(coveredMinor, d.value), coveredMinor), shippingOffMinor: 0 };
+      return { ok: true, itemsMinor: percentOff(d, coveredMinor), shippingOffMinor: 0 };
     case "FIXED_AMOUNT":
       return { ok: true, itemsMinor: Math.min(d.value, coveredMinor), shippingOffMinor: 0 };
     case "BUNDLE": {
@@ -94,7 +99,7 @@ export function priceDiscount(d: ShopperDiscount, lines: BagLine[], shippingMino
         const more = need - coveredCount;
         return { ok: false, reason: `Add ${more} more ${more === 1 ? "piece" : "pieces"} from this offer to save ${percentText(d.value)}.` };
       }
-      return { ok: true, itemsMinor: Math.min(share(coveredMinor, d.value), coveredMinor), shippingOffMinor: 0 };
+      return { ok: true, itemsMinor: percentOff(d, coveredMinor), shippingOffMinor: 0 };
     }
     case "FREE_SHIPPING":
       return { ok: true, itemsMinor: 0, shippingOffMinor: Math.max(0, shippingMinor) };
@@ -183,14 +188,15 @@ export function statusOf(d: Availability, now: Date, used: number): DiscountStat
 }
 
 /** "15% off", "Rs 500 off", "Free delivery", "Any 3 for 20% off". */
-export function offerText(d: Pick<DiscountRule, "kind" | "value" | "minQuantity">) {
+export function offerText(d: Pick<DiscountRule, "kind" | "value" | "minQuantity"> & { maxDiscountMinor?: number | null }) {
+  const cap = d.maxDiscountMinor != null ? `, up to ${formatPKR(d.maxDiscountMinor)}` : "";
   switch (d.kind) {
     case "PERCENT":
-      return `${percentText(d.value)} off`;
+      return `${percentText(d.value)} off${cap}`;
     case "FIXED_AMOUNT":
       return `${formatPKR(d.value)} off`;
     case "BUNDLE":
-      return `Any ${d.minQuantity ?? 2} for ${percentText(d.value)} off`;
+      return `Any ${d.minQuantity ?? 2} for ${percentText(d.value)} off${cap}`;
     case "FREE_SHIPPING":
       return "Free delivery";
   }
@@ -217,6 +223,7 @@ export const discountInputSchema = z
     line: z.enum(["SILVER", "FASHION"]).nullable(),
     collectionId: z.string().regex(/^[a-z0-9]{1,40}$/i).nullable(),
     minSubtotalMinor: z.number().int().min(1, "Leave it empty for no minimum.").max(DISCOUNT_LIMITS.maxMinSubtotalMinor, "This looks too large.").nullable(),
+    maxDiscountMinor: z.number().int().min(1_00, "Enter an amount from Rs 1, or leave it empty for no cap.").max(DISCOUNT_LIMITS.maxFixedMinor, "This looks too large.").nullable(),
     minQuantity: z.number().int().min(2, "A set needs at least 2 pieces.").max(DISCOUNT_LIMITS.maxQuantity, `At most ${DISCOUNT_LIMITS.maxQuantity} pieces.`).nullable(),
     firstOrderOnly: z.boolean(),
     oncePerCustomer: z.boolean(),
@@ -233,6 +240,7 @@ export const discountInputSchema = z
     }
     if (d.kind === "FIXED_AMOUNT" && (d.value < 1_00 || d.value > DISCOUNT_LIMITS.maxFixedMinor)) issue("value", "Enter an amount from Rs 1.");
     if (d.kind === "FREE_SHIPPING" && d.value !== 0) issue("value", "Free delivery has no amount.");
+    if (d.kind !== "PERCENT" && d.kind !== "BUNDLE" && d.maxDiscountMinor != null) issue("maxDiscountMinor", "Only a percentage off can have a cap.");
     if (d.kind === "BUNDLE" && d.minQuantity == null) issue("minQuantity", "How many pieces make the set?");
     if (d.kind !== "BUNDLE" && d.minQuantity != null) issue("minQuantity", "Only set prices count pieces.");
     if (d.line && d.collectionId) issue("collectionId", "Choose a line or a collection, not both.");

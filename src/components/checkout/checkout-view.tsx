@@ -214,7 +214,7 @@ export function CheckoutView({ reminders = false }: { reminders?: boolean }) {
           )}
           <Field name="line1" label="House number and street" autoComplete="address-line1" state={state} />
           <Field name="area" label="Area or sector (optional)" autoComplete="address-line2" state={state} />
-          <Field name="city" label="City or town" hint="Pick from the list, or type your town if it is not there." autoComplete="address-level2" state={state} onCity={setCity} />
+          <Field name="city" label="City or town" hint="Tap to see every city, or type to find yours." autoComplete="address-level2" state={state} onCity={setCity} />
           <Field name="note" label="Delivery note (optional)" hint="Landmark, best time to call, anything the rider should know" state={state} multiline />
         </fieldset>
 

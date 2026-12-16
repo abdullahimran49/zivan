@@ -3,7 +3,7 @@
  * addresses; wishlist). Pure, so forms, the server and the tests agree. WhatsApp codes wait for the
  * Cloud API (client question O2); email sign-in works now.
  */
-import { normaliseCity, normalisePkMobile } from "@/lib/pakistan";
+import { CITY_NOT_LISTED, isListedCity, normaliseCity, normalisePkMobile } from "@/lib/pakistan";
 
 export const ACCOUNT_RULES = {
   /** How long an emailed link and code work. */
@@ -70,6 +70,7 @@ export function parseAddress(raw: Record<string, unknown>): { ok: true; address:
   if (!phone) errors.phone = "Enter a Pakistani mobile number, like 0300 1234567.";
   if (line1.length < 5) errors.line1 = "Enter your house number and street.";
   if (city.length < 2) errors.city = "Enter your city or town.";
+  else if (!isListedCity(city)) errors.city = CITY_NOT_LISTED;
   if (Object.keys(errors).length > 0 || !phone) return { ok: false, errors };
   return { ok: true, address: { name, phone, line1, area: area || null, city } };
 }
