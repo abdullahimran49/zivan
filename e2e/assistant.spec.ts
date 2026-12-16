@@ -1,5 +1,5 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
-import { attachScreenshot, expectAccessible, isMobile, watchConsole } from "./helpers";
+import { activate, attachScreenshot, expectAccessible, isMobile, watchConsole } from "./helpers";
 
 /**
  * The shopping assistant ("Ask ZIVAN"). The test server answers from the scripted stand-in
@@ -120,5 +120,26 @@ test.describe("Shopping assistant", () => {
     const events = (await res.text()).trim().split("\n").map((l) => JSON.parse(l));
     expect(events.at(-1)).toMatchObject({ type: "answer" });
     expect(events.at(-1).cards.length).toBeGreaterThan(0);
+  });
+
+  test("the chat button in the corner opens the assistant on every size, and stays off checkout", async ({ page, browserName }, testInfo) => {
+    const errors = watchConsole(page);
+    await page.goto("/silver");
+    const launcher = page.getByRole("button", { name: "Ask ZIVAN, the shopping assistant" });
+    await expect(launcher).toBeVisible();
+    await attachScreenshot(page, testInfo, "assistant-chat-button");
+
+    await activate(launcher, browserName);
+    const panel = page.getByRole("dialog", { name: "Ask ZIVAN" });
+    await expect(panel).toBeVisible();
+    await expect(launcher).toBeHidden();
+    await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
+    await expect(launcher).toBeVisible();
+
+    await page.goto("/checkout");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(launcher).toHaveCount(0);
+    expect(errors).toEqual([]);
   });
 });

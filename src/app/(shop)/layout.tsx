@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { PageViews } from "@/components/analytics/page-views";
 import { AssistantDialog } from "@/components/assistant/assistant-dialog";
+import { AssistantLauncher } from "@/components/assistant/assistant-launcher";
 import { BagDrawer } from "@/components/bag/bag-drawer";
 import { AnnouncementBarSpace, LiveAnnouncementBar } from "@/components/site/announcement-bar";
 import { Footer } from "@/components/site/footer";
@@ -29,6 +30,7 @@ export default function ShopLayout({ children }: LayoutProps<"/">) {
       {assistantEnabled() && (
         <Suspense fallback={null}>
           <AssistantDialog />
+          <AssistantLauncher />
         </Suspense>
       )}
       {/* Reads the address, so it waits for the request; the page shell does not. */}
