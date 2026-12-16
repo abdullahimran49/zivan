@@ -1,6 +1,7 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
 import type { Prisma, ProductLine } from "@/generated/prisma/client";
+import { BOUGHT_TOGETHER_RULES, boughtTogetherFrom, type PairCount } from "./bought-together";
 import { completeLookFrom } from "./complete-look";
 import { upsellFrom } from "./upsell";
 import { db } from "./db";
@@ -239,6 +240,35 @@ export async function getCompleteLook(product: Pick<CatalogProduct, "slug" | "li
   const pool = (await load({ line: LINE[product.line] })) as CatalogProduct[];
   const piece = pool.find((p) => p.slug === product.slug);
   return piece ? completeLookFrom(piece, pool) : [];
+}
+
+/**
+ * How often pieces were ordered together: one row per pair (`a` < `b`) with the number of orders that
+ * held both, from orders not cancelled in the last year. One query for the whole shop, cached; placing
+ * an order refreshes the catalog tag, so new pairs show soon after.
+ */
+async function boughtTogetherPairs(): Promise<PairCount[]> {
+  "use cache";
+  cacheTag(CATALOG_TAG);
+  cacheLife("hours");
+  const { minOrders, withinDays } = BOUGHT_TOGETHER_RULES;
+  return db.$queryRaw<PairCount[]>`
+    SELECT x."productId" AS a, y."productId" AS b, COUNT(DISTINCT x."orderId")::int AS orders
+    FROM "OrderItem" x
+    JOIN "OrderItem" y ON y."orderId" = x."orderId" AND x."productId" < y."productId"
+    JOIN "Order" o ON o.id = x."orderId"
+    WHERE o.status <> 'CANCELLED' AND o."createdAt" >= now() - make_interval(days => ${withinDays}::int)
+    GROUP BY x."productId", y."productId"
+    HAVING COUNT(DISTINCT x."orderId") >= ${minOrders}::int`;
+}
+
+/** "Frequently bought together" for a piece: live, in-stock pieces from either line (src/lib/bought-together.ts). */
+export async function getBoughtTogether(productId: string) {
+  "use cache";
+  cacheTag(CATALOG_TAG);
+  cacheLife("hours");
+  const [pairs, live] = await Promise.all([boughtTogetherPairs(), liveProducts()]);
+  return boughtTogetherFrom(productId, pairs, live.map((l) => l.product));
 }
 
 /** Categories of a line, in menu order. */

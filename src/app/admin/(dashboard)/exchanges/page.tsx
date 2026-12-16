@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Pager } from "@/components/admin/pager";
 import { ageLabel } from "@/lib/admin/order-flow";
 import { exchangeCounts, listExchanges } from "@/lib/exchanges/exchanges";
 import { exchangeQueues, isExchangeQueue, reasonLabels, type ExchangeQueue } from "@/lib/exchanges/rules";
@@ -72,13 +73,7 @@ export default async function ExchangesPage({ searchParams }: PageProps<"/admin/
         </ul>
       )}
 
-      {pages > 1 && (
-        <nav aria-label="Pages" className="mt-6 flex items-center justify-between text-sm">
-          {page > 1 ? <Link href={pageHref(page - 1)} className="min-h-11 py-3 underline underline-offset-4">Previous</Link> : <span />}
-          <span className="text-stone">Page {page} of {pages}</span>
-          {page < pages ? <Link href={pageHref(page + 1)} className="min-h-11 py-3 underline underline-offset-4">Next</Link> : <span />}
-        </nav>
-      )}
+      <Pager page={page} pages={pages} href={(p) => pageHref(p)} />
     </>
   );
 }

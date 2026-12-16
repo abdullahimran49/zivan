@@ -15,6 +15,8 @@ import { daysText, type ShopperDelivery } from "@/lib/store-settings";
 export type ProductDetailProps = {
   product: CatalogProduct;
   category: CatalogCategory;
+  /** "Frequently bought together": pieces ordered with this one (src/lib/bought-together.ts). */
+  together?: CatalogProduct[];
   look: CatalogProduct[];
   related: CatalogProduct[];
   reviews: { reviews: CatalogReview[]; stars: number[] } | null;
@@ -26,10 +28,10 @@ export type ProductDetailProps = {
 };
 
 /**
- * A product page's content: gallery, purchase panel, details, Complete the look, reviews and more.
+ * A product page's content: gallery, purchase panel, details, Frequently bought together, Complete the look, reviews and more.
  * Shared by the shop and the staff preview, so the preview is exactly what shoppers will see.
  */
-export function ProductDetail({ product, category, look, related, reviews, storeRating, delivery, whatsapp, preview = false }: ProductDetailProps) {
+export function ProductDetail({ product, category, together = [], look, related, reviews, storeRating, delivery, whatsapp, preview = false }: ProductDetailProps) {
   const info = lines[product.line];
   return (
     <>
@@ -140,6 +142,8 @@ export function ProductDetail({ product, category, look, related, reviews, store
           </div>
         </div>
       </div>
+
+      <ProductRow eyebrow="Frequently bought together" title="Often ordered with this" items={together} />
 
       <ProductRow eyebrow="Complete the look" title="Wear it with" items={look} />
 

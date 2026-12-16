@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition, type FormEvent } from "react";
 import { deleteAccountAction, saveAddressAction, saveDetailsAction, type AddressState, type DetailsState } from "@/app/(shop)/account/actions";
-import { cities, formatPkMobile } from "@/lib/pakistan";
+import { CityCombobox } from "@/components/ui/city-combobox";
+import { formatPkMobile } from "@/lib/pakistan";
 
 const inputClass = (error?: string) => `min-h-12 w-full border bg-paper px-4 text-base text-ink placeholder:text-stone focus:border-ink focus:outline-none ${error ? "border-alert" : "border-line"}`;
 const solid = "label inline-flex min-h-12 items-center justify-center bg-ink px-8 text-paper transition-colors hover:bg-ink-soft disabled:cursor-not-allowed disabled:bg-mist disabled:text-stone";
@@ -14,6 +15,27 @@ function Field({ label, name, error, ...input }: { label: string; name: string; 
     <div>
       <label htmlFor={id} className="mb-2 block text-sm text-ink">{label}</label>
       <input id={id} name={name} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : undefined} className={inputClass(error)} {...input} />
+      {error && <p id={`${id}-error`} className="mt-1.5 text-sm text-alert">{error}</p>}
+    </div>
+  );
+}
+
+/** "City or town" with the list of Pakistani cities under it (any other town can be typed). */
+function CityField({ defaultValue, error }: { defaultValue?: string; error?: string }) {
+  const id = useId();
+  return (
+    <div>
+      <label htmlFor={id} className="mb-2 block text-sm text-ink">City or town</label>
+      <CityCombobox
+        id={id}
+        name="city"
+        autoComplete="address-level2"
+        maxLength={60}
+        defaultValue={defaultValue}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${id}-error` : undefined}
+        className={inputClass(error)}
+      />
       {error && <p id={`${id}-error`} className="mt-1.5 text-sm text-alert">{error}</p>}
     </div>
   );
@@ -49,7 +71,6 @@ export function AddressForm({ address }: { address?: Address }) {
   // A new address clears once saved (it now shows in the list above), so it is not added twice.
   const { pending, state, onSubmit } = useSubmit<AddressState>(saveAddressAction, address ? undefined : (form) => form.reset());
   const e = state?.errors ?? {};
-  const listId = useId();
   return (
     <form onSubmit={onSubmit} noValidate className="space-y-5">
       {state?.error && <p role="alert" className="border border-alert px-4 py-3 text-sm text-alert">{state.error}</p>}
@@ -59,8 +80,7 @@ export function AddressForm({ address }: { address?: Address }) {
       <Field label="Mobile number" name="phone" type="tel" inputMode="tel" autoComplete="tel" maxLength={20} placeholder="0300 1234567" defaultValue={address?.phone ? formatPkMobile(address.phone) : undefined} error={e.phone} />
       <Field label="House number and street" name="line1" autoComplete="address-line1" maxLength={160} defaultValue={address?.line1} error={e.line1} />
       <Field label="Area or sector (optional)" name="area" autoComplete="address-line2" maxLength={80} defaultValue={address?.area ?? undefined} />
-      <Field label="City or town" name="city" autoComplete="address-level2" list={listId} maxLength={60} defaultValue={address?.city} error={e.city} />
-      <datalist id={listId}>{cities.map((c) => <option key={c} value={c} />)}</datalist>
+      <CityField defaultValue={address?.city} error={e.city} />
       {!address?.isDefault && (
         <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-ink">
           <input type="checkbox" name="isDefault" className="h-5 w-5 accent-ink" />

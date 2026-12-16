@@ -4,7 +4,8 @@ import { redirect } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 import { ProductCard } from "@/components/product/product-card";
 import { ProductDetail } from "@/components/product/product-detail";
-import { getCategory, getProductForPreview, getProducts, getReviews, getStoreRating } from "@/lib/catalog";
+import { getBoughtTogether, getCategory, getProductForPreview, getProducts, getReviews, getStoreRating } from "@/lib/catalog";
+import { withoutRepeats } from "@/lib/bought-together";
 import { productHref, relatedFrom } from "@/lib/catalog-types";
 import { completeLookFrom } from "@/lib/complete-look";
 import { contactFrom, pieceWhatsapp } from "@/lib/contact";
@@ -60,9 +61,8 @@ async function Preview({ params }: Pick<PageProps<"/preview/product/[id]">, "par
   if (!category) return <Message id={id}>This piece&apos;s category no longer exists. Choose another in the editor.</Message>;
   // Worked out against the live catalog, with this piece in place of its live copy (if any).
   const others = pool.filter((p) => p.id !== product.id);
-  const look = completeLookFrom(product, [product, ...others]);
-  const lookIds = new Set(look.map((p) => p.id));
-  const related = relatedFrom(product, others, 8).filter((p) => !lookIds.has(p.id)).slice(0, 4);
+  const together = await getBoughtTogether(product.id);
+  const { look, related } = withoutRepeats(together, completeLookFrom(product, [product, ...others]), relatedFrom(product, others, 8));
   const shopWhatsapp = contactFrom(settings.shop).whatsapp;
   const whatsapp = shopWhatsapp ? pieceWhatsapp(shopWhatsapp.e164, product.name, absoluteUrl(productHref(product))) : null;
 
@@ -88,6 +88,7 @@ async function Preview({ params }: Pick<PageProps<"/preview/product/[id]">, "par
       <ProductDetail
         product={product}
         category={category}
+        together={together}
         look={look}
         related={related}
         reviews={reviews}

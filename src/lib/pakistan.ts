@@ -1,3 +1,5 @@
+import { CITY_ALIASES, PK_CITIES } from "./pakistan-cities";
+
 /**
  * Pakistani phone numbers and cities for checkout. Pure functions, shared by the form and the server.
  */
@@ -23,20 +25,45 @@ export function formatPkMobile(e164: string) {
   return `${local.slice(0, 4)} ${local.slice(4)}`;
 }
 
-/** Cities offered as suggestions; any other city or town can still be typed. */
-export const cities = [
-  "Karachi", "Lahore", "Islamabad", "Rawalpindi", "Faisalabad", "Multan", "Peshawar", "Quetta", "Hyderabad", "Gujranwala",
-  "Sialkot", "Sargodha", "Bahawalpur", "Sukkur", "Larkana", "Abbottabad", "Mardan", "Sahiwal", "Gujrat", "Sheikhupura",
-  "Rahim Yar Khan", "Jhang", "Dera Ghazi Khan", "Kasur", "Okara", "Mirpur Khas", "Nawabshah", "Chiniot", "Kamoke",
-  "Hafizabad", "Sadiqabad", "Burewala", "Khanewal", "Muzaffargarh", "Mandi Bahauddin", "Jhelum", "Wah Cantonment",
-  "Taxila", "Attock", "Chakwal", "Mansehra", "Swat", "Mingora", "Kohat", "Bannu", "Dera Ismail Khan", "Muzaffarabad",
-  "Mirpur", "Gilgit", "Skardu", "Gwadar", "Turbat", "Vehari", "Pakpattan", "Toba Tek Singh", "Narowal", "Daska",
-] as const;
+/** Cities offered as suggestions (src/lib/pakistan-cities.ts); any other city or town can still be typed. */
+export const cities = PK_CITIES;
 
-/** Tidies a typed city name: trims, collapses spaces, and matches a known city's spelling regardless of case. */
+/** How a typed place is compared: lower case, dots and hyphens dropped, single spaces. */
+const placeKey = (input: string) => input.toLowerCase().replace(/[.\u2019']/g, "").replace(/[-_,]/g, " ").replace(/\s+/g, " ").trim();
+
+const byKey = new Map(PK_CITIES.map((c) => [placeKey(c), c]));
+// A Map, so a typed word like "constructor" is never read off the object's prototype.
+const aliases = new Map(Object.entries(CITY_ALIASES));
+
+/**
+ * Tidies a typed city name: trims, collapses spaces, and matches a known city's spelling regardless
+ * of case, dots or hyphens, including common short forms ("Pindi", "D.G. Khan", "ISB").
+ */
 export function normaliseCity(input: string) {
   const tidy = input.trim().replace(/\s+/g, " ");
-  return cities.find((c) => c.toLowerCase() === tidy.toLowerCase()) ?? tidy;
+  const key = placeKey(tidy);
+  return byKey.get(key) ?? aliases.get(key) ?? tidy;
+}
+
+/**
+ * Cities for the list under a city box, best first: with nothing typed, every city (big cities
+ * first, then A–Z); otherwise a short form's city, names that start with the text, names with a
+ * word that starts with it, then names that contain it.
+ */
+export function matchCities(query: string): readonly string[] {
+  const q = placeKey(query);
+  if (!q) return PK_CITIES;
+  const tiers: string[][] = [[], [], [], []];
+  const alias = aliases.get(q);
+  if (alias) tiers[0].push(alias);
+  for (const city of PK_CITIES) {
+    if (city === alias) continue;
+    const key = placeKey(city);
+    if (key.startsWith(q)) tiers[1].push(city);
+    else if (key.split(" ").some((word) => word.startsWith(q))) tiers[2].push(city);
+    else if (key.includes(q)) tiers[3].push(city);
+  }
+  return tiers.flat();
 }
 
 /** "ZV-10042", how order numbers are shown to shoppers and staff. */

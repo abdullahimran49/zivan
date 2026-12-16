@@ -9,7 +9,8 @@ import { useBag, useBagReady, useCartId } from "@/components/bag/bag-store";
 import { ButtonLink } from "@/components/ui/button-link";
 import { discountedTotals, DISCOUNT_LIMITS, type ShopperDiscount } from "@/lib/discounts";
 import { formatPKR } from "@/lib/money";
-import { cities, normaliseCity } from "@/lib/pakistan";
+import { CityCombobox } from "@/components/ui/city-combobox";
+import { normaliseCity } from "@/lib/pakistan";
 import { daysFor, daysText, deliveryFeeFor } from "@/lib/store-settings";
 
 type Quote = BagQuote & { expiresAt: string | null; short: string[] };
@@ -86,6 +87,16 @@ export function CheckoutView({ reminders = false }: { reminders?: boolean }) {
 
   // The order was refused because of the code (used up, first orders only...): drop it so the totals show what will be paid.
   // Done while rendering (once per result), as React recommends for state that follows other state.
+  const errorRef = useRef<HTMLDivElement>(null);
+  // After a refused order: a field to fix gets the focus (it shows its own message); anything else
+  // brings the message by the button into view.
+  useEffect(() => {
+    if (!state.error) return;
+    const form = formRef.current;
+    const invalid = state.fields && form?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    if (invalid) invalid.focus();
+    else errorRef.current?.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }, [state]);
   const [seenState, setSeenState] = useState(state);
   if (seenState !== state) {
     setSeenState(state);
@@ -165,12 +176,6 @@ export function CheckoutView({ reminders = false }: { reminders?: boolean }) {
           startPlacing(() => action(data));
         }}
         noValidate aria-describedby={state.error ? "checkout-error" : undefined} className="space-y-10">
-        {state.error && (
-          <div id="checkout-error" role="alert" className="border border-alert px-4 py-3 text-sm text-alert">
-            {state.error}
-          </div>
-        )}
-
         <fieldset className="space-y-5">
           <legend className="font-display text-2xl text-ink">Delivery details</legend>
           {saved ? (
@@ -209,12 +214,7 @@ export function CheckoutView({ reminders = false }: { reminders?: boolean }) {
           )}
           <Field name="line1" label="House number and street" autoComplete="address-line1" state={state} />
           <Field name="area" label="Area or sector (optional)" autoComplete="address-line2" state={state} />
-          <Field name="city" label="City or town" autoComplete="address-level2" list="pk-cities" state={state} onChange={(e) => setCity(e.currentTarget.value)} />
-          <datalist id="pk-cities">
-            {cities.map((c) => (
-              <option key={c} value={c} />
-            ))}
-          </datalist>
+          <Field name="city" label="City or town" hint="Pick from the list, or type your town if it is not there." autoComplete="address-level2" state={state} onCity={setCity} />
           <Field name="note" label="Delivery note (optional)" hint="Landmark, best time to call, anything the rider should know" state={state} multiline />
         </fieldset>
 
@@ -249,6 +249,13 @@ export function CheckoutView({ reminders = false }: { reminders?: boolean }) {
         <input type="hidden" name="code" value={appliedCode && !totals?.codeProblem ? appliedCode : ""} />
 
         <div>
+          {/* Shown by the button the shopper just pressed, not at the top of a long form where a phone
+              would never show it (cash on delivery switched off, a sold-out piece, too many orders). */}
+          {state.error && (
+            <div id="checkout-error" ref={errorRef} role="alert" tabIndex={-1} className="mb-4 border border-alert px-4 py-3 text-sm text-alert focus:outline-none">
+              {state.error}
+            </div>
+          )}
           <button
             type="submit"
             disabled={blocked || placing || loading || checkingCode}
@@ -433,9 +440,11 @@ type FieldProps = {
   hint?: string;
   state: CheckoutState;
   multiline?: boolean;
-} & Pick<React.InputHTMLAttributes<HTMLInputElement>, "type" | "inputMode" | "autoComplete" | "list" | "onChange">;
+  /** A city box: shows the list of cities and reports what is picked or typed. */
+  onCity?: (value: string) => void;
+} & Pick<React.InputHTMLAttributes<HTMLInputElement>, "type" | "inputMode" | "autoComplete" | "onChange">;
 
-function Field({ name, label, hint, state, multiline, ...input }: FieldProps) {
+function Field({ name, label, hint, state, multiline, onCity, ...input }: FieldProps) {
   const id = useId();
   const error = state.fields?.[name as keyof NonNullable<CheckoutState["fields"]>];
   const describedBy = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(" ") || undefined;
@@ -454,6 +463,8 @@ function Field({ name, label, hint, state, multiline, ...input }: FieldProps) {
       <label htmlFor={id} className="mb-2 block text-sm text-ink">{label}</label>
       {multiline ? (
         <textarea {...common} rows={3} maxLength={name === "giftNote" ? 200 : 300} className={`${common.className} py-3`} />
+      ) : onCity ? (
+        <CityCombobox {...common} autoComplete={input.autoComplete} maxLength={60} onValue={onCity} className={`${common.className} min-h-12`} />
       ) : (
         <input {...common} {...input} type={input.type ?? "text"} className={`${common.className} min-h-12`} />
       )}
