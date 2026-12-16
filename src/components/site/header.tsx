@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, Suspense } from "react";
-import { Heart, Menu, Search, ShoppingBag, User, X } from "lucide-react";
+import { Heart, Menu, Search, ShoppingBag, Sparkles, User, X } from "lucide-react";
+import { openAssistant } from "@/components/assistant/assistant-store";
 import { Wordmark } from "@/components/brand/logo";
 import { JewelPlaceholder } from "@/components/ui/jewel-placeholder";
 import { openBagDrawer, useBag } from "@/components/bag/bag-store";
@@ -73,7 +74,7 @@ function useMenuCollections(wanted: boolean) {
   return collections;
 }
 
-export function Header() {
+export function Header({ assistant = false }: { assistant?: boolean }) {
   const [open, setOpen] = useState<Line | null>(null);
   const [drawer, setDrawer] = useState(false);
   const loaded = useMenuCollections(open !== null || drawer);
@@ -180,6 +181,12 @@ export function Header() {
 
         {/* Right: icons */}
         <div className="flex items-center justify-end">
+          {assistant && (
+            <button type="button" onClick={() => openAssistant()} aria-haspopup="dialog" className="label mr-2 hidden h-11 items-center gap-2 px-3 text-ink/80 transition-colors hover:text-ink lg:flex">
+              <Sparkles className="h-4 w-4 text-gold" strokeWidth={1.5} aria-hidden />
+              Ask ZIVAN
+            </button>
+          )}
           <Link href="/search" onClick={openSearch} className="hidden h-11 w-11 items-center justify-center lg:flex" aria-label="Search" aria-haspopup="dialog">
             <Search className="h-5 w-5" strokeWidth={1.25} />
           </Link>
@@ -216,7 +223,7 @@ export function Header() {
       <Suspense fallback={null}>
         <WishlistSync />
       </Suspense>
-      {searching && <SearchPanel onClose={closeSearch} />}
+      {searching && <SearchPanel onClose={closeSearch} assistant={assistant} />}
 
       {/* Mobile drawer */}
       {drawer && (
@@ -272,6 +279,21 @@ export function Header() {
                 <li><Link href="/account" className="label text-ink" onClick={() => setDrawer(false)}>Account</Link></li>
                 <li><Link href="/wishlist" className="label text-ink" onClick={() => setDrawer(false)}>Wishlist</Link></li>
                 <li><Link href="/track" className="label text-ink" onClick={() => setDrawer(false)}>Track your order</Link></li>
+                {assistant && (
+                  <li>
+                    <button
+                      type="button"
+                      className="label flex items-center gap-2 text-ink"
+                      onClick={() => {
+                        setDrawer(false);
+                        openAssistant();
+                      }}
+                    >
+                      <Sparkles className="h-4 w-4 text-gold" strokeWidth={1.5} aria-hidden />
+                      Ask ZIVAN
+                    </button>
+                  </li>
+                )}
               </ul>
             </nav>
           </div>

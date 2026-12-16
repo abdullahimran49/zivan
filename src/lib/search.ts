@@ -21,7 +21,9 @@ export const SUGGEST_LIMIT = 6;
 export const PAGE_LIMIT = 60;
 
 /** Words that say nothing about which piece is wanted. */
-const FILLER = new Set(["a", "an", "the", "and", "or", "for", "of", "with", "in", "on", "to", "my", "her", "his", "me", "women", "womens", "woman", "ladies", "lady", "girls", "girl", "jewelry", "jewellery", "jewelery", "jewels", "zivan", "buy", "online", "price", "pakistan"]);
+const FILLER = new Set(["a", "an", "the", "and", "or", "for", "of", "with", "in", "on", "to", "my", "her", "his", "me", "women", "womens", "woman", "ladies", "lady", "girls", "girl", "jewelry", "jewellery", "jewelery", "jewels", "zivan", "buy", "online", "price", "pakistan",
+  // Roman Urdu grammar and asking words ("chandi ki anguthi dikhao"): they name no piece.
+  "ki", "ka", "ke", "ko", "se", "mein", "aur", "wala", "wali", "wale", "chahiye", "chaiye", "dikhao", "dikhaen", "dikhayein", "batao", "mujhe", "liye", "kuch", "koi", "hai", "hain"]);
 
 /**
  * Urdu-English spellings and shoppers' words, mapped to the words the catalog uses. A piece named in

@@ -39,6 +39,8 @@ jobs:
       # Test-only value for the throwaway CI database; production sets its own in Vercel.
       ORDER_LINK_SECRET: ci-only-not-a-secret-0123456789abcdef0123
       BETTER_AUTH_SECRET: ci-only-not-a-secret-staff-auth-0123456789ab
+      # The shopping assistant answers from a fixed script in CI (no model, no key).
+      ASSISTANT_PROVIDER: script
     steps:
       - uses: actions/checkout@v5
 

@@ -42,10 +42,11 @@ test("the WhatsApp confirmation's buttons confirm one order and cancel another",
   await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: "Thank you, Hina" })).toBeVisible();
 
-  // Confirm order: confirmed straight away (the order page is read again until it shows, as a slow
-  // browser can reload before the tap's write is visible).
-  expect((await tap(request, one.digits, sent.id, "Confirm order")).status()).toBe(200);
+  // Confirm order: confirmed straight away. The outbox file is written a moment before the message is
+  // saved as sent, and a tap on a message not yet saved is ignored; so tap again until it counts
+  // (a repeated tap changes nothing).
   await expect(async () => {
+    expect((await tap(request, one.digits, sent.id, "Confirm order")).status()).toBe(200);
     await page.reload();
     await expect(page.getByRole("heading", { level: 1, name: "Being prepared" })).toBeVisible({ timeout: 3_000 });
   }).toPass({ timeout: 30_000 });
@@ -56,8 +57,8 @@ test("the WhatsApp confirmation's buttons confirm one order and cancel another",
   const two = newNumber();
   await placeOrder(page, two.typed);
   const second = await latestWhatsApp(two.digits, "confirm", start);
-  expect((await tap(request, two.digits, second.id, "Cancel order")).status()).toBe(200);
   await expect(async () => {
+    expect((await tap(request, two.digits, second.id, "Cancel order")).status()).toBe(200);
     await page.reload();
     await expect(page.getByRole("heading", { level: 1, name: "This order is closed" })).toBeVisible({ timeout: 3_000 });
   }).toPass({ timeout: 30_000 });

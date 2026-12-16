@@ -13,6 +13,7 @@
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "test:e2e": "playwright test",
     "staff:owner": "tsx scripts/staff-owner.ts",
+    "assistant:eval": "tsx scripts/assistant-eval.ts",
     "postinstall": "prisma generate"
   },
   "dependencies": {

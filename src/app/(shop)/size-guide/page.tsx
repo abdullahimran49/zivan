@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { ContentPage } from "@/components/content/content-page";
 import { PrintSizerButton } from "@/components/content/print-sizer-button";
+import { CHAIN_LENGTHS, RING_SIZES } from "@/lib/size-guide";
 
 export const metadata: Metadata = {
   title: "Size guide",
@@ -8,21 +9,8 @@ export const metadata: Metadata = {
   alternates: { canonical: "/size-guide" },
 };
 
-/** US ring sizes we stock (D7), with inside diameter and circumference in millimetres. */
-const rings = [
-  { size: "6", diameter: 16.5, circumference: 51.9 },
-  { size: "7", diameter: 17.3, circumference: 54.4 },
-  { size: "8", diameter: 18.1, circumference: 57.0 },
-  { size: "9", diameter: 19.0, circumference: 59.5 },
-  { size: "10", diameter: 19.8, circumference: 62.1 },
-];
-
-const chains = [
-  { length: "40 cm (16 in)", sits: "At the base of the neck, like a choker" },
-  { length: "45 cm (18 in)", sits: "Just below the collarbone. The most popular length" },
-  { length: "50 cm (20 in)", sits: "A little below the collarbone" },
-  { length: "55 cm (22 in)", sits: "At the top of the chest, good for layering" },
-];
+const rings = RING_SIZES;
+const chains = CHAIN_LENGTHS;
 
 export default function SizeGuidePage() {
   return (

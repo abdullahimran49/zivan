@@ -61,3 +61,6 @@ next-env.d.ts
 /.e2e-mail/
 /.whatsapp-outbox/
 /.e2e-whatsapp/
+
+# Assistant evaluation reports (scripts/assistant-eval.ts): real model answers, kept local
+/assistant-eval-results/
