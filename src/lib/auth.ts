@@ -4,6 +4,7 @@ import { prismaAdapter } from "better-auth/adapters/prisma";
 import { nextCookies } from "better-auth/next-js";
 import { twoFactor } from "better-auth/plugins/two-factor";
 import { db } from "./db";
+import { siteUrl } from "./seo";
 
 /**
  * Staff sign-in: email + password, then a code from an authenticator app (TOTP) or a backup code.
@@ -19,7 +20,10 @@ if (process.env.NODE_ENV === "production" && process.env.NEXT_PHASE !== "phase-p
 
 export const auth = betterAuth({
   appName: "ZIVAN",
-  baseURL: process.env.BETTER_AUTH_URL ?? process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000",
+  // Falls back to the shop's address, which on Vercel is the production domain when nothing is set.
+  baseURL: process.env.BETTER_AUTH_URL ?? siteUrl(),
+  // A preview deployment answers on its own address; let staff sign in there too.
+  trustedOrigins: [process.env.VERCEL_URL, process.env.VERCEL_BRANCH_URL].filter(Boolean).map((host) => `https://${host}`),
   secret,
   basePath: "/api/auth",
   database: prismaAdapter(db, { provider: "postgresql" }),

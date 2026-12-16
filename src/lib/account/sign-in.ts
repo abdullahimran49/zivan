@@ -2,6 +2,7 @@ import "server-only";
 import { createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { db } from "@/lib/db";
 import { mailOutboxDir, sendEmail } from "@/lib/email/resend";
+import { siteUrl as shopUrl } from "@/lib/seo";
 import { ACCOUNT_RULES, safeNext } from "./rules";
 import { hashToken, startSession } from "./session";
 
@@ -30,7 +31,7 @@ const codeHash = (signInId: string, code: string) => createHmac("sha256", secret
  * the link must reach the server that issued the code (the end-to-end tests run on their own port).
  */
 export function siteUrl() {
-  return (process.env.BETTER_AUTH_URL ?? process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/$/, "");
+  return (process.env.BETTER_AUTH_URL ?? shopUrl()).replace(/\/$/, "");
 }
 
 /** Whether sign-in emails can go out here: Resend is set up, or emails are written to an outbox. */

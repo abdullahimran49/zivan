@@ -25,9 +25,9 @@ export const absoluteUrl = (path: string, env?: Env) => new URL(path, `${siteUrl
 /**
  * Only the production deployment is open to search engines. Preview and staging deployments (and
  * local development) keep every crawler out and mark every page noindex, so the shop never appears
- * twice in results.
+ * twice in results. SITE_NOINDEX=1 keeps production closed too, while the shop is a demo with sample pieces.
  */
-export const isIndexable = (env: Env = process.env) => env.VERCEL_ENV === "production";
+export const isIndexable = (env: Env = process.env) => env.VERCEL_ENV === "production" && env.SITE_NOINDEX !== "1";
 
 /** The shop's fixed pages, most important first. */
 export const STATIC_PATHS = ["/", "/silver", "/fashion", "/new", "/sets", "/gifts", "/journal", "/about", "/size-guide", "/care", "/shipping", "/returns", "/faq", "/contact", "/privacy", "/terms"] as const;
