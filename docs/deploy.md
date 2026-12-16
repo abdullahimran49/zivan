@@ -65,7 +65,7 @@ in at `/admin` and set up the authenticator app (every staff account must).
 | Product photos and videos | Sample pieces show drawn placeholders. **Uploading photos fails** until R2 is set up (`R2_*`, `NEXT_PUBLIC_MEDIA_URL`; videos also need the CORS rule in the runbook) |
 | Refund receipts | Need `R2_PRIVATE_BUCKET` |
 | WhatsApp (order confirmation, tracking, bag reminders, 9 pm summary) | Nothing is sent. Staff use the one-tap links, and the bag reminder box is hidden |
-| Shopper sign-in by email | Says sign-in is unavailable until Resend is set up (`RESEND_API_KEY`, `ACCOUNT_FROM_EMAIL`) |
+| Shopper sign-in by email | Says sign-in is unavailable until Resend (`RESEND_API_KEY`, `ACCOUNT_FROM_EMAIL`) or SMTP is set up. Resend without a verified domain delivers only to its own account's address; with no domain, use a Gmail app password (`SMTP_HOST=smtp.gmail.com`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`) |
 | Owners' 9 pm email | Not sent without Resend |
 | Error alerts | Off without `NEXT_PUBLIC_SENTRY_DSN` |
 | Courier booking | Staff type tracking numbers by hand (PostEx API not built: no public docs) |
