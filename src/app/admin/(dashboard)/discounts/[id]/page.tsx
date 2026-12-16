@@ -57,6 +57,7 @@ export default async function EditDiscountPage({ params, searchParams }: PagePro
                 scope: d.line ? `line:${d.line}` : d.collectionId ? `collection:${d.collectionId}` : "all",
                 minSubtotal: rupeesValue(d.minSubtotalMinor),
                 minQuantity: d.minQuantity ? String(d.minQuantity) : "",
+                maxDiscount: rupeesValue(d.maxDiscountMinor),
                 firstOrderOnly: d.firstOrderOnly,
                 oncePerCustomer: d.oncePerCustomer,
                 startsAt: toPkDateTime(d.startsAt),

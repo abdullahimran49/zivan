@@ -13,7 +13,7 @@ import { db } from "@/lib/db";
 import { discountsFor } from "@/lib/discount-offers";
 import { DISCOUNT_LIMITS, type ShopperDiscount } from "@/lib/discounts";
 import { CheckoutError, cleanLines, holdStock, orderToken, placeCodOrder, priceLines, totalsFor, type PricedLine } from "@/lib/orders";
-import { normaliseCity, normalisePkMobile } from "@/lib/pakistan";
+import { CITY_NOT_LISTED, isListedCity, normaliseCity, normalisePkMobile } from "@/lib/pakistan";
 import { getStoreSettings } from "@/lib/settings";
 import { shopperDelivery, type ShopperDelivery } from "@/lib/store-settings";
 import { deliverMessage } from "@/lib/whatsapp/messages";
@@ -175,6 +175,7 @@ export async function placeOrder(_prev: CheckoutState, form: FormData): Promise<
   const phone = normalisePkMobile(values.phone);
   if (!phone) fields.phone = "Enter a Pakistani mobile number, like 0300 1234567.";
   if (values.city.length < 2) fields.city = "Enter your city or town.";
+  else if (!isListedCity(values.city)) fields.city = CITY_NOT_LISTED;
   if (values.line1.length < 5) fields.line1 = "Enter your house number and street.";
   if (Object.keys(fields).length > 0) return { error: "Please check the highlighted fields.", fields, values };
 

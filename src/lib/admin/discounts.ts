@@ -40,6 +40,7 @@ const data = (input: DiscountInput) => ({
   line: input.line,
   collectionId: input.collectionId,
   minSubtotalMinor: input.minSubtotalMinor,
+  maxDiscountMinor: input.maxDiscountMinor,
   minQuantity: input.minQuantity,
   firstOrderOnly: input.firstOrderOnly,
   oncePerCustomer: input.oncePerCustomer,

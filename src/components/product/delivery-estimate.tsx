@@ -66,6 +66,8 @@ export function DeliveryEstimate({ priceMinor, delivery }: { priceMinor: number;
           // Left to the browser (React never writes it), so nothing typed before the script loads is lost.
           defaultValue=""
           onValue={remember}
+          // Only a guide: any town typed gets the standard terms.
+          strict={false}
           autoComplete="address-level2"
           placeholder="Your city, like Lahore"
           aria-describedby={`${id}-estimate`}

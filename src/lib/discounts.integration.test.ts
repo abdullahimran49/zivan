@@ -72,6 +72,7 @@ function input(over: Partial<DiscountInput> = {}): DiscountInput {
     line: null,
     collectionId: null,
     minSubtotalMinor: null,
+    maxDiscountMinor: null,
     minQuantity: null,
     firstOrderOnly: false,
     oncePerCustomer: false,

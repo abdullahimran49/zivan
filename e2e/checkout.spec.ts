@@ -120,6 +120,10 @@ test.describe("Checkout", () => {
     await page.getByLabel("Full name").fill("Test Shopper");
     await page.getByLabel("Mobile number").fill("12345");
     await page.getByLabel("House number and street").fill("House 12, Street 4");
+    // A city that is not on the list is refused, with the reason by the box.
+    await page.getByLabel("City or town").fill("Lahorre");
+    await place.click();
+    await expect(page.getByText("Choose your city from the list.").first()).toBeVisible();
     await page.getByLabel("City or town").fill("lahore");
     await place.click();
     // The name was the first refusal; once it is accepted, the second answer has arrived.

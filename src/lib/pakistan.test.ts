@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cities, formatPkMobile, matchCities, normaliseCity, normalisePkMobile, orderCode } from "./pakistan";
+import { cities, formatPkMobile, isListedCity, matchCities, normaliseCity, normalisePkMobile, orderCode } from "./pakistan";
 import { CITY_ALIASES, MAJOR_CITIES } from "./pakistan-cities";
 
 describe("normalisePkMobile", () => {
@@ -80,5 +80,15 @@ describe("city list", () => {
     expect(matchCities("D.G. Khan")[0]).toBe("Dera Ghazi Khan");
     expect(matchCities("takht i")).toContain("Takht-i-Bahi");
     expect(matchCities("LAH")[0]).toBe("Lahore");
+  });
+});
+
+describe("isListedCity", () => {
+  it("knows listed cities however they are typed, and nothing else", () => {
+    expect(isListedCity("karachi")).toBe(true);
+    expect(isListedCity("D.G. Khan")).toBe(true);
+    expect(isListedCity("Karachii")).toBe(false);
+    expect(isListedCity("")).toBe(false);
+    expect(isListedCity("constructor")).toBe(false);
   });
 });

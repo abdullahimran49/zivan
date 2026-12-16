@@ -70,8 +70,13 @@ describe("readDiscountForm", () => {
   });
 
   it("reads rupees and set sizes", () => {
-    const r = readDiscountForm(form({ ...base, kind: "FIXED_AMOUNT", value: "Rs 1,500", minSubtotal: "5000" }));
-    expect("input" in r && r.input).toMatchObject({ value: 150000, minSubtotalMinor: 500000 });
+    const r = readDiscountForm(form({ ...base, kind: "FIXED_AMOUNT", value: "Rs 1,500", minSubtotal: "5000", maxDiscount: "5000" }));
+    // A cap typed on rupees off (the box is hidden then) is not kept.
+    expect("input" in r && r.input).toMatchObject({ value: 150000, minSubtotalMinor: 500000, maxDiscountMinor: null });
+    const capped = readDiscountForm(form({ ...base, maxDiscount: "Rs 5,000" }));
+    expect("input" in capped && capped.input.maxDiscountMinor).toBe(500000);
+    const blank = readDiscountForm(form({ ...base, maxDiscount: "" }));
+    expect("input" in blank && blank.input.maxDiscountMinor).toBeNull();
     const set = readDiscountForm(form({ ...base, kind: "BUNDLE", value: "20", minQuantity: "3" }));
     expect("input" in set && set.input).toMatchObject({ kind: "BUNDLE", value: 2000, minQuantity: 3 });
   });

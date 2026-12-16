@@ -16,6 +16,8 @@ export type EditableDiscount = {
   scope: string;
   minSubtotal: string;
   minQuantity: string;
+  /** The cap on a percentage, in rupees as typed; "" for none. */
+  maxDiscount: string;
   firstOrderOnly: boolean;
   oncePerCustomer: boolean;
   startsAt: string;
@@ -133,6 +135,17 @@ export function DiscountEditor({ discount, collections, notice }: { discount?: E
         )}
         {kind === "FIXED_AMOUNT" && (
           <TextField label="Amount off (Rs)" name="value" inputMode="decimal" defaultValue={discount?.kind === kind ? discount.value : ""} error={f.value} hint="Taken off the pieces it covers." autoComplete="off" />
+        )}
+        {(kind === "PERCENT" || kind === "BUNDLE") && (
+          <TextField
+            label="Most it takes off (Rs, optional)"
+            name="maxDiscount"
+            inputMode="decimal"
+            defaultValue={discount?.maxDiscount}
+            error={f.maxDiscountMinor}
+            hint="A cap, like 5000: 20% off a Rs 40,000 order then saves Rs 5,000, not Rs 8,000. Blank for no cap."
+            autoComplete="off"
+          />
         )}
         {kind === "BUNDLE" && (
           <TextField label="Pieces in the set" name="minQuantity" inputMode="numeric" defaultValue={discount?.minQuantity} error={f.minQuantity} hint="Like 3 for any 3 pieces." autoComplete="off" />

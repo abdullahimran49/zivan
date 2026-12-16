@@ -24,6 +24,7 @@ const select = {
   line: true,
   collectionId: true,
   minSubtotalMinor: true,
+  maxDiscountMinor: true,
   minQuantity: true,
   firstOrderOnly: true,
   oncePerCustomer: true,
@@ -66,6 +67,7 @@ const toShopper = async (tx: Tx | typeof db, d: Row, lines: PricedLine[]): Promi
   value: d.value,
   minSubtotalMinor: d.minSubtotalMinor,
   minQuantity: d.minQuantity,
+  maxDiscountMinor: d.maxDiscountMinor,
   covers: await covers(tx, d, lines),
 });
 
@@ -121,6 +123,7 @@ export type SaleNote = {
   value: number;
   minQuantity: number | null;
   minSubtotalMinor: number | null;
+  maxDiscountMinor: number | null;
   startsAt: number | null;
   endsAt: number | null;
   line: "SILVER" | "FASHION" | null;
@@ -151,6 +154,7 @@ export async function getAutomaticSales(): Promise<SaleNote[]> {
     value: d.value,
     minQuantity: d.minQuantity,
     minSubtotalMinor: d.minSubtotalMinor,
+    maxDiscountMinor: d.maxDiscountMinor,
     startsAt: d.startsAt?.getTime() ?? null,
     endsAt: d.endsAt?.getTime() ?? null,
     line: d.line,

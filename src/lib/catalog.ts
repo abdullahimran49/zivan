@@ -18,6 +18,7 @@ import {
   type CatalogReview,
   type Line,
 } from "./catalog-types";
+import { priceBandOf, type MenuCollection } from "./menu";
 import { isCollectionSlug, matchesRule, MAX_PIECES, MENU_LIMIT, parseRule, type CollectionRule } from "./collections";
 import { GIFT_EDITS, giftEdit, isCollectionEdit, piecesInBand } from "./gifts";
 import { buildIndex, PAGE_LIMIT, popularSearches, searchIndex, SUGGEST_LIMIT, type SearchDoc, type SearchSuggestion } from "./search";
@@ -178,7 +179,6 @@ export async function getCollectionSlugs() {
   return (await db.collection.findMany({ select: { slug: true }, orderBy: { sortOrder: "asc" } })).map((c) => c.slug);
 }
 
-export type MenuCollection = { name: string; slug: string };
 
 /** Featured collections per line, in the order staff set, leaving out any with nothing live in them. */
 export async function getMenuCollections(): Promise<Record<Line, MenuCollection[]>> {
@@ -203,7 +203,9 @@ export async function getMenuCollections(): Promise<Record<Line, MenuCollection[
       if (c.line && fromLine(c.line) !== line) continue;
       // A collection for one line shows there if it has any live piece; one for both lines shows
       // under each line it has pieces from.
-      if ((c.line ? lines.size > 0 : lines.has(line)) && menu[line].length < MENU_LIMIT) menu[line].push({ name: c.name, slug: c.slug });
+      if (!(c.line ? lines.size > 0 : lines.has(line)) || menu[line].length >= MENU_LIMIT) continue;
+      const priceMinor = rule ? priceBandOf(rule) : null;
+      menu[line].push(priceMinor == null ? { name: c.name, slug: c.slug } : { name: c.name, slug: c.slug, priceMinor });
     }
   }
   return menu;
