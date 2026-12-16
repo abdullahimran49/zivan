@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { MessageCircle } from "lucide-react";
 import { WishlistButton } from "@/components/wishlist/wishlist-button";
@@ -12,14 +13,20 @@ import { formatPKR } from "@/lib/money";
 
 type Props = {
   product: Pick<CatalogProduct, "id" | "slug" | "name" | "line" | "category" | "shape" | "priceMinor" | "stock" | "sizes" | "variants" | "photos">;
+  /**
+   * WhatsApp chat links to the shop with this piece's name and address typed in: to order it, and
+   * (when sold out) to ask for it back. Null until the shop's number is saved.
+   */
+  whatsapp: { order: string; notify: string } | null;
 };
 
 /**
- * Size choice, Add to bag, wishlist and WhatsApp ordering. On mobile a slim bar with the price
+ * Size choice, Add to bag, Buy now (straight to checkout), wishlist and WhatsApp ordering. On mobile a slim bar with the price
  * and Add to bag stays at the bottom once the main button scrolls out of view.
  * The bag lives in the browser; stock is held only once checkout starts.
  */
-export function PurchasePanel({ product }: Props) {
+export function PurchasePanel({ product, whatsapp }: Props) {
+  const router = useRouter();
   const { name, priceMinor, stock, sizes } = product;
   const [size, setSize] = useState<string | null>(null);
   const [error, setError] = useState(false);
@@ -51,18 +58,28 @@ export function PurchasePanel({ product }: Props) {
     };
   }, []);
 
-  const add = () => {
+  /**
+   * Puts the chosen piece in the bag. With `once`, a piece (in this size) already in the bag is
+   * left as it is. Returns "added", "present" (left as it was), "full" (already as many as can be
+   * sold) or null when a size must be chosen first.
+   */
+  const putInBag = (once = false): "added" | "present" | "full" | null => {
     if (sizes && !size) {
       setError(true);
       document.getElementById("size-options")?.focus();
-      return;
+      return null;
     }
     setError(false);
     const variant = sizes ? product.variants.find((v) => v.label === size) : product.variants.find((v) => v.stock > 0);
-    if (!variant) return;
+    if (!variant) return null;
 
     let added = false;
+    let present = false;
     updateBag((bag) => {
+      if (once && bag.lines.some((l) => l.variantId === variant.id)) {
+        present = true;
+        return bag;
+      }
       const before = itemCount(bag);
       const next = addToBag(
         bag,
@@ -85,13 +102,25 @@ export function PurchasePanel({ product }: Props) {
       added = itemCount(next) > before;
       return next;
     });
+    if (present) return "present";
     if (added) {
       track("add_to_cart", { productId: product.id });
-      // The slide-out bag, with the piece at its top and the way to checkout.
-      openBagDrawer(`${name}${size ? `, size ${size},` : ""}`);
+      setStatus("");
+      return "added";
     }
-    // Added: the slide-out bag says so (once, not here as well). Otherwise say why nothing changed.
-    setStatus(added ? "" : `You already have the most we can sell of this piece (${Math.min(variant.stock, MAX_PER_LINE)}) in your bag.`);
+    setStatus(`You already have the most we can sell of this piece (${Math.min(variant.stock, MAX_PER_LINE)}) in your bag.`);
+    return "full";
+  };
+
+  const add = () => {
+    // Added: the slide-out bag opens with the piece at its top (and says so, once). Otherwise the
+    // status line below says why nothing changed.
+    if (putInBag() === "added") openBagDrawer(`${name}${size ? `, size ${size},` : ""}`);
+  };
+
+  /** Into the bag (unless it is already there) and straight to checkout, with the rest of the bag. */
+  const buyNow = () => {
+    if (putInBag(true) !== null) router.push("/checkout");
   };
 
   return (
@@ -155,17 +184,34 @@ export function PurchasePanel({ product }: Props) {
         <WishlistButton productId={product.id} name={name} className="h-13 w-13 shrink-0 border border-line hover:border-ink" iconClassName="h-5 w-5" />
       </div>
 
+      {!soldOut && (
+        <button
+          type="button"
+          onClick={buyNow}
+          className="label flex min-h-12 w-full items-center justify-center border border-ink text-ink transition-colors hover:bg-ink hover:text-paper"
+        >
+          Buy now
+        </button>
+      )}
+
       {soldOut ? (
-        <Link href="/contact" className="label flex min-h-12 items-center justify-center border border-ink text-ink transition-colors hover:bg-ink hover:text-paper">
-          Tell me when it is back
-        </Link>
-      ) : (
-        /* Points to the WhatsApp number with the product name prefilled once the client confirms it. */
-        <Link href="/contact" className="label flex min-h-12 items-center justify-center gap-2 border border-line text-ink transition-colors hover:border-ink">
+        whatsapp ? (
+          <a href={whatsapp.notify} target="_blank" rel="noreferrer" className="label flex min-h-12 items-center justify-center border border-ink text-ink transition-colors hover:bg-ink hover:text-paper">
+            Tell me when it is back
+            <span className="sr-only"> (opens WhatsApp)</span>
+          </a>
+        ) : (
+          <Link href="/contact" className="label flex min-h-12 items-center justify-center border border-ink text-ink transition-colors hover:bg-ink hover:text-paper">
+            Tell me when it is back
+          </Link>
+        )
+      ) : whatsapp ? (
+        <a href={whatsapp.order} target="_blank" rel="noreferrer" className="label flex min-h-12 items-center justify-center gap-2 text-ink underline-offset-4 hover:underline">
           <MessageCircle className="h-4 w-4" strokeWidth={1.25} aria-hidden />
           Order on WhatsApp
-        </Link>
-      )}
+          <span className="sr-only"> (opens WhatsApp)</span>
+        </a>
+      ) : null}
 
       <div role="status" className={status ? "flex items-center justify-between gap-4 border border-line bg-ivory px-4 py-3 text-sm text-ink" : "sr-only"}>
         <p>{status}</p>

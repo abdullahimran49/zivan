@@ -5,7 +5,7 @@ import { homeSchema, LIMITS, type HomeContent } from "@/lib/homepage";
  * that need the database (the chosen collections exist, nobody saved in between).
  *
  * Field names: message0-2; eyebrow, headline, emphasis, intro; primaryLabel/Href, secondaryLabel/Href;
- * photoKey, photoWidth, photoHeight, photoAlt; row0-3 Collection, Eyebrow, Title.
+ * photoKey, photoWidth, photoHeight, photoAlt; videoKey, videoWidth, videoHeight; row0-3 Collection, Eyebrow, Title.
  */
 
 export type HomeFields = Record<string, string>;
@@ -29,6 +29,7 @@ export function readHomeForm(form: FormData): { input: HomeContent } | { fields:
   const secondaryLabel = line(form, "secondaryLabel");
   const secondaryHref = line(form, "secondaryHref");
   const photoKey = line(form, "photoKey");
+  const videoKey = line(form, "videoKey");
 
   const rows: { collection: string; eyebrow: string; title: string }[] = [];
   const rowIndex: number[] = []; // which form row each kept row came from, for error messages
@@ -51,6 +52,7 @@ export function readHomeForm(form: FormData): { input: HomeContent } | { fields:
       photo: photoKey
         ? { key: photoKey, width: int(line(form, "photoWidth")), height: int(line(form, "photoHeight")), alt: line(form, "photoAlt") }
         : null,
+      video: videoKey ? { key: videoKey, width: int(line(form, "videoWidth")), height: int(line(form, "videoHeight")) } : null,
     },
     rows,
   };
@@ -61,7 +63,8 @@ export function readHomeForm(form: FormData): { input: HomeContent } | { fields:
   const fields: HomeFields = {};
   for (const issue of parsed.error.issues) {
     const name = fieldName(issue.path, messageIndex, rowIndex);
-    fields[name] ??= name.startsWith("photo") && name !== "photoAlt" ? "Upload the photo again." : tidy(issue.message);
+    fields[name] ??=
+      name.startsWith("photo") && name !== "photoAlt" ? "Upload the photo again." : name === "videoKey" && issue.path.length > 2 ? "Upload the video again." : tidy(issue.message);
   }
   return { fields };
 }
@@ -74,6 +77,7 @@ function fieldName(path: PropertyKey[], messageIndex: number[], rowIndex: number
   if (top === "hero") {
     if ((a === "primary" || a === "secondary" || a === "photo") && b) return `${a}${cap(b)}`;
     if (a === "photo") return "photoAlt";
+    if (a === "video") return "videoKey";
     return a ?? "headline";
   }
   return String(c ?? top);

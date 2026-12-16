@@ -251,6 +251,10 @@ export async function customerDataExport(staff: Staff, id: string) {
   });
   const emails = [customer.email, ...accounts.map((a) => a.email)].filter((e): e is string => Boolean(e));
   const newsletter = emails.length ? await db.newsletterSignup.findMany({ where: { email: { in: emails } }, select: { email: true, source: true, createdAt: true } }) : [];
+  // Checkouts saved for a WhatsApp bag reminder (with the shopper's consent), under this number.
+  const bagReminders = customer.phone
+    ? await db.abandonedCheckout.findMany({ where: { phone: customer.phone }, select: { firstName: true, lines: true, status: true, consentAt: true, remindedAt: true } })
+    : [];
   await db.auditLog.create({ data: { staffId: staff.id, action: "customer.dataExport", entity: "Customer", entityId: id } });
   return {
     exportedAt: new Date().toISOString(),
@@ -261,6 +265,7 @@ export async function customerDataExport(staff: Staff, id: string) {
       reviews: customer.reviews.map((r) => ({ piece: r.product.name, rating: r.rating, title: r.title, body: r.body, createdAt: r.createdAt })),
       accounts: accounts.map((a) => ({ ...a, wishlist: a.wishlist.map((w) => ({ piece: w.product.name, addedAt: w.createdAt })) })),
       newsletter,
+      bagReminders,
     },
   };
 }
@@ -296,6 +301,8 @@ export async function eraseCustomer(staff: Staff, id: string, confirm: string) {
     const accountEmails = accountIds.length ? (await tx.shopperAccount.findMany({ where: { id: { in: accountIds } }, select: { email: true } })).map((a) => a.email) : [];
     const emails = [row.email, ...accountEmails].filter((e): e is string => Boolean(e));
     if (emails.length) await tx.newsletterSignup.deleteMany({ where: { email: { in: emails } } });
+    // Checkouts saved for a WhatsApp bag reminder under this number.
+    await tx.abandonedCheckout.deleteMany({ where: { phone: row.phone } });
     if (accountIds.length) {
       await tx.order.updateMany({ where: { accountId: { in: accountIds } }, data: { accountId: null } });
       await tx.shopperAccount.deleteMany({ where: { id: { in: accountIds } } });

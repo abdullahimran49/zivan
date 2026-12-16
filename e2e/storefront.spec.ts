@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { attachScreenshot, expectAccessible, isMobile, watchConsole } from "./helpers";
+import { activate, attachScreenshot, demoPieceNames, expectAccessible, isMobile, pickSize, watchConsole } from "./helpers";
 
 test.describe("Home", () => {
   test("renders, is accessible and logs no errors", async ({ page }, testInfo) => {
@@ -49,7 +49,7 @@ test.describe("Listing", () => {
     const errors = watchConsole(page);
     await page.goto("/silver");
     await expect(page.getByRole("heading", { level: 1, name: "Silver Jewelry" })).toBeVisible();
-    await expect(page.getByText("8 pieces")).toBeVisible();
+    await expect.poll(async () => (await demoPieceNames(page)).length).toBe(8);
     // Product photos fill their 4:5 frame (regression: the placeholder once collapsed to its drawing's height).
     const photo = page.getByRole("img", { name: "Halo Band Ring, product photo" });
     const [frame, image] = await Promise.all([photo.locator("..").boundingBox(), photo.boundingBox()]);
@@ -99,11 +99,11 @@ test.describe("Listing", () => {
     await expect(page).toHaveURL(/\/fashion\?metal=brass$/);
     await page.getByRole("button", { name: "Clear all" }).click();
     await expect(page).toHaveURL(/\/fashion$/);
-    await expect(page.getByText("8 pieces", { exact: true })).toBeVisible();
+    await expect.poll(async () => (await demoPieceNames(page)).length).toBe(8);
 
     // Values the listing does not have are ignored, not trusted.
     await page.goto("/fashion?metal=%3Cscript%3E&size=99");
-    await expect(page.getByText("8 pieces", { exact: true })).toBeVisible();
+    await expect.poll(async () => (await demoPieceNames(page)).length).toBe(8);
     await expect(page.getByRole("list", { name: "Filters on" })).toHaveCount(0);
   });
 
@@ -150,21 +150,23 @@ test.describe("Product", () => {
     // Rating and reviews are read from the seeded database, not hard-coded.
     expect(jsonLd.aggregateRating).toMatchObject({ ratingValue: 4.8, reviewCount: 23 });
     await expect(page.getByRole("heading", { name: "4.8 out of 5" })).toBeVisible();
-    // The 6 newest in full; the other 17 open with "More reviews", which needs no script.
+    // The 6 newest in full; the next 14 open with "More reviews", which needs no script. All 23 count
+    // towards the rating; the page lists the 20 newest, so phones are not slowed by long review lists.
     await expect(page.getByRole("list", { name: "Latest reviews" }).getByRole("listitem")).toHaveCount(6);
-    await page.getByText("More reviews (17)").click();
-    await expect(page.getByRole("list", { name: "More reviews" }).getByRole("listitem")).toHaveCount(17);
+    await page.getByText("More reviews (14)").click();
+    await expect(page.getByRole("list", { name: "More reviews" }).getByRole("listitem")).toHaveCount(14);
+    await expect(page.getByText("Showing the 20 newest of 23 reviews.", { exact: false })).toBeVisible();
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /\/silver\/rings\/halo-band-ring$/);
     await expectAccessible(page);
     await attachScreenshot(page, testInfo, "product");
     expect(errors).toEqual([]);
   });
 
-  test("opens a photo full screen, zooms in, moves between photos and gives focus back", async ({ page }, testInfo) => {
+  test("opens a photo full screen, zooms in, moves between photos and gives focus back", async ({ page, browserName }, testInfo) => {
     const errors = watchConsole(page);
     await page.goto("/silver/rings/halo-band-ring");
     const first = page.getByRole("button", { name: /^Zoom in: .*photo 1 of 4$/ });
-    await first.click();
+    await activate(first, browserName);
     const zoom = page.getByRole("dialog");
     await expect(zoom).toHaveAccessibleName("Halo Band Ring, photo 1 of 4");
     await expect(zoom.getByText("Photo 1 of 4")).toBeVisible();
@@ -241,22 +243,76 @@ test.describe("Product", () => {
     await expect(page.getByText("Choose a ring size to continue.")).toBeVisible();
     const sizes = page.getByRole("group", { name: /Ring size/ });
     await expect(sizes.getByRole("radio", { name: "10, sold out" })).toBeDisabled();
-    await sizes.getByRole("radio", { name: "8", exact: true }).check({ force: true });
+    await pickSize(sizes, "8");
     await expect(sizes).toHaveAccessibleName("Ring size: 8");
     await add.click();
     await expect(page.getByRole("status").filter({ hasText: "added" })).toContainText("Halo Band Ring, size 8, added to your bag.");
     await expect(page.getByRole("link", { name: "Bag, 1 item" })).toBeVisible();
   });
 
+  test("Complete the look suggests other categories of the line, never repeated below", async ({ page }, testInfo) => {
+    await page.goto("/fashion/earrings/zara-hoops");
+    const look = page.locator("section", { has: page.getByRole("heading", { level: 2, name: "Wear it with" }) });
+    await expect(look.getByText("Complete the look")).toBeVisible();
+    const hrefs = async (section: typeof look) =>
+      [...new Set(await section.locator("a[href]").evaluateAll((as) => as.map((a) => a.getAttribute("href")!)))].filter((h) => /^\/(silver|fashion)\/[^/]+\/[^/]+$/.test(h));
+    const lookPieces = await hrefs(look);
+    expect(lookPieces.length).toBeGreaterThanOrEqual(2);
+    const categories = lookPieces.map((h) => h.split("/")[2]);
+    expect(lookPieces.every((h) => h.startsWith("/fashion/"))).toBe(true);
+    expect(categories).not.toContain("earrings");
+    expect(new Set(categories).size).toBe(categories.length); // one per category
+
+    const more = page.locator("section", { has: page.getByRole("heading", { level: 2, name: "More to discover" }) });
+    const morePieces = await hrefs(more);
+    expect(morePieces.filter((h) => lookPieces.includes(h))).toEqual([]);
+    await look.scrollIntoViewIfNeeded();
+    await expectAccessible(page);
+    await attachScreenshot(page, testInfo, "product-complete-the-look");
+  });
+
   test("sold-out pieces cannot be added", async ({ page }) => {
     await page.goto("/silver/anklets/mahi-anklet");
     await expect(page.getByRole("button", { name: "Sold out" })).toBeDisabled();
-    await expect(page.getByRole("link", { name: "Tell me when it is back" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Buy now" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: /^Tell me when it is back/ })).toBeVisible();
   });
 
-  test("unknown products show the branded 404 page", async ({ page }) => {
+  test("Buy now asks for a size, then goes straight to checkout with the piece, once", async ({ page }, testInfo) => {
+    const errors = watchConsole(page);
+    // Each project buys its own size: checkout holds stock, and each size has only 3 in the demo catalog.
+    const size = ["6", "7", "8", "9"][["mobile", "desktop", "mobile-safari", "desktop-safari"].indexOf(testInfo.project.name)] ?? "6";
+    await page.goto("/silver/rings/halo-band-ring");
+    const buy = page.getByRole("button", { name: "Buy now" });
+    await buy.click();
+    await expect(page.getByText("Choose a ring size to continue.")).toBeVisible();
+    await expect(page).toHaveURL(/\/halo-band-ring$/);
+    await expectAccessible(page);
+    await attachScreenshot(page, testInfo, "product-buy-now");
+
+    await pickSize(page.getByRole("group", { name: /Ring size/ }), size);
+    await buy.click();
+    await expect(page).toHaveURL(/\/checkout$/);
+    await expect(page.getByRole("dialog", { name: /^Your bag/ })).toBeHidden(); // no slide-out bag on the way
+    const summary = page.getByRole("complementary", { name: "Order summary" });
+    await expect(summary.getByText("Halo Band Ring")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Bag, 1 item" })).toBeVisible();
+
+    // Back and Buy now again: the piece is already in the bag, so it is not added twice.
+    await page.goBack();
+    await pickSize(page.getByRole("group", { name: /Ring size/ }), size);
+    await buy.click();
+    await expect(page).toHaveURL(/\/checkout$/);
+    await expect(page.getByRole("link", { name: "Bag, 1 item" })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test("unknown products show the branded 404 page, kept out of search results", async ({ page }) => {
     await page.goto("/silver/rings/not-a-real-piece");
     await expect(page.getByRole("heading", { name: "This piece has moved on" })).toBeVisible();
+    // The page streams, so its status is 200 (a new piece must render without a rebuild, so unknown
+    // addresses cannot be refused up front). Next.js marks it noindex instead: no soft 404 in results.
+    await expect(page.locator('meta[name="robots"][content="noindex"]').first()).toBeAttached();
   });
 
   test("a real product under the wrong line or category is not found", async ({ page }) => {

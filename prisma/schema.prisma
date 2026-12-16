@@ -72,6 +72,14 @@ model Product {
   seoTitle       String?
   seoDescription String?
 
+  // One optional short video for the gallery (src/lib/media/videos.ts): the file is <videoKey>.mp4,
+  // its poster frame <videoKey>-480/-960/-1600.webp like a photo. Kept apart from Media, so it never
+  // counts as a photo.
+  videoKey    String?
+  videoAlt    String  @default("")
+  videoWidth  Int?
+  videoHeight Int?
+
   variants    Variant[]
   media       Media[]
   collections CollectionProduct[]
@@ -918,4 +926,26 @@ model CourierPayout {
 
   @@unique([courier, reference])
   @@index([receivedAt])
+}
+
+/// A checkout the shopper left, saved only when they ticked "Remind me on WhatsApp" (Meta requires
+/// opt-in for such messages). One reminder at most; rows are deleted after a week
+/// (src/lib/abandoned-cart.ts). Lines are variant ids and quantities only: prices are worked out again.
+model AbandonedCheckout {
+  id         String    @id @default(cuid())
+  cartId     String    @unique
+  /// The shopper's mobile (+92…), given with their consent at checkout.
+  phone      String
+  firstName  String    @default("")
+  lines      Json
+  /// PENDING, SENDING (claimed by the job), REMINDED, CONVERTED (they ordered), FAILED.
+  status     String    @default("PENDING")
+  attempts   Int       @default(0)
+  consentAt  DateTime
+  remindedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([status, updatedAt])
+  @@index([phone])
 }

@@ -8,13 +8,15 @@ import { photoUrl } from "@/lib/media/url";
 import { Notice, buttonClass } from "./form";
 import { shrinkImage as shrink } from "./shrink-image";
 
-type Photo = { id: string; key: string; alt: string; isWorn: boolean };
+/** `small`: shorter side under PHOTO_QUALITY.goodEdge (worked out on the server). */
+type Photo = { id: string; key: string; alt: string; isWorn: boolean; small?: boolean };
 
 export function PhotoManager({ productId, productName, photos, readOnly }: { productId: string; productName: string; photos: Photo[]; readOnly: boolean }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [progress, setProgress] = useState<string>("");
   const [errors, setErrors] = useState<string[]>([]);
+  const [warnings, setWarnings] = useState<string[]>([]);
   const [busy, startBusy] = useTransition();
   const inputId = useId();
 
@@ -23,6 +25,7 @@ export function PhotoManager({ productId, productName, photos, readOnly }: { pro
     const list = [...files];
     startBusy(async () => {
       const problems: string[] = [];
+      const notes: string[] = [];
       for (const [i, file] of list.entries()) {
         setProgress(`Uploading ${i + 1} of ${list.length}…`);
         try {
@@ -31,11 +34,13 @@ export function PhotoManager({ productId, productName, photos, readOnly }: { pro
           form.set("photo", blob, file.name.replace(/\.\w+$/, "") + ".jpg");
           const result = await uploadPhotoAction(productId, form);
           if (result.error) problems.push(`${file.name}: ${result.error}`);
+          for (const w of result.warnings ?? []) notes.push(`${file.name}: added. ${w}`);
         } catch (error) {
           problems.push(error instanceof Error && error.message.includes(":") ? error.message : `${file.name}: the upload did not finish. Check your connection and try again.`);
         }
       }
       setErrors(problems);
+      setWarnings(notes);
       setProgress(problems.length === list.length ? "" : `${list.length - problems.length} uploaded.`);
       if (input.current) input.current.value = "";
       router.refresh();
@@ -58,6 +63,16 @@ export function PhotoManager({ productId, productName, photos, readOnly }: { pro
           </Notice>
         )}
         {progress && <p role="status" className="text-sm text-stone">{progress}</p>}
+        {warnings.length > 0 && (
+          <div className="border border-line bg-ivory px-4 py-3 text-sm text-ink">
+            <p className="font-medium">Worth replacing</p>
+            <ul className="mt-1 space-y-1">
+              {warnings.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
 
       {photos.length === 0 && <p className="mt-4 text-sm text-stone">No photos yet.</p>}
@@ -118,6 +133,7 @@ function PhotoItem({ photo, index, count, productName, readOnly }: { photo: Phot
         <label htmlFor={altId} className="block text-xs text-stone">
           Photo {index + 1}{index === 0 ? " (shown in listings)" : ""}: describe it
         </label>
+        {photo.small && <p className="text-xs text-alert">Small photo: it may look soft on large screens. A larger one is better.</p>}
         <input
           id={altId}
           value={alt}

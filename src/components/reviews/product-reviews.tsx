@@ -1,19 +1,31 @@
-import { Star } from "lucide-react";
 import type { CatalogReview } from "@/lib/catalog-types";
 import { photoSrcSet, photoUrl } from "@/lib/media/url";
 import { ratingText } from "@/lib/reviews/rules";
 
 const longDate = new Intl.DateTimeFormat("en-PK", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Karachi" });
 
-/** Five stars, filled to the rating. Read out as "4.5 out of 5 stars". */
+/** One five-point star, 20 units wide, as path data; repeated 24 units apart for each star in a rating. */
+const STAR = (x: number) => `M${x + 12} 2.5l2.8 6.1 6.6.7-4.9 4.5 1.4 6.5L${x + 12} 17l-5.9 3.3 1.4-6.5-4.9-4.5 6.6-.7z`;
+
+/**
+ * A star rating, rounded to whole stars and read out as "4.5 out of 5 stars". One small SVG with two paths (filled and empty stars):
+ * a product page lists many reviews, and five separate icon SVGs each made the page far heavier.
+ */
 export function Stars({ rating, size = "sm" }: { rating: number; size?: "sm" | "md" }) {
-  const box = size === "md" ? "h-4 w-4" : "h-3.5 w-3.5";
+  const filled = Math.max(0, Math.min(5, Math.round(rating)));
+  const stars = [0, 1, 2, 3, 4].map((i) => STAR(i * 24));
   return (
-    <span className="flex" role="img" aria-label={ratingText(Number(rating.toFixed(1)))}>
-      {[1, 2, 3, 4, 5].map((n) => (
-        <Star key={n} className={`${box} ${n <= Math.round(rating) ? "fill-ink text-ink" : "text-line"}`} strokeWidth={1.25} aria-hidden />
-      ))}
-    </span>
+    <svg
+      role="img"
+      aria-label={ratingText(Number(rating.toFixed(1)))}
+      viewBox="0 0 120 24"
+      className={size === "md" ? "h-4 w-20" : "h-3.5 w-[4.375rem]"}
+      strokeWidth={1.4}
+      strokeLinejoin="round"
+    >
+      {filled > 0 && <path d={stars.slice(0, filled).join("")} className="fill-ink stroke-ink" />}
+      {filled < 5 && <path d={stars.slice(filled).join("")} className="fill-none stroke-line" />}
+    </svg>
   );
 }
 
@@ -87,6 +99,11 @@ export function ProductReviews({ rating, count, stars, reviews, shown }: { ratin
                   <ReviewItem key={r.id} review={r} />
                 ))}
               </ul>
+              {count > reviews.length && (
+                <p className="mt-4 text-xs text-stone">
+                  Showing the {reviews.length} newest of {count} reviews. Every review counts towards the rating above.
+                </p>
+              )}
             </details>
           )}
         </div>

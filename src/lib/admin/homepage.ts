@@ -1,7 +1,7 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
-import { defaultHome, HOME_DRAFT_KEY, HOME_PUBLISHED_KEY, parseHome, photoKeys, type HomeContent } from "@/lib/homepage";
+import { defaultHome, HOME_DRAFT_KEY, HOME_PUBLISHED_KEY, mediaKeys, parseHome, type HomeContent } from "@/lib/homepage";
 import { audit } from "@/lib/staff/audit";
 import type { Staff } from "@/lib/staff/session";
 import type { HomeFields } from "./home-input";
@@ -66,10 +66,10 @@ async function checkRows(tx: Tx, content: HomeContent) {
   if (missing) throw new HomeError(`The collection "${missing}" no longer exists. Choose another for that row.`, { rows: "Choose collections that exist." });
 }
 
-/** Photo files the old versions used that neither the new draft nor the published page uses. */
+/** Photo and video files the old versions used that neither the new draft nor the published page uses. */
 const unused = (before: (HomeContent | null)[], after: (HomeContent | null)[]) => {
-  const kept = new Set(after.flatMap(photoKeys));
-  return [...new Set(before.flatMap(photoKeys))].filter((k) => !kept.has(k));
+  const kept = new Set(after.flatMap(mediaKeys));
+  return [...new Set(before.flatMap(mediaKeys))].filter((k) => !kept.has(k));
 };
 
 /** What the editor needs: the draft (or the live page to start from), versions and who published last. */

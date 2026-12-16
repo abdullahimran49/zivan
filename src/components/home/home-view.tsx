@@ -7,6 +7,7 @@ import { ButtonLink } from "@/components/ui/button-link";
 import { SectionHeading } from "@/components/ui/section-heading";
 import { JewelPlaceholder } from "@/components/ui/jewel-placeholder";
 import { ProductPhoto } from "@/components/product/photo";
+import { HeroVideo } from "./hero-video";
 import type { CatalogProduct } from "@/lib/catalog-types";
 import type { HomeContent } from "@/lib/homepage";
 import { categories, lines } from "@/lib/catalog-types";
@@ -53,18 +54,21 @@ function Hero({ hero }: { hero: HomeContent["hero"] }) {
     <section className="relative">
       <div className="grid md:min-h-[78vh] md:grid-cols-2">
         {hero.photo ? (
-          <ProductPhoto
-            photo={{ ...hero.photo, worn: true }}
-            sizes="(min-width: 768px) 50vw, 100vw"
-            priority
-            className="order-1 aspect-[4/3] h-full w-full bg-ivory md:order-2 md:aspect-auto"
-          />
+          <div className="relative order-1 md:order-2">
+            <ProductPhoto
+              photo={{ ...hero.photo, worn: true }}
+              sizes="(min-width: 768px) 50vw, 100vw"
+              priority
+              className="aspect-[4/3] h-full w-full bg-ivory md:aspect-auto"
+            />
+            {hero.video && <HeroVideo video={hero.video} posterKey={hero.photo.key} />}
+          </div>
         ) : (
           <JewelPlaceholder shape="necklace" line="silver" worn label="Model wearing the Seher pendant in silver" className="order-1 aspect-[4/3] md:order-2 md:aspect-auto" />
         )}
         <div className="order-2 flex flex-col justify-center bg-ivory px-6 py-10 md:order-1 md:px-16 md:py-14 lg:px-24">
           {hero.eyebrow && <p className="label animate-fade-up text-stone">{hero.eyebrow}</p>}
-          <h1 className="mt-5 animate-fade-up break-words font-display text-[2.6rem] font-light leading-[1.05] text-ink md:text-6xl lg:text-7xl">
+          <h1 className="mt-5 break-words font-display text-[2.6rem] font-light leading-[1.05] text-ink md:text-6xl lg:text-7xl">
             {hero.headline}
             {hero.emphasis && (
               <>

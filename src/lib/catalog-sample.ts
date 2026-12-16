@@ -99,7 +99,7 @@ export const products: SampleProduct[] = [
   },
   {
     slug: "zara-hoops", name: "Zara Hoops", line: "fashion", category: "earrings", material: "18k gold-plated brass, nickel-free",
-    priceMinor: rupees(1850), badge: "New", shape: "earring", stock: 30, age: 1, rating: 4.7, reviewCount: 41,
+    priceMinor: rupees(1850), badge: "New", shape: "earring", stock: 80, age: 1, rating: 4.7, reviewCount: 41,
     description: "Chunky everyday hoops, light enough to wear from morning to night.",
   },
   {
@@ -114,7 +114,7 @@ export const products: SampleProduct[] = [
   },
   {
     slug: "ghungroo-anklet", name: "Ghungroo Anklet", line: "fashion", category: "anklets", material: "Oxidised alloy, nickel-free",
-    priceMinor: rupees(1250), shape: "anklet", stock: 22, age: 11, rating: 4.4, reviewCount: 19,
+    priceMinor: rupees(1250), shape: "anklet", stock: 80, age: 11, rating: 4.4, reviewCount: 19,
     description: "Traditional ghungroo bells on an oxidised chain. Made for mehndi nights.",
   },
   {

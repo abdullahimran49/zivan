@@ -36,6 +36,8 @@ export type CatalogProduct = {
   description: string;
   /** Uploaded photos in display order (keys for src/lib/media/url.ts). Empty: placeholder art is shown. */
   photos?: CatalogPhoto[];
+  /** An optional short video (src/lib/media/videos.ts): the file and its poster frame share the key. */
+  video?: { key: string; alt: string; width: number; height: number };
   rating?: number;
   reviewCount?: number;
   /** Publish time in ms since epoch. Higher is newer; used by the "Newest" sort. */

@@ -3,6 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PhotoManager } from "@/components/admin/photo-manager";
 import { ProductEditor } from "@/components/admin/product-editor";
+import { VideoManager } from "@/components/admin/video-manager";
+import { PHOTO_QUALITY } from "@/lib/media/photo-quality";
 import { getCategoriesForEdit, getProductForEdit, latestSilverRate } from "@/lib/admin/products";
 import { productHref } from "@/lib/catalog-types";
 import { can } from "@/lib/staff/roles";
@@ -36,6 +38,9 @@ export default async function EditProductPage({ params, searchParams }: PageProp
       <div className="mt-3 flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <h1 className="font-display text-3xl">{product.name}</h1>
         <span className="label text-stone">{product.status.toLowerCase()}</span>
+        <Link href={`/preview/product/${product.id}`} prefetch={false} target="_blank" className="text-sm text-ink underline underline-offset-4 hover:text-stone">
+          Preview the last save<span className="sr-only"> (opens in a new tab)</span>
+        </Link>
       </div>
 
       <div className="mt-8 grid gap-10 lg:grid-cols-[1fr_340px]">
@@ -44,8 +49,11 @@ export default async function EditProductPage({ params, searchParams }: PageProp
             productId={product.id}
             productName={product.name}
             readOnly={readOnly}
-            photos={product.media.map((m) => ({ id: m.id, key: m.key, alt: m.alt, isWorn: m.isWorn }))}
+            photos={product.media.map((m) => ({ id: m.id, key: m.key, alt: m.alt, isWorn: m.isWorn, small: Math.min(m.width, m.height) < PHOTO_QUALITY.goodEdge }))}
           />
+          <div className="mt-6">
+            <VideoManager productId={product.id} productName={product.name} readOnly={readOnly} video={product.videoKey ? { key: product.videoKey, alt: product.videoAlt } : null} />
+          </div>
         </div>
         <div className="lg:order-1">
           <ProductEditor

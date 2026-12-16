@@ -67,7 +67,19 @@ Notes:
 - The backup job cannot delete anything. Old copies go only by the bucket's lifecycle rule.
 - GitHub pauses scheduled workflows in a repository with no activity for 60 days. The Sentry `database-backup` monitor alerts when that happens. Re-enable the workflow in the Actions tab.
 
-### 3. Uptime monitor
+### 3. Photo bucket: allow video uploads
+
+Product videos go from the staff member's browser straight to the photo bucket (`R2_BUCKET`), not
+through the site, because a request to the site cannot carry more than 4.5 MB. In Cloudflare, open
+R2 → the photo bucket → Settings → CORS policy, and add:
+
+```json
+[{ "AllowedOrigins": ["https://<domain>"], "AllowedMethods": ["PUT"], "AllowedHeaders": ["content-type"], "MaxAgeSeconds": 3600 }]
+```
+
+Without it, photos still work but adding a video says the upload did not finish.
+
+### 4. Uptime monitor
 
 Use any uptime service on the client's account (for example Better Stack or UptimeRobot), with
 the shortest interval the plan allows, ideally every minute:
@@ -78,7 +90,7 @@ the shortest interval the plan allows, ideally every minute:
 
 Send alerts to the owner's phone and the developer's email.
 
-### 4. Vercel and Neon
+### 5. Vercel and Neon
 
 - The build command comes from `vercel.json` (`npm run build:vercel`): it applies database migrations, then builds.
 - Install Neon through the Vercel Marketplace with **preview branches** turned on. Every preview deployment then gets its own copy of the database, so migrations run on a copy before they reach production.

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { attachScreenshot, expectAccessible, watchConsole } from "./helpers";
+import { activate, attachScreenshot, expectAccessible, watchConsole } from "./helpers";
 
 async function addZaraHoops(page: Page) {
   await page.goto("/fashion/earrings/zara-hoops");
@@ -33,8 +33,34 @@ test.describe("Bag", () => {
   });
 });
 
+test.describe("Add to your order", () => {
+  test("offers one-tap extras under the bag; an added piece moves into the bag", async ({ page }, testInfo) => {
+    const errors = watchConsole(page);
+    await addZaraHoops(page);
+    await page.goto("/bag");
+    await expect(page.getByText("Add Rs 3,150 more for free delivery.")).toBeVisible();
+    const extras = page.getByRole("region", { name: "Add to your order" });
+    await expect(extras.getByRole("listitem").first()).toBeVisible();
+    const count = await extras.getByRole("listitem").count();
+    expect(count).toBeGreaterThan(0);
+    expect(count).toBeLessThanOrEqual(4);
+    await expect(extras.getByRole("button", { name: "Add Zara Hoops to your bag" })).toHaveCount(0); // never what is in the bag
+    await expectAccessible(page);
+    await attachScreenshot(page, testInfo, "bag-extras");
+
+    const first = extras.getByRole("button", { name: /^Add .+ to your bag$/ }).first();
+    const name = (await first.getAttribute("aria-label"))!.replace(/^Add (.+) to your bag$/, "$1");
+    await first.click();
+    await expect(page.getByRole("status").filter({ hasText: `${name} added to your bag.` })).toBeAttached();
+    await expect(page.getByRole("link", { name: "Bag, 2 items" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Items in your bag" }).getByRole("link", { name, exact: true }).first()).toBeVisible();
+    await expect(extras.getByRole("button", { name: `Add ${name} to your bag` })).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+});
+
 test.describe("Slide-out bag", () => {
-  test("opens on Add to bag and from the header, removes pieces, and leads to checkout", async ({ page }, testInfo) => {
+  test("opens on Add to bag and from the header, removes pieces, and leads to checkout", async ({ page, browserName }, testInfo) => {
     const errors = watchConsole(page);
     await page.goto("/fashion/earrings/zara-hoops");
     await page.getByRole("button", { name: "Add to bag" }).first().click();
@@ -50,7 +76,7 @@ test.describe("Slide-out bag", () => {
     await page.keyboard.press("Escape");
     await expect(drawer).toBeHidden();
     const bagLink = page.getByRole("link", { name: "Bag, 1 item" });
-    await bagLink.click();
+    await activate(bagLink, browserName);
     await expect(drawer).toBeVisible();
     await expect(page).toHaveURL(/\/zara-hoops$/);
     await page.keyboard.press("Escape");
@@ -124,10 +150,14 @@ test.describe("Checkout", () => {
     const mobile = `0304 ${String(Math.floor(Math.random() * 1e7)).padStart(7, "0")}`;
     const tryOrder = async () => {
       await page.goto("/fashion/anklets/ghungroo-anklet");
-      if (await page.getByRole("link", { name: "Bag, empty" }).isVisible()) {
-        await page.getByRole("button", { name: "Add to bag" }).first().click();
-        await expect(page.getByRole("link", { name: "Bag, 1 item" })).toBeVisible();
-      }
+      // Until the page's script has read the bag, the header says "Bag, empty" whatever is in it, and a
+      // tap does nothing yet (a slow browser shows both). So: tap only while the bag really is empty,
+      // and look again until it is not; a bag kept from the last try needs no tap at all.
+      const bagLink = page.getByRole("link", { name: /^Bag, / }).first();
+      await expect(async () => {
+        if ((await bagLink.getAttribute("aria-label")) === "Bag, empty") await page.getByRole("button", { name: "Add to bag" }).first().click();
+        await expect(page.getByRole("link", { name: /^Bag, \d+ items?$/ }).first()).toBeAttached({ timeout: 3_000 });
+      }).toPass({ timeout: 30_000 });
       await page.goto("/checkout");
       await page.getByLabel("Full name").fill("Limit Shopper");
       await page.getByLabel("Mobile number").fill(mobile);
@@ -163,6 +193,33 @@ test.describe("Hold release job", () => {
     expect((await request.get("/api/cron/release-holds")).status()).toBe(401);
     expect((await request.get("/api/cron/release-holds", { headers: { authorization: "Bearer wrong" } })).status()).toBe(401);
     expect((await request.get("/api/cron/release-holds", { headers: { authorization: "Bearer " } })).status()).toBe(401);
+  });
+});
+
+test.describe("WhatsApp bag reminder", () => {
+  test("is offered at checkout, saved only when ticked with a full number, and a bad link explains itself", async ({ page }, testInfo) => {
+    const errors = watchConsole(page);
+    await addZaraHoops(page);
+    await page.goto("/checkout");
+    const box = page.getByLabel(/Remind me on WhatsApp if I don.t finish/);
+    await expect(box).not.toBeChecked(); // opt-in only
+    const saved = page.getByRole("status").filter({ hasText: "we will message you once" });
+    await page.getByLabel("Full name").fill("Reminder Test");
+    await box.check();
+    await page.getByLabel("Mobile number").fill("0300 12");
+    await page.waitForTimeout(1200);
+    await expect(saved).toHaveCount(0); // not a full number yet: nothing saved
+    await page.getByLabel("Mobile number").fill(`0307 ${String(Math.floor(Math.random() * 1e7)).padStart(7, "0")}`);
+    await expect(saved).toBeVisible();
+    await expectAccessible(page);
+    await attachScreenshot(page, testInfo, "checkout-reminder");
+    await box.uncheck();
+    await expect(saved).toHaveCount(0);
+
+    await page.goto("/bag/restore/not-a-reminder.forged");
+    await expect(page.getByRole("heading", { level: 1, name: "This link has expired" })).toBeVisible();
+    await expect(page.locator('meta[name="robots"][content*="noindex"]').first()).toBeAttached();
+    expect(errors).toEqual([]);
   });
 });
 

@@ -32,7 +32,7 @@ test("guessing the phone for one order number is cut off", async ({ page }, test
   await page.setExtraHTTPHeaders({ "x-forwarded-for": address() });
   await page.goto("/track");
   // A number no one else uses in this run, so this project's tries are the only ones on it.
-  const number = `ZV-${testInfo.project.name === "mobile" ? 888_000_001 : 888_000_002}`;
+  const number = `ZV-${888_000_000 + ["mobile", "desktop", "mobile-safari", "desktop-safari"].indexOf(testInfo.project.name) + 1}`;
   await page.getByLabel("Order number").fill(number);
   const alert = page.locator("#track-error");
   let limited = false;

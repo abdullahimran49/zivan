@@ -1,10 +1,13 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
 import type { Prisma, ProductLine } from "@/generated/prisma/client";
+import { completeLookFrom } from "./complete-look";
+import { upsellFrom } from "./upsell";
 import { db } from "./db";
 import {
   badgeFor,
   materialLine,
+  productHref,
   publicName,
   relatedFrom,
   shapeFor,
@@ -91,6 +94,7 @@ function toCatalogProduct(row: ProductRow, rating?: RatingRow): CatalogProduct {
     weightMg: row.line === "SILVER" ? (main?.weightMg ?? undefined) : undefined,
     description: row.description,
     photos: row.media.map((m) => ({ key: m.key, alt: m.alt || row.name, worn: m.isWorn, width: m.width, height: m.height })),
+    video: row.videoKey && row.videoWidth && row.videoHeight ? { key: row.videoKey, alt: row.videoAlt || `${row.name}, video`, width: row.videoWidth, height: row.videoHeight } : undefined,
     ...visibleRating(rating?._avg.rating, rating?._count._all ?? 0),
     newness: (row.publishAt ?? row.createdAt).getTime(),
     facets: {
@@ -217,6 +221,26 @@ export async function getRelated(product: Pick<CatalogProduct, "slug" | "line" |
   return relatedFrom(product, await load({ line: LINE[product.line] }), count) as CatalogProduct[];
 }
 
+/**
+ * A piece in any state (draft, scheduled, hidden), as the shop would show it: the saved version, for
+ * the staff preview. Never cached, so the preview always shows the last save. Staff only.
+ */
+export async function getProductForPreview(id: string) {
+  const row = await db.product.findUnique({ where: { id }, include: productInclude });
+  if (!row) return null;
+  return { product: toCatalogProduct(row, (await ratingsFor([row.id])).get(row.id)), status: row.status as string };
+}
+
+/** "Complete the look" for a piece: other categories of its line that wear well with it (src/lib/complete-look.ts). */
+export async function getCompleteLook(product: Pick<CatalogProduct, "slug" | "line">) {
+  "use cache";
+  cacheTag(CATALOG_TAG);
+  cacheLife("hours");
+  const pool = (await load({ line: LINE[product.line] })) as CatalogProduct[];
+  const piece = pool.find((p) => p.slug === product.slug);
+  return piece ? completeLookFrom(piece, pool) : [];
+}
+
 /** Categories of a line, in menu order. */
 export async function getCategories(line: Line): Promise<CatalogCategory[]> {
   "use cache";
@@ -232,8 +256,11 @@ export async function getCategory(line: Line, slug: string) {
 
 /** Published reviews to show at once on a product page; the rest open with "More reviews". */
 export const REVIEWS_SHOWN = 6;
-/** The most a product page lists (newest first). */
-export const REVIEWS_MAX = 60;
+/**
+ * The most a product page lists (newest first). Every review counts towards the average and the
+ * star breakdown; listing them all made pieces with many reviews slow to show on phones.
+ */
+export const REVIEWS_MAX = 20;
 
 /**
  * Published reviews for a product, newest first, with the reviewer's first name and initial, city, and
@@ -372,6 +399,41 @@ export async function getPopularSearches() {
 export async function getLiveProductsByIds(ids: string[]): Promise<CatalogProduct[]> {
   const byId = new Map((await liveProducts()).map((l) => [l.product.id, l.product]));
   return ids.map((id) => byId.get(id)).filter((p): p is CatalogProduct => Boolean(p));
+}
+
+/** A piece offered under the bag ("Add to your order"): what a one-tap Add needs, and no more. */
+export type BagExtra = {
+  productId: string;
+  variantId: string;
+  name: string;
+  href: string;
+  line: Line;
+  shape: CatalogProduct["shape"];
+  material: string;
+  priceMinor: number;
+  compareAtMinor?: number;
+  stock: number;
+  photo?: { key: string; alt: string };
+};
+
+/** "Add to your order" for a bag, by its variant ids (rule in src/lib/upsell.ts). */
+export async function getBagExtras(variantIds: string[], toFreeMinor: number): Promise<BagExtra[]> {
+  const pool = (await liveProducts()).map((l) => l.product);
+  const inBagVariants = new Set(variantIds);
+  const inBag = pool.filter((p) => p.variants.some((v) => inBagVariants.has(v.id)));
+  return upsellFrom(inBag, pool, toFreeMinor).map((p) => ({
+    productId: p.id,
+    variantId: p.variants[0].id,
+    name: p.name,
+    href: productHref(p),
+    line: p.line,
+    shape: p.shape,
+    material: p.material,
+    priceMinor: p.priceMinor,
+    compareAtMinor: p.compareAtMinor,
+    stock: p.variants[0].stock,
+    photo: p.photos?.[0] ? { key: p.photos[0].key, alt: p.photos[0].alt } : undefined,
+  }));
 }
 
 /**

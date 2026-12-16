@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Suspense } from "react";
 import { ListingPage } from "@/components/listing/listing-page";
-import { ListingSkeleton } from "@/components/ui/skeletons";
 import { isLine, lines } from "@/lib/catalog-types";
 
 export function generateStaticParams() {
@@ -15,15 +13,15 @@ export async function generateMetadata({ params }: PageProps<"/[line]">): Promis
   return { title: lines[line].name, description: `${lines[line].tagline}. Cash on delivery across Pakistan.`, alternates: { canonical: lines[line].href } };
 }
 
-export default function LinePage({ params }: PageProps<"/[line]">) {
-  return (
-    <Suspense fallback={<ListingSkeleton />}>
-      <LineListing params={params} />
-    </Suspense>
-  );
-}
+/**
+ * Instant-navigation validation is off for this page on purpose: params are awaited outside any
+ * Suspense so the whole page is in the static HTML (Lighthouse speed gate). Wrapping it would stream
+ * the page and hold the content back on phones. Nothing else changes: it is still prerendered and prefetched.
+ */
+export const instant = false;
 
-async function LineListing({ params }: Pick<PageProps<"/[line]">, "params">) {
+/** Params are awaited outside any Suspense: generateStaticParams lists every address, so the whole page is in the static HTML and shows at once. */
+export default async function LinePage({ params }: PageProps<"/[line]">) {
   const { line } = await params;
   if (!isLine(line)) notFound();
   return <ListingPage line={line} />;

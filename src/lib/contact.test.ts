@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contactFrom, whatsappLink } from "./contact";
+import { contactFrom, pieceWhatsapp, whatsappLink } from "./contact";
 import { defaultShop, parseShop } from "./store-settings";
 
 describe("contactFrom", () => {
@@ -22,5 +22,15 @@ describe("whatsappLink", () => {
   it("builds an encoded wa.me link", () => {
     expect(whatsappLink("+923001234567", "Hi & hello")).toBe("https://wa.me/923001234567?text=Hi+%26+hello");
     expect(whatsappLink("+923001234567")).toBe("https://wa.me/923001234567");
+  });
+});
+
+describe("pieceWhatsapp", () => {
+  it("types the piece's name and address into an order chat and a back-in-stock chat", () => {
+    const { order, notify } = pieceWhatsapp("+923001234567", "Halo Band Ring", "https://zivan.pk/silver/rings/halo-band-ring");
+    const text = (href: string) => new URL(href).searchParams.get("text");
+    expect(new URL(order).origin + new URL(order).pathname).toBe("https://wa.me/923001234567");
+    expect(text(order)).toBe("Hello ZIVAN, I would like to order Halo Band Ring: https://zivan.pk/silver/rings/halo-band-ring");
+    expect(text(notify)).toBe("Hello ZIVAN, please tell me when Halo Band Ring is back: https://zivan.pk/silver/rings/halo-band-ring");
   });
 });

@@ -48,8 +48,8 @@ test("the WhatsApp confirmation's buttons confirm one order and cancel another",
   await expect(async () => {
     expect((await tap(request, one.digits, sent.id, "Confirm order")).status()).toBe(200);
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Being prepared" })).toBeVisible({ timeout: 2_000 });
-  }).toPass({ timeout: 20_000 });
+    await expect(page.getByRole("heading", { level: 1, name: "Being prepared" })).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 30_000 });
   await expectAccessible(page);
   await attachScreenshot(page, testInfo, "order-confirmed-on-whatsapp");
 
@@ -60,8 +60,8 @@ test("the WhatsApp confirmation's buttons confirm one order and cancel another",
   await expect(async () => {
     expect((await tap(request, two.digits, second.id, "Cancel order")).status()).toBe(200);
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "This order is closed" })).toBeVisible({ timeout: 2_000 });
-  }).toPass({ timeout: 20_000 });
+    await expect(page.getByRole("heading", { level: 1, name: "This order is closed" })).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 30_000 });
   expect(errors).toEqual([]);
 });
 

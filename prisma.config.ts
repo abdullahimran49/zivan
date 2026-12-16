@@ -11,7 +11,9 @@ export default defineConfig({
     seed: "tsx prisma/seed.ts",
   },
   datasource: {
-    url: process.env["DATABASE_URL"],
+    // Migrations need a direct connection: Neon's pooled one (DATABASE_URL on Vercel) cannot hold the
+    // advisory lock `prisma migrate deploy` takes. The Neon integration also sets DATABASE_URL_UNPOOLED.
+    url: process.env["DATABASE_URL_UNPOOLED"] || process.env["DATABASE_URL"],
     // Only needed locally with `prisma dev`, whose shadow database runs on its own port.
     shadowDatabaseUrl: process.env["SHADOW_DATABASE_URL"],
   },

@@ -1,3 +1,4 @@
+import { execSync } from "node:child_process";
 import { expect, test, type Cookie, type Page } from "@playwright/test";
 import sharp from "sharp";
 import { attachScreenshot, expectAccessible, watchConsole } from "./helpers";
@@ -13,6 +14,43 @@ const password = () => {
   if (!p) throw new Error("Global setup did not create the staff password");
   return p;
 };
+
+/** As e2e/global-setup.ts does: the Owner for this project with the run's password and no 2FA. */
+function resetOwner(project: string) {
+  execSync("npx tsx scripts/staff-owner.ts", {
+    stdio: "inherit",
+    env: { ...process.env, STAFF_OWNER_EMAIL: email(project), STAFF_OWNER_NAME: `E2E ${project}`, STAFF_OWNER_PASSWORD: password() },
+  });
+  sessions.delete(project);
+}
+
+/** A 1.5 s, 720 x 900 MP4 recorded in the browser from a changing canvas: a real, playable test video. */
+async function recordClip(page: Page) {
+  const base64 = await page.evaluate(async () => {
+    const canvas = Object.assign(document.createElement("canvas"), { width: 720, height: 900 });
+    const g = canvas.getContext("2d")!;
+    let frame = 0;
+    const timer = setInterval(() => {
+      g.fillStyle = `hsl(${(frame += 12)}, 40%, 75%)`;
+      g.fillRect(0, 0, 720, 900);
+    }, 40);
+    const type = ["video/mp4;codecs=avc1", "video/mp4"].find((t) => MediaRecorder.isTypeSupported(t))!;
+    const recorder = new MediaRecorder(canvas.captureStream(25), { mimeType: type });
+    const chunks: Blob[] = [];
+    recorder.ondataavailable = (e) => chunks.push(e.data);
+    recorder.start();
+    await new Promise((r) => setTimeout(r, 1500));
+    const stopped = new Promise((r) => (recorder.onstop = r));
+    recorder.stop();
+    await stopped;
+    clearInterval(timer);
+    const bytes = new Uint8Array(await new Blob(chunks).arrayBuffer());
+    let binary = "";
+    for (const b of bytes) binary += String.fromCharCode(b);
+    return btoa(binary);
+  });
+  return Buffer.from(base64, "base64");
+}
 
 let secret = "";
 let lastCode = "";
@@ -92,6 +130,9 @@ test("staff pages need a signed-in account", async ({ page, request }) => {
 test("first sign-in sets up two-step sign-in before anything else", async ({ page }, testInfo) => {
   const errors = watchConsole(page);
   const project = testInfo.project.name;
+  // These tests run in order, so a failure later on retries them all. 2FA was turned on in the
+  // first try: reset the Owner (password kept, 2FA off, signed out) so this tests a first sign-in again.
+  if (testInfo.retry > 0) resetOwner(project);
 
   await signInWithPassword(page, project, "not-the-password-123");
   await expect(page.getByRole("alert").filter({ hasText: "do not match" })).toBeVisible();
@@ -156,16 +197,50 @@ test("signs in with a code, then adds, photographs and publishes a piece", async
 
   // Upload a photo (made here: 900 x 1125 JPEG).
   const jpeg = await sharp({ create: { width: 900, height: 1125, channels: 3, background: { r: 214, g: 200, b: 178 } } }).jpeg().toBuffer();
-  await page.locator('input[type="file"]').setInputFiles({ name: "anklet.jpg", mimeType: "image/jpeg", buffer: jpeg });
+  await page.locator('input[type="file"][accept^="image/"]').setInputFiles({ name: "anklet.jpg", mimeType: "image/jpeg", buffer: jpeg });
   await expect(page.getByRole("status").filter({ hasText: "1 uploaded." })).toBeVisible({ timeout: 30_000 });
+  // Kept, with a warning: 900 px on the short side, and one flat colour (nothing in focus).
+  await expect(page.getByText("anklet.jpg: added. It is smaller than 1200 pixels on its shorter side, so it may look soft on large screens.")).toBeVisible();
+  await expect(page.getByText("anklet.jpg: added. It looks out of focus. A sharper photo sells better.")).toBeVisible();
+  await expect(page.getByText("Small photo: it may look soft on large screens.", { exact: false })).toBeVisible();
   const thumb = page.getByRole("img", { name });
   await expect(thumb).toBeVisible();
   // The earlier "add a photo" error no longer applies.
   await expect(page.getByRole("alert").filter({ hasText: "at least one photo" })).toHaveCount(0);
   expect(await thumb.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBe(480);
 
+  // A short video (recorded here, in the browser: 720 x 900 MP4). Described first.
+  const video = page.getByRole("region", { name: "Video" });
+  await video.locator('input[type="file"]').setInputFiles({ name: "clip.mp4", mimeType: "video/mp4", buffer: await recordClip(page) });
+  await video.getByRole("button", { name: "Upload video" }).click();
+  await expect(video.getByText("Describe the video for people who cannot see it.")).toBeVisible();
+  await video.getByLabel("Describe the video").fill("The anklet turning in daylight");
+  await video.getByRole("button", { name: "Upload video" }).click();
+  await expect(video.getByRole("status").filter({ hasText: "Video added." })).toBeVisible({ timeout: 30_000 });
+  await expect(video.getByLabel("The anklet turning in daylight, video")).toBeVisible();
+
   await expectAccessible(page);
   await attachScreenshot(page, testInfo, "staff-product-editor");
+
+  // The last save, exactly as the shop will show it, while it is still a draft. Buying is switched off.
+  const editorUrl = page.url();
+  const productId = new URL(editorUrl).pathname.split("/").pop()!;
+  await expect(page.getByRole("link", { name: /Preview the last save/ })).toHaveAttribute("href", `/preview/product/${productId}`);
+  await page.goto(`/preview/product/${productId}`);
+  await expect(page.getByRole("region", { name: "Preview" })).toContainText("a draft: shoppers cannot see it yet");
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "In listings" })).toBeVisible();
+  await expect(page.getByLabel("The anklet turning in daylight, video")).toBeVisible();
+  expect(await page.getByRole("button", { name: "Add to bag", includeHidden: true }).first().evaluate((b) => Boolean(b.closest("[inert]")))).toBe(true);
+  await expect(page.locator('meta[name="robots"]').first()).toHaveAttribute("content", /noindex/);
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "staff-product-preview");
+  const signedOut = await page.context().browser()!.newContext({ baseURL: new URL(editorUrl).origin });
+  const outsider = await signedOut.newPage();
+  await outsider.goto(`/preview/product/${productId}`);
+  await expect(outsider).toHaveURL(/\/admin\/sign-in$/);
+  await signedOut.close();
+  await page.goto(editorUrl);
 
   await page.getByRole("button", { name: "Save and put live" }).click();
   await expect(page.getByRole("status").filter({ hasText: "live on the shop" })).toBeVisible();
@@ -179,6 +254,19 @@ test("signs in with a code, then adds, photographs and publishes a piece", async
   const photo = zoomButton.locator("img");
   await expect(photo).toBeVisible();
   expect(await photo.getAttribute("srcset")).toMatch(/-480\.webp 480w, .*-960\.webp 960w, .*-1600\.webp 1600w/);
+  // The video is second in the gallery: its poster frame, nothing loaded until played, and it
+  // answers byte ranges (Safari plays nothing without them).
+  const clip = page.getByLabel("The anklet turning in daylight, video");
+  await expect(clip).toBeVisible();
+  await expect(clip).toHaveAttribute("preload", "none");
+  await expect(clip).toHaveAttribute("poster", /-960\.webp$/);
+  expect(await clip.evaluate((v: HTMLVideoElement) => v.autoplay)).toBe(false);
+  const clipSrc = await clip.locator("source").getAttribute("src");
+  expect(clipSrc).toMatch(/\.mp4$/);
+  const part = await page.request.get(clipSrc!, { headers: { range: "bytes=0-99" } });
+  expect(part.status()).toBe(206);
+  expect(part.headers()["content-range"]).toMatch(/^bytes 0-99\/\d+$/);
+  expect((await part.body()).length).toBe(100);
   // Full screen, the largest size.
   await zoomButton.click();
   await expect(page.getByRole("dialog").locator("img")).toHaveAttribute("src", /-1600\.webp$/);
@@ -216,6 +304,9 @@ test("works an order from confirmation to cash received, with a packing slip", a
   await signInWithPassword(page, project);
   await enterCode(page);
   await expect(page.getByRole("region", { name: "Orders needing attention" }).getByRole("link", { name: /^To confirm/ })).toBeVisible();
+  // Parcels stuck with the courier, and sold-out bestsellers, lead to the lists to act on.
+  await expect(page.getByRole("region", { name: "Orders needing attention" }).getByRole("link", { name: /^With the courier over 5 days/ })).toHaveAttribute("href", "/admin/orders?queue=transit");
+  await expect(page.getByRole("region", { name: "Catalog" }).getByRole("link", { name: /^Bestsellers sold out/ })).toHaveAttribute("href", "/admin/products?status=LIVE&stock=out");
   await page.goto("/admin/orders?queue=confirm");
   await expect(page.getByRole("navigation", { name: "Order queues" }).getByRole("link", { name: /^To confirm/ })).toHaveAttribute("aria-current", "page");
   await page.getByRole("searchbox").fill(code);
@@ -485,6 +576,7 @@ test("reads sales, filters by period and line, and downloads safe CSV files", as
   await page.getByRole("navigation", { name: "Period" }).getByRole("link", { name: "Today" }).click();
   await expect(page).toHaveURL(/period=today/);
   await expect(page.getByRole("table", { name: "Bestsellers" }).getByRole("link", { name: "Zara Hoops" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Viewed a lot, rarely bought" })).toBeVisible();
   await expectAccessible(page);
   await attachScreenshot(page, testInfo, "staff-sales");
   // Wide tables scroll inside their box; the page itself never scrolls sideways.
@@ -512,7 +604,10 @@ test("reads sales, filters by period and line, and downloads safe CSV files", as
   expect(body.charCodeAt(0)).toBe(0xfeff);
   expect(body.split("\r\n")[0]).toBe("﻿Piece,Line,Sold,Sales (Rs),In stock,Sell-through (%),Cost (Rs),Margin (%)");
   expect(body).toMatch(/\r\nZara Hoops,Fashion,\d+,/);
-  for (const report of ["sales", "lines", "categories", "restock", "never-sold", "cod-cities"]) {
+  const unsold = await page.request.get("/admin/sales/export/viewed-unsold?period=30d");
+  expect(unsold.status()).toBe(200);
+  expect((await unsold.text()).split("\r\n")[0]).toBe("\ufeffPiece,Line,Visitors,Added to bag,Ordered,At the average,Missed");
+  for (const report of ["sales", "lines", "categories", "restock", "never-sold", "cod-cities", "viewed"]) {
     expect((await page.request.get(`/admin/sales/export/${report}?period=30d&line=FASHION`)).status(), report).toBe(200);
   }
   expect((await page.request.get("/admin/sales/export/nope")).status()).toBe(404);
@@ -575,15 +670,20 @@ test("makes a hand-picked collection, features it in the menu, switches it to a 
   await page.goto(slug);
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
   await expect(page.getByRole("heading", { level: 3 })).toHaveText(["Seher Pendant Necklace", "Halo Band Ring"]);
-  let menu = page.locator("header");
-  if ((page.viewportSize()?.width ?? 0) >= 1024) {
-    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Silver" }).hover();
-  } else {
-    await page.getByRole("button", { name: "Open menu" }).click();
-    menu = page.getByRole("dialog", { name: "Menu" });
-    await menu.getByText("Silver Jewelry").click();
-  }
-  await expect(menu.getByRole("link", { name })).toHaveAttribute("href", slug);
+  // The menu's list is cached and refreshed in the background after an edit, so it may take a
+  // reload or two to show the new collection.
+  await expect(async () => {
+    await page.reload();
+    let menu = page.locator("header");
+    if ((page.viewportSize()?.width ?? 0) >= 1024) {
+      await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Silver" }).hover();
+    } else {
+      await page.getByRole("button", { name: "Open menu" }).click();
+      menu = page.getByRole("dialog", { name: "Menu" });
+      await menu.getByText("Silver Jewelry").click();
+    }
+    await expect(menu.getByRole("link", { name })).toHaveAttribute("href", slug, { timeout: 3_000 });
+  }).toPass({ timeout: 30_000 });
 
   // Switched to a rule: Fashion pieces under Rs 2,000.
   await page.goto(editUrl);
@@ -647,6 +747,8 @@ test("edits the home page: a refused save keeps what was typed, then upload, pre
   await page.getByLabel("Upload photo").setInputFiles({ name: "hero.jpg", mimeType: "image/jpeg", buffer: jpeg });
   await expect(page.getByRole("img", { name: "The hero photo" })).toBeVisible({ timeout: 15_000 });
   await page.getByLabel("Photo description").fill("E2E hero photo");
+  await page.getByLabel("Choose a video").setInputFiles({ name: "hero.mp4", mimeType: "video/mp4", buffer: await recordClip(page) });
+  await expect(page.getByRole("status").filter({ hasText: "Video uploaded" })).toBeVisible({ timeout: 30_000 });
   await page.getByLabel("Row 3: collection").selectOption({ label: "Bridal Silver" });
   await page.getByLabel("Row 3: title").fill(`Bridal ${stamp}`);
   await page.getByRole("button", { name: "Save and preview" }).click();
@@ -674,7 +776,25 @@ test("edits the home page: a refused save keeps what was typed, then upload, pre
   await expect(page.getByRole("link", { name: "Shop Silver" })).toHaveAttribute("href", "/gifts/eid");
   await expect(page.getByRole("img", { name: "E2E hero photo" })).toBeVisible();
   await expect(page.getByRole("heading", { name: `Bridal ${stamp}` })).toBeVisible();
+  // On a computer the hero video plays silently over the photo, and can be paused.
+  const heroVideo = page.locator("section video[autoplay]");
+  await expect(heroVideo).toBeVisible();
+  await expect.poll(() => heroVideo.evaluate((v: HTMLVideoElement) => !v.paused && v.muted && v.loop)).toBe(true);
+  await page.getByRole("button", { name: "Pause the video" }).click();
+  await expect(page.getByRole("button", { name: "Play the video" })).toBeVisible();
+  expect(await heroVideo.evaluate((v: HTMLVideoElement) => v.paused)).toBe(true);
   await expectAccessible(page);
+  // Phones, and anyone who asks for less motion, keep the photo and never load the video.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.reload();
+  await expect(page.getByRole("img", { name: "E2E hero photo" })).toBeVisible();
+  await expect(page.locator("section video[autoplay]")).toHaveCount(0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.reload();
+  await expect(page.getByRole("img", { name: "E2E hero photo" })).toBeVisible();
+  await expect(page.locator("section video[autoplay]")).toHaveCount(0);
+  await page.emulateMedia({ reducedMotion: null });
   for (const path of ["/gifts/eid", "/new", "/silver", "/collections/bridal-silver"]) {
     const res = await request.get(path);
     expect(res.status(), path).toBe(200);
@@ -686,6 +806,7 @@ test("edits the home page: a refused save keeps what was typed, then upload, pre
   await page.getByLabel("Small line above").first().fill("The Silver Edit, 2026");
   await page.getByLabel("Main button link").fill("/silver");
   await page.getByLabel("Message 1").fill("Cash on delivery across Pakistan");
+  await page.getByRole("button", { name: "Remove the video" }).click();
   await page.getByRole("button", { name: "Remove photo" }).click();
   await page.getByLabel("Row 3: collection").selectOption("");
   await page.getByRole("button", { name: "Save draft" }).click();
@@ -695,6 +816,7 @@ test("edits the home page: a refused save keeps what was typed, then upload, pre
   await page.goto("/");
   await expect(page.getByText("The Silver Edit, 2026")).toBeVisible();
   await expect(page.getByText(`E2E notice ${stamp}`)).toHaveCount(0);
+  await expect(page.locator("section video[autoplay]")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -979,8 +1101,10 @@ test("discounts: a refused save keeps what was typed; a code is applied at check
   await attachScreenshot(page, testInfo, "checkout-code-applied");
   await page.getByRole("button", { name: "Place order, Rs 1,730" }).click();
   const number = (await page.getByText(/^Order ZV-\d{5,}$/).textContent({ timeout: 25_000 }))!.replace("Order ", "");
-  await expect(page.getByText(`E2E twenty ${code}`)).toBeVisible();
-  await expect(page.getByText("−Rs 370")).toBeVisible();
+  // On the order's own summary (the checkout can still be on its way out of the page for a moment).
+  const ordered = page.getByRole("region", { name: "What you ordered" });
+  await expect(ordered.getByText(`E2E twenty ${code}`, { exact: true })).toBeVisible();
+  await expect(ordered.getByText("−Rs 370")).toBeVisible();
 
   // Used up: the next shopper is told so, and the total stays as it was.
   await page.goto("/fashion/earrings/zara-hoops");
@@ -997,7 +1121,8 @@ test("discounts: a refused save keeps what was typed; a code is applied at check
   await expect(page.getByText(`E2E twenty ${code}, code ${code}`)).toBeVisible();
   await page.goto("/admin/discounts");
   await expect(page.getByText(code, { exact: true })).toBeVisible();
-  await expect(page.getByText("1 order of 1 · Rs 370 saved")).toBeVisible();
+  // This run's discount only: a retried run can leave an earlier one behind.
+  await expect(page.getByRole("listitem").filter({ hasText: code }).getByText("1 order of 1 · Rs 370 saved")).toBeVisible();
   await page.getByRole("link", { name: `E2E twenty ${code}` }).click();
   await expect(page.getByLabel("Code", { exact: true }).filter({ visible: true })).toHaveCount(0); // used: the code is shown, not editable
   await expect(page.getByRole("button", { name: "Delete" })).toHaveCount(0);
@@ -1324,4 +1449,105 @@ test("every page is sent with the security headers", async ({ request }) => {
   const admin = (await request.get("/admin/sign-in")).headers();
   expect(admin["x-robots-tag"]).toBe("noindex, nofollow");
   expect(admin["cache-control"]).toContain("no-store");
+});
+
+test("deeper reports: the funnel, sources, lifetime value and cohorts, with their downloads", async ({ page }, testInfo) => {
+  const errors = watchConsole(page);
+  await signIn(page, testInfo.project.name);
+  await page.goto("/admin/sales?period=30d");
+  const tabs = page.getByRole("navigation", { name: "Reports" });
+  await expect(tabs.getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
+
+  // Funnel and marketing keeps the period chosen on the overview.
+  await tabs.getByRole("link", { name: "Funnel and marketing" }).click();
+  await expect(page).toHaveURL(/\/admin\/sales\/funnel\?period=30d/);
+  await expect(page.getByRole("heading", { level: 2, name: "Funnel" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Marketing by source" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Line" })).toHaveCount(0); // visits have no line
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "report-funnel");
+  for (const [report, header] of [
+    ["funnel", "Step,Visitors,Of the step before (%)"],
+    ["sources", "Source,Visitors,Orders,Conversion (%)"],
+  ]) {
+    const res = await page.request.get(`/admin/sales/export/${report}?period=30d`);
+    expect(res.status()).toBe(200);
+    expect((await res.text()).replace(/^﻿/, "")).toMatch(new RegExp(`^${header.replace(/[()]/g, "\\$&")}`));
+  }
+
+  // Customers: lifetime value and cohorts.
+  await page.getByRole("navigation", { name: "Reports" }).getByRole("link", { name: "Customers" }).click();
+  await expect(page).toHaveURL(/\/admin\/sales\/customers$/);
+  const value = page.getByRole("list", { name: "Customer value" });
+  await expect(value.getByText("Customers", { exact: true })).toBeVisible();
+  await expect(value.getByText("Came back", { exact: true })).toBeVisible();
+  await expect(page.getByRole("table", { name: "Cohorts by first-order month" })).toBeVisible();
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "report-customers");
+  const cohortsCsv = await page.request.get("/admin/sales/export/cohorts");
+  expect(cohortsCsv.status()).toBe(200);
+  expect((await cohortsCsv.text()).replace(/^﻿/, "")).toMatch(/^First order month,Customers,Ordered in month 1 \(%\)/);
+  expect(errors).toEqual([]);
+});
+
+test("bulk upload: a file with problems saves nothing, then pieces and their photos arrive as drafts", async ({ page }, testInfo) => {
+  const errors = watchConsole(page);
+  const project = testInfo.project.name;
+  await signIn(page, project);
+  await page.goto("/admin/products");
+  await page.getByRole("link", { name: "Import from a spreadsheet" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Import pieces" })).toBeVisible();
+  await expectAccessible(page);
+
+  // The template downloads with the columns the import reads.
+  const template = await page.request.get("/admin/products/import/template");
+  expect(template.status()).toBe(200);
+  expect(await template.text()).toMatch(/^﻿?handle,name,line,category,/);
+
+  const stamp = `${project}-${Date.now()}`;
+  const head = "handle,name,line,category,price,stock,size";
+  const csv = (...rows: string[]) => ({ name: "pieces.csv", mimeType: "text/csv", buffer: Buffer.from([head, ...rows].join("\n")) });
+  const sheet = page.getByLabel("Choose the CSV file");
+
+  // Problems are listed by row; nothing can be imported.
+  await sheet.setInputFiles(csv(`bad-${stamp},E2E bad,Gold,Earrings,100,1,`, `bad2-${stamp},E2E bad 2,Fashion,Earrings,,1,`));
+  const problems = page.getByRole("alert").filter({ hasText: "Nothing was saved" });
+  await expect(problems).toContainText("Row 2 · line");
+  await expect(problems).toContainText("Row 3 · price");
+  await expect(page.getByRole("button", { name: "Import" })).toBeDisabled();
+
+  // A good file: two pieces, the second in two sizes.
+  const a = `hoop-${stamp}`;
+  const nameA = `E2E ${stamp} hoops`;
+  await sheet.setInputFiles(csv(`${a},${nameA},Fashion,Earrings,1850,4,`, `ring-${stamp},E2E ${stamp} ring,Fashion,Rings,1200,2,6`, `ring-${stamp},,,,1200,3,7`));
+  const table = page.getByRole("table");
+  await expect(table.getByRole("caption")).toHaveText("2 pieces from 3 rows, ready to add as drafts.");
+  await expect(table.getByRole("row", { name: new RegExp(nameA) })).toContainText("Rs 1,850");
+
+  // Photos, matched by name; one that matches nothing is named.
+  const jpeg = await sharp({ create: { width: 1300, height: 1300, channels: 3, background: { r: 214, g: 200, b: 178 } } }).jpeg().toBuffer();
+  await page.getByLabel("Choose photos").setInputFiles([
+    { name: `${a}.jpg`, mimeType: "image/jpeg", buffer: jpeg },
+    { name: `${a}-2-worn.jpg`, mimeType: "image/jpeg", buffer: jpeg },
+    { name: "mystery.jpg", mimeType: "image/jpeg", buffer: jpeg },
+  ]);
+  await expect(page.getByText("3 photos chosen: 2 matched to 1 piece.")).toBeVisible();
+  await expect(page.getByText(/Not matched to any piece.*mystery\.jpg/)).toBeVisible();
+  await expect(table.getByRole("row", { name: new RegExp(nameA) }).getByRole("cell").nth(4)).toHaveText("2");
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "bulk-import-check");
+
+  await page.getByRole("button", { name: "Import 2 pieces as drafts" }).click();
+  await expect(page.getByRole("heading", { name: "2 pieces added as drafts" })).toBeVisible({ timeout: 25_000 });
+  await expect(page.getByText("Photos: 2 of 2 uploaded.")).toBeVisible({ timeout: 30_000 });
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "bulk-import-done");
+
+  // The piece is a draft with both photos, the worn shot second.
+  await page.getByRole("link", { name: `Open ${nameA}` }).click();
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue(nameA);
+  await expect(page.getByRole("main").getByText("draft", { exact: true })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Photo 1 (shown in listings): describe it" })).toHaveValue(nameA);
+  await expect(page.getByRole("textbox", { name: "Photo 2: describe it" })).toHaveValue(`${nameA}, worn`);
+  expect(errors).toEqual([]);
 });

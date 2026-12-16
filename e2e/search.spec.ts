@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { attachScreenshot, expectAccessible, watchConsole } from "./helpers";
+import { activate, attachScreenshot, expectAccessible, tabKey, watchConsole } from "./helpers";
 
 /** Each test gets its own address, so the search limit of one never trips another. */
 const address = () => `10.40.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
@@ -50,10 +50,10 @@ test("the header search shows results as you type and opens one from the keyboar
   expect(errors).toEqual([]);
 });
 
-test("Escape closes the search and focus returns to the search button", async ({ page }) => {
+test("Escape closes the search and focus returns to the search button", async ({ page, browserName }) => {
   await page.goto("/");
   const opener = page.getByRole("link", { name: "Search" }).locator("visible=true");
-  await opener.click();
+  await activate(opener, browserName);
   await expect(page.getByRole("combobox", { name: "Search the shop" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog", { name: "Search" })).toBeHidden();
@@ -64,7 +64,7 @@ test("Escape closes the search and focus returns to the search button", async ({
   const dialog = page.getByRole("dialog", { name: "Search" });
   await expect(dialog.getByRole("button", { name: "Jhumka" })).toBeVisible();
   for (let i = 0; i < 12; i++) {
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(tabKey(browserName));
     expect(await dialog.evaluate((d) => d.contains(document.activeElement))).toBe(true);
   }
 });

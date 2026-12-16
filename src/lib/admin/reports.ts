@@ -1,6 +1,8 @@
 import "server-only";
+import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { LOW_STOCK } from "@/lib/catalog-types";
+import { cohortTable, orderBands, type FunnelCount, type SourceOrders, type SourceVisits } from "./insights";
 import { bucketKeys, type Line, type Period } from "./report-period";
 
 /**
@@ -282,4 +284,156 @@ export async function codOperations(period: Period) {
     byCourier,
     cashPending: { orders: pending.orders, amount: n(pending.amount) },
   };
+}
+
+// ─── Deeper reports (v1.1): funnel, marketing by source, lifetime value, cohorts ─────────
+// Shaped by the pure rules in `insights.ts`.
+
+/**
+ * Visitors (browser sessions in the visit log) who did each funnel step in the period, by device.
+ * "Order placed" is logged by the server, which does not know the device, so each visitor's device
+ * is taken from their own visits.
+ */
+export async function funnelCounts(period: Period): Promise<FunnelCount[]> {
+  return db.$queryRaw<FunnelCount[]>`
+    WITH dev AS (
+      SELECT "sessionId", max(device) AS device FROM "Event"
+      WHERE device IS NOT NULL AND "createdAt" >= ${period.from} AND "createdAt" < ${period.to}
+      GROUP BY "sessionId"
+    )
+    SELECT e.type, COALESCE(e.device, dev.device) AS device, count(DISTINCT e."sessionId")::int AS visitors
+    FROM "Event" e LEFT JOIN dev ON dev."sessionId" = e."sessionId"
+    WHERE e."createdAt" >= ${period.from} AND e."createdAt" < ${period.to}
+      AND e.type IN ('page_view', 'product_view', 'add_to_cart', 'checkout_started', 'order_placed')
+    GROUP BY e.type, COALESCE(e.device, dev.device)`;
+}
+
+/**
+ * Visitors and orders per source in the period. A visitor counts for the source their visit came
+ * from (the visit log notes it when they arrive). An order counts for its own saved source if it has
+ * one, otherwise the source of the shopper's latest visit before ordering, found through the "order
+ * placed" entry the server logs with their visitor id ("not known" for shoppers who are not tracked).
+ * Sales are what the pieces sold for (as on the overview); cancelled orders are left out.
+ */
+export async function marketingSources(period: Period): Promise<{ visits: SourceVisits[]; orders: SourceOrders[] }> {
+  const [visits, orders] = await Promise.all([
+    db.$queryRaw<SourceVisits[]>`
+      SELECT source, count(DISTINCT "sessionId")::int AS visitors
+      FROM "Event"
+      WHERE type = 'page_view' AND source IS NOT NULL AND "createdAt" >= ${period.from} AND "createdAt" < ${period.to}
+      GROUP BY source`,
+    db.$queryRaw<{ source: string | null; orders: number; sales: bigint; delivered: number; deliveredSales: bigint; returned: number }[]>`
+      SELECT COALESCE(o.source, (
+               SELECT v.source FROM "Event" placed JOIN "Event" v ON v."sessionId" = placed."sessionId"
+               WHERE placed.type = 'order_placed' AND placed."orderId" = o.id AND v.source IS NOT NULL AND v."createdAt" <= o."createdAt"
+               ORDER BY v."createdAt" DESC LIMIT 1
+             )) AS source,
+             count(*)::int AS orders,
+             COALESCE(sum(o."subtotalMinor"), 0)::bigint AS sales,
+             count(*) FILTER (WHERE o.status IN ('DELIVERED', 'CASH_RECEIVED'))::int AS delivered,
+             COALESCE(sum(o."subtotalMinor") FILTER (WHERE o.status IN ('DELIVERED', 'CASH_RECEIVED')), 0)::bigint AS "deliveredSales",
+             count(*) FILTER (WHERE o.status = 'RETURNED_TO_ORIGIN')::int AS returned
+      FROM "Order" o
+      WHERE o.status <> 'CANCELLED' AND o."createdAt" >= ${period.from} AND o."createdAt" < ${period.to}
+      GROUP BY 1`,
+  ]);
+  return { visits, orders: orders.map((o) => ({ ...o, sales: n(o.sales), deliveredSales: n(o.deliveredSales) })) };
+}
+
+/**
+ * Customers whose first order (not cancelled) falls in [since, until): how many, what they spend
+ * (delivered orders less refunds, as on the customers page), how often they come back, and how long
+ * the second order takes. All time when no dates are given.
+ */
+export async function customerValue({ since = new Date(0), until = new Date("9999-01-01") }: { since?: Date; until?: Date } = {}) {
+  const base = Prisma.sql`
+    WITH per AS (
+      SELECT o."customerId" AS id,
+             count(*) FILTER (WHERE o.status <> 'CANCELLED')::int AS orders,
+             COALESCE(sum(o."totalMinor") FILTER (WHERE o.status IN ('DELIVERED', 'CASH_RECEIVED')), 0)::bigint AS delivered,
+             min(o."createdAt") FILTER (WHERE o.status <> 'CANCELLED') AS first_at
+      FROM "Order" o GROUP BY o."customerId"
+    ), refunds AS (
+      SELECT r."customerId" AS id, sum(e."refundMinor")::bigint AS refunded
+      FROM "Exchange" e JOIN "Order" r ON r.id = e."orderId" WHERE e."refundedAt" IS NOT NULL GROUP BY r."customerId"
+    ), second AS (
+      SELECT id, at FROM (
+        SELECT "customerId" AS id, "createdAt" AS at, row_number() OVER (PARTITION BY "customerId" ORDER BY "createdAt") AS rn
+        FROM "Order" WHERE status <> 'CANCELLED'
+      ) x WHERE rn = 2
+    ), cust AS (
+      SELECT p.id, p.orders, p.first_at, s.at AS second_at, GREATEST(p.delivered - COALESCE(r.refunded, 0), 0) AS spent
+      FROM per p LEFT JOIN refunds r ON r.id = p.id LEFT JOIN second s ON s.id = p.id
+      WHERE p.orders > 0 AND p.first_at >= ${since} AND p.first_at < ${until}
+    )`;
+  const [[sum], bands, top] = await Promise.all([
+    db.$queryRaw<{ customers: number; spent: bigint; median: number | null; orders: number; repeat: number; days: number | null }[]>`
+      ${base}
+      SELECT count(*)::int AS customers,
+             COALESCE(sum(spent), 0)::bigint AS spent,
+             percentile_cont(0.5) WITHIN GROUP (ORDER BY spent)::float AS median,
+             COALESCE(sum(orders), 0)::int AS orders,
+             count(*) FILTER (WHERE orders >= 2)::int AS repeat,
+             (avg(EXTRACT(EPOCH FROM second_at - first_at)) / 86400)::float AS days
+      FROM cust`,
+    db.$queryRaw<{ orders: number; customers: number }[]>`${base} SELECT orders, count(*)::int AS customers FROM cust GROUP BY orders`,
+    db.$queryRaw<{ id: string; name: string | null; erased: boolean; orders: number; spent: bigint; first_at: Date }[]>`
+      ${base}
+      SELECT c.id, k.name, k."erasedAt" IS NOT NULL AS erased, c.orders, c.spent, c.first_at
+      FROM cust c JOIN "Customer" k ON k.id = c.id
+      WHERE c.spent > 0 ORDER BY c.spent DESC, c.orders DESC, c.id LIMIT 10`,
+  ]);
+  const customers = sum.customers;
+  return {
+    customers,
+    spent: n(sum.spent),
+    average: customers ? Math.round(n(sum.spent) / customers) : 0,
+    median: Math.round(sum.median ?? 0),
+    ordersPerCustomer: customers ? Math.round((sum.orders / customers) * 10) / 10 : 0,
+    repeat: sum.repeat,
+    repeatRate: customers ? Math.round((sum.repeat / customers) * 100) : 0,
+    daysToSecond: sum.days === null ? null : Math.round(sum.days),
+    bands: orderBands(bands),
+    top: top.map((t) => ({ ...t, spent: n(t.spent) })),
+  };
+}
+
+/**
+ * Cohorts by the month (Pakistan time) of each customer's first order, from `first` to `last`
+ * ("YYYY-MM"): per month after, how many of them ordered, and their delivered sales.
+ */
+export async function cohorts(first: string, last: string, span: number) {
+  const idx = (m: string) => Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7));
+  const label = (i: number) => {
+    const y = Math.floor((i - 1) / 12);
+    return `${y}-${String(i - y * 12).padStart(2, "0")}`;
+  };
+  const base = Prisma.sql`
+    WITH o AS (
+      SELECT "customerId" AS c, status, "totalMinor" AS t,
+             (EXTRACT(YEAR FROM "createdAt" + interval '5 hours') * 12 + EXTRACT(MONTH FROM "createdAt" + interval '5 hours'))::int AS m
+      FROM "Order" WHERE status <> 'CANCELLED'
+    ), firsts AS (
+      SELECT c, min(m) AS cohort, count(*) AS orders FROM o GROUP BY c
+    )`;
+  const [cells, again] = await Promise.all([
+    db.$queryRaw<{ cohort: number; after: number; customers: number; spent: bigint }[]>`
+      ${base}
+      SELECT f.cohort, o.m - f.cohort AS after, count(DISTINCT o.c)::int AS customers,
+             COALESCE(sum(o.t) FILTER (WHERE o.status IN ('DELIVERED', 'CASH_RECEIVED')), 0)::bigint AS spent
+      FROM o JOIN firsts f ON f.c = o.c
+      WHERE f.cohort BETWEEN ${idx(first)} AND ${idx(last)}
+      GROUP BY f.cohort, o.m - f.cohort`,
+    db.$queryRaw<{ cohort: number; customers: number }[]>`
+      ${base}
+      SELECT cohort, count(*)::int AS customers FROM firsts
+      WHERE orders >= 2 AND cohort BETWEEN ${idx(first)} AND ${idx(last)} GROUP BY cohort`,
+  ]);
+  return cohortTable(
+    cells.map((c) => ({ cohort: label(c.cohort), monthsAfter: c.after, customers: c.customers, spent: n(c.spent) })),
+    again.map((a) => ({ cohort: label(a.cohort), customers: a.customers })),
+    first,
+    last,
+    span,
+  );
 }

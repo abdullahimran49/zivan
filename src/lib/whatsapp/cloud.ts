@@ -2,7 +2,7 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { isFinalError, templateBody, type MessageKind } from "./templates";
+import { isFinalError, namedTemplateBody, templateName, type MessageKind } from "./templates";
 
 /**
  * Sends one template message through the WhatsApp Cloud API. Without its keys, local development
@@ -27,13 +27,18 @@ export function whatsappOutboxDir(): string | null {
 
 const graphVersion = () => process.env.WHATSAPP_GRAPH_VERSION || "v26.0";
 
-export async function sendTemplate(to: string, kind: MessageKind, values: string[]): Promise<SendResult> {
-  const body = templateBody(to, kind, values);
+export function sendTemplate(to: string, kind: MessageKind, values: string[]): Promise<SendResult> {
+  return sendNamedTemplate(to, templateName(kind), values, kind.toLowerCase());
+}
+
+/** Any approved template by name; `tag` names the outbox file in development and tests. */
+export async function sendNamedTemplate(to: string, name: string, values: string[], tag = name): Promise<SendResult> {
+  const body = namedTemplateBody(to, name, values);
   const outbox = whatsappOutboxDir();
   if (outbox) {
     const id = `wamid.local-${randomBytes(8).toString("hex")}`;
     await mkdir(outbox, { recursive: true });
-    await writeFile(path.join(outbox, `${Date.now()}-${body.to}-${kind.toLowerCase()}.json`), JSON.stringify({ id, ...body }, null, 2));
+    await writeFile(path.join(outbox, `${Date.now()}-${body.to}-${tag.replace(/[^a-z0-9_-]/gi, "")}.json`), JSON.stringify({ id, ...body }, null, 2));
     return { ok: true, id };
   }
   if (!whatsappConfigured()) return { ok: false, skipped: true };

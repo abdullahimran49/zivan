@@ -15,6 +15,7 @@ describe("site address", () => {
     expect(isIndexable({ VERCEL_ENV: "production" })).toBe(true);
     expect(isIndexable({ VERCEL_ENV: "preview" })).toBe(false);
     expect(isIndexable({})).toBe(false);
+    expect(isIndexable({ VERCEL_ENV: "production", SITE_NOINDEX: "1" })).toBe(false);
   });
 });
 

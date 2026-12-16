@@ -76,6 +76,17 @@ describe("the home page editor form", () => {
     expect(fieldsOf({ ...photo, photoWidth: "-5", photoAlt: "x" })).toEqual({ photoWidth: "Upload the photo again." });
   });
 
+  it("keeps a hero video only from the home video upload, and only with a photo", () => {
+    const photo = { photoKey: "home/abcdefghijkl", photoWidth: "1200", photoHeight: "1500", photoAlt: "Model wearing the Seher pendant" };
+    const video = { videoKey: "home/video-abcdefghijkl", videoWidth: "1920", videoHeight: "1080" };
+    const read = readHomeForm(form({ ...photo, ...video }));
+    expect("input" in read && read.input.hero.video).toEqual({ key: "home/video-abcdefghijkl", width: 1920, height: 1080 });
+    expect(fieldsOf(video)).toEqual({ videoKey: "Add a photo as well. Phones show the photo, and it shows while the video loads." });
+    expect(fieldsOf({ ...photo, ...video, videoKey: "products/x/video-abcdefghijkl" })).toEqual({ videoKey: "Upload the video again." });
+    const none = readHomeForm(form(photo));
+    expect("input" in none && none.input.hero.video).toBeNull();
+  });
+
   it("refuses hidden direction marks that could disguise text", () => {
     expect(fieldsOf({ headline: "Sale‮elas" })).toEqual({ headline: "Remove hidden characters." });
   });

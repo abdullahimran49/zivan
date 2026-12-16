@@ -61,13 +61,18 @@ export function templateValues(kind: MessageKind, order: OrderForMessage): strin
 
 /** The Cloud API request body for a template message (POST /{phone-number-id}/messages). */
 export function templateBody(to: string, kind: MessageKind, values: string[], env: Record<string, string | undefined> = process.env) {
+  return namedTemplateBody(to, templateName(kind, env), values, env);
+}
+
+/** The same for any approved template, by name (the Owners' daily summary). */
+export function namedTemplateBody(to: string, name: string, values: string[], env: Record<string, string | undefined> = process.env) {
   return {
     messaging_product: "whatsapp",
     recipient_type: "individual",
     to: to.replace(/\D/g, ""),
     type: "template",
     template: {
-      name: templateName(kind, env),
+      name,
       language: { code: templateLanguage(env) },
       components: [{ type: "body", parameters: values.map((text) => ({ type: "text", text })) }],
     },
