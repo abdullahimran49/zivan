@@ -35,7 +35,7 @@ export function HomeView({ content, rows }: { content: HomeContent; rows: HomeRo
     <>
       <Hero hero={content.hero} />
       <TrustStrip />
-      <LineTiles />
+      <LineTiles photos={content.lines} />
       {first && <ProductRow {...first} />}
       <CategoryTiles />
       {others.map((row) => (
@@ -108,21 +108,31 @@ function TrustStrip() {
   );
 }
 
-function LineTiles() {
+/** The Silver and Fashion tiles: the shop's photo for each once one is published, else the drawn placeholder. */
+function LineTiles({ photos }: { photos: HomeContent["lines"] }) {
   return (
     <section className="mx-auto max-w-[1440px] px-4 pt-16 md:px-10 md:pt-24">
       <div className="grid gap-4 md:grid-cols-2 md:gap-6">
         {(["silver", "fashion"] as const).map((key) => (
           <Link key={key} href={lines[key].href} className="group relative block overflow-hidden">
             <div className="overflow-hidden">
-              <JewelPlaceholder
-                shape={key === "silver" ? "ring" : "earring"}
-                line={key}
-                label={lines[key].name}
-                className="aspect-[4/3] transition-transform duration-700 ease-[var(--ease-soft)] group-hover:scale-[1.03] md:aspect-[5/6]"
-              />
+              {photos[key] ? (
+                <ProductPhoto
+                  photo={{ ...photos[key], worn: true }}
+                  sizes="(min-width: 768px) 50vw, 100vw"
+                  className="aspect-[4/3] w-full bg-ivory object-cover transition-transform duration-700 ease-[var(--ease-soft)] group-hover:scale-[1.03] md:aspect-[5/6]"
+                />
+              ) : (
+                <JewelPlaceholder
+                  shape={key === "silver" ? "ring" : "earring"}
+                  line={key}
+                  label={lines[key].name}
+                  className="aspect-[4/3] transition-transform duration-700 ease-[var(--ease-soft)] group-hover:scale-[1.03] md:aspect-[5/6]"
+                />
+              )}
             </div>
-            <div className="pt-5 md:absolute md:inset-x-0 md:bottom-0 md:p-10">
+            {/* Over a photo on larger screens the words sit on an ivory panel, so they stay readable on any picture. */}
+            <div className={`pt-5 md:absolute md:bottom-0 md:left-0 ${photos[key] ? "md:m-6 md:max-w-sm md:bg-ivory/95 md:p-8" : "md:inset-x-0 md:p-10"}`}>
               <p className="label text-stone">{key === "silver" ? "925 Sterling" : "Gold-plated"}</p>
               <h2 className="mt-2 font-display text-4xl font-light text-ink md:text-5xl">{lines[key].name}</h2>
               <p className="mt-2 max-w-xs text-sm text-stone">{lines[key].tagline}</p>

@@ -747,6 +747,10 @@ test("edits the home page: a refused save keeps what was typed, then upload, pre
   await page.getByLabel("Upload photo").setInputFiles({ name: "hero.jpg", mimeType: "image/jpeg", buffer: jpeg });
   await expect(page.getByRole("img", { name: "The hero photo" })).toBeVisible({ timeout: 15_000 });
   await page.getByLabel("Photo description").fill("E2E hero photo");
+  // The Silver tile under the hero takes its own photo.
+  await page.getByLabel("Upload Silver photo").setInputFiles({ name: "silver.jpg", mimeType: "image/jpeg", buffer: jpeg });
+  await expect(page.getByRole("img", { name: "The Silver Jewelry tile photo" })).toBeVisible({ timeout: 15_000 });
+  await page.getByLabel("Silver photo description").fill("E2E silver tile");
   await page.getByLabel("Choose a video").setInputFiles({ name: "hero.mp4", mimeType: "video/mp4", buffer: await recordClip(page) });
   await expect(page.getByRole("status").filter({ hasText: "Video uploaded" })).toBeVisible({ timeout: 30_000 });
   await page.getByLabel("Row 3: collection").selectOption({ label: "Bridal Silver" });
@@ -759,6 +763,7 @@ test("edits the home page: a refused save keeps what was typed, then upload, pre
   await expect(page.getByText(`E2E edit ${stamp}`)).toBeVisible();
   await expect(page.getByText(`E2E notice ${stamp}`)).toBeVisible();
   await expect(page.getByRole("img", { name: "E2E hero photo" })).toBeVisible();
+  await expect(page.getByRole("img", { name: "E2E silver tile" })).toBeVisible();
   await expect(page.getByRole("heading", { name: `Bridal ${stamp}` })).toBeVisible();
   await attachScreenshot(page, testInfo, "home-preview");
   expect(await (await request.get("/")).text()).not.toContain(`E2E edit ${stamp}`);
@@ -775,6 +780,7 @@ test("edits the home page: a refused save keeps what was typed, then upload, pre
   await expect(page.getByText(`E2E notice ${stamp}`)).toBeVisible();
   await expect(page.getByRole("link", { name: "Shop Silver" })).toHaveAttribute("href", "/gifts/eid");
   await expect(page.getByRole("img", { name: "E2E hero photo" })).toBeVisible();
+  await expect(page.getByRole("img", { name: "E2E silver tile" })).toBeVisible();
   await expect(page.getByRole("heading", { name: `Bridal ${stamp}` })).toBeVisible();
   // On a computer the hero video plays silently over the photo, and can be paused.
   const heroVideo = page.locator("section video[autoplay]");
@@ -808,6 +814,7 @@ test("edits the home page: a refused save keeps what was typed, then upload, pre
   await page.getByLabel("Message 1").fill("Cash on delivery across Pakistan");
   await page.getByRole("button", { name: "Remove the video" }).click();
   await page.getByRole("button", { name: "Remove photo" }).click();
+  await page.getByRole("button", { name: "Remove Silver photo" }).click();
   await page.getByLabel("Row 3: collection").selectOption("");
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(page.getByText("Draft saved.")).toBeVisible();
@@ -817,6 +824,7 @@ test("edits the home page: a refused save keeps what was typed, then upload, pre
   await expect(page.getByText("The Silver Edit, 2026")).toBeVisible();
   await expect(page.getByText(`E2E notice ${stamp}`)).toHaveCount(0);
   await expect(page.locator("section video[autoplay]")).toHaveCount(0);
+  await expect(page.getByRole("img", { name: "E2E silver tile" })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -1487,6 +1495,26 @@ test("deeper reports: the funnel, sources, lifetime value and cohorts, with thei
   const cohortsCsv = await page.request.get("/admin/sales/export/cohorts");
   expect(cohortsCsv.status()).toBe(200);
   expect((await cohortsCsv.text()).replace(/^﻿/, "")).toMatch(/^First order month,Customers,Ordered in month 1 \(%\)/);
+  expect(errors).toEqual([]);
+});
+
+test("the products list finds a piece by name as you type, and filters at once", async ({ page }, testInfo) => {
+  const errors = watchConsole(page);
+  await signIn(page, testInfo.project.name);
+  await page.goto("/admin/products");
+  const results = page.getByRole("status").filter({ hasText: /pieces?$|No pieces match/ });
+  await expect(results).not.toHaveText("1 piece");
+  // No Enter, no Filter button: the list follows the typing.
+  await page.getByRole("searchbox", { name: "Name or SKU" }).pressSequentially("rawan cuff", { delay: 30 });
+  await expect(page).toHaveURL(/[?&]q=rawan\+cuff/);
+  await expect(results).toHaveText("1 piece");
+  await expect(page.getByText("Rawan Cuff", { exact: true })).toBeVisible();
+  await expect(page.getByRole("searchbox", { name: "Name or SKU" })).toBeFocused();
+  // A list choice applies straight away, keeping the words typed.
+  await page.getByLabel("Line").selectOption("FASHION");
+  await expect(page).toHaveURL(/line=FASHION/);
+  await expect(results).toHaveText("No pieces match.");
+  await expect(page.getByRole("searchbox", { name: "Name or SKU" })).toHaveValue("rawan cuff");
   expect(errors).toEqual([]);
 });
 

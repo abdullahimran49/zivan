@@ -5,7 +5,7 @@ import { HIDDEN_CHARACTERS } from "./text-rules";
 
 /**
  * What the client edits on the home page (plan v2, "Homepage and pages"): the announcement bar, the
- * hero (words, buttons, photo) and the featured collection rows. Pure, so the dashboard, the shop and
+ * hero (words, buttons, photo), the photos on the Silver and Fashion tiles and the featured collection rows. Pure, so the dashboard, the shop and
  * the tests share one set of rules. Stored as JSON in two Setting rows: a draft the staff preview, and
  * the published copy the shop shows. Stored values are read back through `parseHome`, never trusted.
  */
@@ -104,6 +104,11 @@ export const homeSchema = z
       })
       .strict()
       .refine((h) => !h.video || h.photo, { message: "Add a photo as well. Phones show the photo, and it shows while the video loads.", path: ["video"] }),
+    // The two line tiles under the "Why ZIVAN" strip. Added later: older versions have no such field.
+    lines: z
+      .object({ silver: photo.nullable(), fashion: photo.nullable() })
+      .strict()
+      .default({ silver: null, fashion: null }),
     rows: z
       .array(row)
       .max(LIMITS.rows)
@@ -114,6 +119,7 @@ export const homeSchema = z
 export type HomeContent = z.infer<typeof homeSchema>;
 export type HomeRow = HomeContent["rows"][number];
 export type HomePhoto = NonNullable<HomeContent["hero"]["photo"]>;
+export type HomeLine = keyof HomeContent["lines"];
 
 /** The home page as it was built, used until the client publishes their own. */
 export const defaultHome: HomeContent = {
@@ -128,6 +134,7 @@ export const defaultHome: HomeContent = {
     photo: null,
     video: null,
   },
+  lines: { silver: null, fashion: null },
   rows: [
     { collection: "new-in", eyebrow: "Just arrived", title: "New in" },
     { collection: "bestsellers", eyebrow: "Most loved", title: "Bestsellers" },
@@ -148,4 +155,5 @@ export function rowHref(slug: string) {
 }
 
 /** Photo and video keys one content version uses, for removing files nobody shows any more. */
-export const mediaKeys = (content: HomeContent | null) => [content?.hero.photo?.key, content?.hero.video?.key].filter((k): k is string => Boolean(k));
+export const mediaKeys = (content: HomeContent | null) =>
+  [content?.hero.photo?.key, content?.hero.video?.key, content?.lines.silver?.key, content?.lines.fashion?.key].filter((k): k is string => Boolean(k));

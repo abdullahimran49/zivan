@@ -5,7 +5,8 @@ import { homeSchema, LIMITS, type HomeContent } from "@/lib/homepage";
  * that need the database (the chosen collections exist, nobody saved in between).
  *
  * Field names: message0-2; eyebrow, headline, emphasis, intro; primaryLabel/Href, secondaryLabel/Href;
- * photoKey, photoWidth, photoHeight, photoAlt; videoKey, videoWidth, videoHeight; row0-3 Collection, Eyebrow, Title.
+ * photoKey, photoWidth, photoHeight, photoAlt; videoKey, videoWidth, videoHeight; the same four for the line tiles
+ * as silverPhotoKey… and fashionPhotoKey…; row0-3 Collection, Eyebrow, Title.
  */
 
 export type HomeFields = Record<string, string>;
@@ -14,6 +15,12 @@ const str = (v: FormDataEntryValue | null) => (typeof v === "string" ? v : "");
 /** One line of text: runs of spaces and line breaks become one space. */
 const line = (form: FormData, name: string) => str(form.get(name)).replace(/\s+/g, " ").trim();
 const int = (v: string) => (/^\d{1,5}$/.test(v) ? Number(v) : NaN);
+/** A photo from its four fields (`photoKey`, `photoWidth`…, or with a prefix: `silverPhotoKey`…), or null when none was uploaded. */
+function photoFrom(form: FormData, prefix: "" | "silver" | "fashion") {
+  const name = (part: string) => (prefix ? `${prefix}Photo${part}` : `photo${part}`);
+  const key = line(form, name("Key"));
+  return key ? { key, width: int(line(form, name("Width"))), height: int(line(form, name("Height"))), alt: line(form, name("Alt")) } : null;
+}
 
 /** The form as typed, or the problems with it, field by field. */
 export function readHomeForm(form: FormData): { input: HomeContent } | { fields: HomeFields } {
@@ -28,7 +35,6 @@ export function readHomeForm(form: FormData): { input: HomeContent } | { fields:
 
   const secondaryLabel = line(form, "secondaryLabel");
   const secondaryHref = line(form, "secondaryHref");
-  const photoKey = line(form, "photoKey");
   const videoKey = line(form, "videoKey");
 
   const rows: { collection: string; eyebrow: string; title: string }[] = [];
@@ -49,11 +55,10 @@ export function readHomeForm(form: FormData): { input: HomeContent } | { fields:
       intro: line(form, "intro"),
       primary: { label: line(form, "primaryLabel"), href: line(form, "primaryHref") },
       secondary: secondaryLabel || secondaryHref ? { label: secondaryLabel, href: secondaryHref } : null,
-      photo: photoKey
-        ? { key: photoKey, width: int(line(form, "photoWidth")), height: int(line(form, "photoHeight")), alt: line(form, "photoAlt") }
-        : null,
+      photo: photoFrom(form, ""),
       video: videoKey ? { key: videoKey, width: int(line(form, "videoWidth")), height: int(line(form, "videoHeight")) } : null,
     },
+    lines: { silver: photoFrom(form, "silver"), fashion: photoFrom(form, "fashion") },
     rows,
   };
 
@@ -64,7 +69,7 @@ export function readHomeForm(form: FormData): { input: HomeContent } | { fields:
   for (const issue of parsed.error.issues) {
     const name = fieldName(issue.path, messageIndex, rowIndex);
     fields[name] ??=
-      name.startsWith("photo") && name !== "photoAlt" ? "Upload the photo again." : name === "videoKey" && issue.path.length > 2 ? "Upload the video again." : tidy(issue.message);
+      /^(silver|fashion)?[pP]hoto(Key|Width|Height)$/.test(name) ? "Upload the photo again." : name === "videoKey" && issue.path.length > 2 ? "Upload the video again." : tidy(issue.message);
   }
   return { fields };
 }
@@ -73,6 +78,7 @@ export function readHomeForm(form: FormData): { input: HomeContent } | { fields:
 function fieldName(path: PropertyKey[], messageIndex: number[], rowIndex: number[]): string {
   const [top, a, b, c] = path.map(String);
   if (top === "announcement") return a === undefined ? "message0" : `message${messageIndex[Number(a)] ?? 0}`;
+  if (top === "lines") return a && b ? `${a}Photo${cap(b)}` : `${a ?? "silver"}PhotoAlt`;
   if (top === "rows") return a === undefined || b === undefined ? "rows" : `row${rowIndex[Number(a)]}${cap(b)}`;
   if (top === "hero") {
     if ((a === "primary" || a === "secondary" || a === "photo") && b) return `${a}${cap(b)}`;

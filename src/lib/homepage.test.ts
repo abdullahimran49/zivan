@@ -68,7 +68,7 @@ describe("home page content", () => {
 
   it("allows no announcement, one button, no photo and no rows", () => {
     const plain = { announcement: [], hero: { ...defaultHome.hero, eyebrow: "", emphasis: "", intro: "", secondary: null, photo: null }, rows: [] };
-    expect(parseHome(plain)).toEqual(plain);
+    expect(parseHome(plain)).toEqual({ ...plain, lines: { silver: null, fashion: null } });
   });
 
   it("trims what it keeps", () => {
@@ -80,8 +80,16 @@ describe("home page content", () => {
     const video = { key: "home/video-abcdefghijkl", width: 1920, height: 1080 };
     expect(mediaKeys(parseHome(withHero({ photo })))).toEqual(["home/abcdefghijkl"]);
     expect(mediaKeys(parseHome(withHero({ photo, video })))).toEqual(["home/abcdefghijkl", "home/video-abcdefghijkl"]);
+    const tile = { key: "home/silvertile12", width: 1200, height: 1440, alt: "Silver rings" };
+    expect(mediaKeys(parseHome({ ...defaultHome, lines: { silver: tile, fashion: null } }))).toEqual(["home/silvertile12"]);
     expect(mediaKeys(defaultHome)).toEqual([]);
     expect(mediaKeys(null)).toEqual([]);
+  });
+
+  it("reads versions saved before the line tiles had photos", () => {
+    const older: Record<string, unknown> = { ...defaultHome };
+    delete older.lines;
+    expect(parseHome(older)?.lines).toEqual({ silver: null, fashion: null });
   });
 
   it("needs a photo with a video, and still reads versions saved before videos existed", () => {

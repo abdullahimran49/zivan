@@ -13,7 +13,7 @@ import {
   type HomeFormState,
   type HomeStepState,
 } from "@/app/admin/(dashboard)/homepage/actions";
-import { LIMITS, type HomeContent, type HomePhoto } from "@/lib/homepage";
+import { LIMITS, type HomeContent, type HomeLine, type HomePhoto } from "@/lib/homepage";
 import { videoUrl } from "@/lib/media/url";
 import { videoFileProblem } from "@/lib/media/video-rules";
 import { buttonClass, Checkbox, Notice, SelectField, SubmitButton, TextArea, TextField } from "./form";
@@ -70,7 +70,14 @@ export function HomeEditor({ content, version, collections, notice }: { content:
       <fieldset className="space-y-4">
         <legend className="font-display text-2xl">Hero</legend>
         <p className="text-xs text-stone">The first thing shoppers see: a photo, a headline and up to two buttons.</p>
-        <HeroPhotoField initial={hero.photo} altError={f.photoAlt} error={f.photoKey ?? f.photoWidth ?? f.photoHeight} />
+        <PhotoField
+          initial={hero.photo}
+          altError={f.photoAlt}
+          error={f.photoKey ?? f.photoWidth ?? f.photoHeight}
+          previewAlt="The hero photo"
+          emptyHint="No photo yet: the shop shows its placeholder. Use a portrait or square photo at least 1,200 pixels wide; on phones it is cropped to 4:3."
+          altHint="For example: Model wearing the Seher pendant in silver."
+        />
         <HeroVideoField initial={hero.video} error={f.videoKey ?? f.videoWidth ?? f.videoHeight} />
         <TextField label="Small line above" name="eyebrow" defaultValue={hero.eyebrow} error={f.eyebrow} maxLength={LIMITS.eyebrow} autoComplete="off" hint="Optional, for example the name of the season's edit." />
         <div className="grid gap-4 sm:grid-cols-2">
@@ -83,6 +90,29 @@ export function HomeEditor({ content, version, collections, notice }: { content:
           <TextField label="Main button link" name="primaryHref" defaultValue={hero.primary.href} error={f.primaryHref} maxLength={LIMITS.href} autoComplete="off" spellCheck={false} required hint="A page on this shop, like /silver or /gifts/eid." />
           <TextField label="Second button words" name="secondaryLabel" defaultValue={hero.secondary?.label ?? ""} error={f.secondaryLabel} maxLength={LIMITS.buttonLabel} autoComplete="off" hint="Leave both empty for one button." />
           <TextField label="Second button link" name="secondaryHref" defaultValue={hero.secondary?.href ?? ""} error={f.secondaryHref} maxLength={LIMITS.href} autoComplete="off" spellCheck={false} />
+        </div>
+      </fieldset>
+
+      <fieldset className="space-y-4">
+        <legend className="font-display text-2xl">Silver and Fashion tiles</legend>
+        <p className="text-xs text-stone">The two large tiles under the hero that lead to each line. Without a photo, a tile shows its drawn placeholder.</p>
+        <div className="grid gap-8 md:grid-cols-2">
+          {(["silver", "fashion"] as const satisfies HomeLine[]).map((key) => {
+            const name = key === "silver" ? "Silver" : "Fashion";
+            return (
+              <PhotoField
+                key={key}
+                prefix={key}
+                label={`${name} Jewelry photo`}
+                initial={content.lines[key]}
+                altError={f[`${key}PhotoAlt`]}
+                error={f[`${key}PhotoKey`] ?? f[`${key}PhotoWidth`] ?? f[`${key}PhotoHeight`]}
+                previewAlt={`The ${name} Jewelry tile photo`}
+                emptyHint="No photo yet. Use a portrait photo at least 1,200 pixels wide: computers show it tall (5:6), phones crop it to 4:3."
+                altHint={key === "silver" ? "For example: Silver rings stacked on a hand." : "For example: Gold-plated hoops worn with a kurta."}
+              />
+            );
+          })}
         </div>
       </fieldset>
 
@@ -114,37 +144,55 @@ export function HomeEditor({ content, version, collections, notice }: { content:
   );
 }
 
-/** The hero photo: uploaded, shown and removed here; its key travels with the form in hidden fields. */
-function HeroPhotoField({ initial, error, altError }: { initial: HomePhoto | null; error?: string; altError?: string }) {
+/**
+ * A home page photo (the hero's, or a line tile's with `prefix`): uploaded, shown and removed here; its
+ * key travels with the form in hidden fields (`photoKey`…, or `silverPhotoKey`…).
+ */
+function PhotoField({
+  initial,
+  error,
+  altError,
+  prefix,
+  label = "Photo",
+  previewAlt,
+  emptyHint,
+  altHint,
+}: {
+  initial: HomePhoto | null;
+  error?: string;
+  altError?: string;
+  prefix?: HomeLine;
+  label?: string;
+  previewAlt: string;
+  emptyHint: string;
+  altHint: string;
+}) {
   const [photo, setPhoto] = useState<UploadedPhoto | null>(initial);
+  const name = (part: string) => (prefix ? `${prefix}Photo${part}` : `photo${part}`);
+  // Three photo boxes share the page, so each tile's buttons say whose photo they change.
+  const line = prefix === "silver" ? "Silver" : prefix === "fashion" ? "Fashion" : null;
+  const labels = line ? { upload: `Upload ${line} photo`, replace: `Replace ${line} photo`, remove: `Remove ${line} photo` } : undefined;
   return (
     <div className="space-y-3">
-      <p className="text-sm text-ink">Photo</p>
+      <p className="text-sm text-ink">{label}</p>
       {photo && (
         <>
-          <input type="hidden" name="photoKey" value={photo.key} />
-          <input type="hidden" name="photoWidth" value={photo.width} />
-          <input type="hidden" name="photoHeight" value={photo.height} />
+          <input type="hidden" name={name("Key")} value={photo.key} />
+          <input type="hidden" name={name("Width")} value={photo.width} />
+          <input type="hidden" name={name("Height")} value={photo.height} />
         </>
       )}
-      <PhotoUpload
-        photo={photo}
-        onChange={setPhoto}
-        upload={uploadHomePhotoAction}
-        previewAlt="The hero photo"
-        error={error}
-        emptyHint="No photo yet: the shop shows its placeholder. Use a portrait or square photo at least 1,200 pixels wide; on phones it is cropped to 4:3."
-      />
+      <PhotoUpload photo={photo} onChange={setPhoto} upload={uploadHomePhotoAction} previewAlt={previewAlt} error={error} emptyHint={emptyHint} labels={labels} />
       {photo && (
         <TextField
-          label="Photo description"
-          name="photoAlt"
+          label={line ? `${line} photo description` : "Photo description"}
+          name={name("Alt")}
           defaultValue={initial?.key === photo.key ? initial.alt : ""}
           key={photo.key}
           error={altError}
           maxLength={LIMITS.alt}
           autoComplete="off"
-          hint="For shoppers who cannot see the photo, for example: Model wearing the Seher pendant in silver."
+          hint={`For shoppers who cannot see the photo. ${altHint}`}
           required
         />
       )}

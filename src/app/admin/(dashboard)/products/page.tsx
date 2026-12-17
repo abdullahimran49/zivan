@@ -8,6 +8,7 @@ import { getHandPickedCollections, listProducts } from "@/lib/admin/products";
 import { LOW_STOCK } from "@/lib/catalog-types";
 import { can } from "@/lib/staff/roles";
 import { requireStaff } from "@/lib/staff/session";
+import { SearchForm } from "@/components/admin/search-form";
 
 export const metadata: Metadata = { title: "Products" };
 
@@ -36,14 +37,14 @@ export default async function ProductsPage({ searchParams }: PageProps<"/admin/p
         </div>
       </div>
 
-      <form role="search" aria-label="Find pieces" className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_auto_auto_auto_auto]">
+      <SearchForm action="/admin/products" role="search" aria-label="Find pieces" className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_auto_auto_auto_auto]">
         <label className="sr-only" htmlFor="q">Name or SKU</label>
         <input id="q" name="q" type="search" defaultValue={filter.q} placeholder="Name or SKU" className="min-h-11 border border-line bg-paper px-3 text-base focus:border-ink focus:outline-none" />
         <Select name="line" label="Line" value={filter.line} options={[["", "Both lines"], ["SILVER", "Silver"], ["FASHION", "Fashion"]]} />
         <Select name="status" label="Status" value={filter.status} options={[["", "Not archived"], ["LIVE", "Live"], ["DRAFT", "Draft"], ["ARCHIVED", "Archived"]]} />
         <Select name="stock" label="Stock" value={filter.stock} options={[["", "Any stock"], ["low", `${LOW_STOCK} or fewer`], ["out", "Sold out"]]} />
         <button type="submit" className={buttonClass("outline")}>Filter</button>
-      </form>
+      </SearchForm>
 
       <p className="mt-6 text-sm text-stone" role="status">
         {total === 0 ? "No pieces match." : `${total} ${total === 1 ? "piece" : "pieces"}`}
