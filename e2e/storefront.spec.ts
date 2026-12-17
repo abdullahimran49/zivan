@@ -310,6 +310,9 @@ test.describe("Product", () => {
   test("unknown products show the branded 404 page, kept out of search results", async ({ page }) => {
     await page.goto("/silver/rings/not-a-real-piece");
     await expect(page.getByRole("heading", { name: "This piece has moved on" })).toBeVisible();
+    // Inside the shop's own header and footer: one logo, not a second header of its own.
+    await expect(page.getByRole("link", { name: "ZIVAN home" })).toHaveCount(1);
+    await expect(page.getByRole("contentinfo")).toBeVisible();
     // The page streams, so its status is 200 (a new piece must render without a rebuild, so unknown
     // addresses cannot be refused up front). Next.js marks it noindex instead: no soft 404 in results.
     await expect(page.locator('meta[name="robots"][content="noindex"]').first()).toBeAttached();

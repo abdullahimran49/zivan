@@ -147,7 +147,7 @@ function LineTiles({ photos }: { photos: HomeContent["lines"] }) {
 
 function CategoryTiles() {
   return (
-    <section className="mx-auto max-w-[1440px] px-4 pt-16 md:px-10 md:pt-24">
+    <section aria-label="Shop by category" className="mx-auto max-w-[1440px] px-4 pt-16 md:px-10 md:pt-24">
       <SectionHeading eyebrow="Find your piece" title="Shop by category" />
       <ul className="grid grid-cols-3 gap-3 md:grid-cols-6 md:gap-6">
         {categories.map((c, i) => (

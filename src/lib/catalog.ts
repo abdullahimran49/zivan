@@ -488,7 +488,10 @@ export async function getGiftCounts(): Promise<Record<string, number>> {
   return Object.fromEntries(entries);
 }
 
-/** Every live set, both lines, in merchandised order. */
-export async function getSets() {
-  return (await liveProducts()).map((l) => l.product).filter((p) => p.category === "sets");
+/** Every live piece of one category (rings, sets…) from both lines, in merchandised order. */
+export async function getCategoryPieces(category: string) {
+  return (await liveProducts()).map((l) => l.product).filter((p) => p.category === category);
 }
+
+/** Every live set, both lines, in merchandised order. */
+export const getSets = () => getCategoryPieces("sets");

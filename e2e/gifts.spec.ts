@@ -71,6 +71,24 @@ test("New in and Sets list pieces from both lines", async ({ page }, testInfo) =
   await expectAccessible(page);
 });
 
+test("every Shop by category tile on the home page opens that category from both lines", async ({ page, request }, testInfo) => {
+  await page.goto("/");
+  const tiles = page.getByRole("region", { name: "Shop by category" }).getByRole("link");
+  const hrefs = await tiles.evaluateAll((links) => links.map((a) => a.getAttribute("href")!));
+  expect(hrefs).toEqual(["/rings", "/necklaces", "/earrings", "/bracelets", "/anklets", "/sets"]);
+  for (const href of hrefs) expect((await request.get(href)).status(), href).toBe(200);
+
+  await tiles.filter({ hasText: /^Rings$/ }).click();
+  await expect(page).toHaveURL(/\/rings$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Rings" })).toBeVisible();
+  const names = await page.getByRole("article").getByRole("heading", { level: 3 }).allTextContents();
+  expect(names).toEqual(expect.arrayContaining(["Halo Band Ring", "Laila Stack Rings, set of 3"])); // one of each line
+  await expect(page.getByRole("navigation", { name: "Rings by line" }).getByRole("link", { name: "Fashion rings" })).toHaveAttribute("href", "/fashion/rings");
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /\/rings$/);
+  await expectAccessible(page);
+  await attachScreenshot(page, testInfo, "category-both-lines");
+});
+
 test("the home page gifting band leads to real gift pages", async ({ page, request }) => {
   await page.goto("/");
   const hrefs = await page.locator('a[href^="/gifts"]').evaluateAll((links) => [...new Set(links.map((a) => a.getAttribute("href")!))]);
