@@ -171,7 +171,7 @@ export function SearchPanel({ onClose, assistant = false }: { onClose: () => voi
               autoCapitalize="off"
               spellCheck={false}
               enterKeyHint="search"
-              placeholder="Search rings, jhumka, silver chain…"
+              placeholder="Search products"
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={onKeyDown}
               className="h-12 w-full min-w-0 bg-transparent font-display text-xl text-ink placeholder:text-stone focus:outline-none md:text-3xl"

@@ -90,7 +90,7 @@ function SearchHero({ query }: { query: string }) {
             maxLength={80}
             autoComplete="off"
             enterKeyHint="search"
-            placeholder="Rings, jhumka, silver chain…"
+            placeholder="Search products"
             className="min-h-12 w-full min-w-0 bg-transparent text-base text-ink placeholder:text-stone focus:outline-none"
           />
           <button type="submit" className="flex h-12 w-12 shrink-0 items-center justify-center text-ink" aria-label="Search">

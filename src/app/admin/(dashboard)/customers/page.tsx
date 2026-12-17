@@ -10,6 +10,7 @@ import { formatPKR } from "@/lib/money";
 import { formatPkMobile } from "@/lib/pakistan";
 import { can } from "@/lib/staff/roles";
 import { requireStaff } from "@/lib/staff/session";
+import { SearchForm } from "@/components/admin/search-form";
 
 export const metadata: Metadata = { title: "Customers" };
 
@@ -60,7 +61,7 @@ export default async function CustomersPage({ searchParams }: PageProps<"/admin/
         </ul>
       </nav>
 
-      <form role="search" aria-label="Find customers" className="mt-6 flex flex-wrap items-end gap-3">
+      <SearchForm action="/admin/customers" role="search" aria-label="Find customers" className="mt-6 flex flex-wrap items-end gap-3">
         {query.filter !== "all" && <input type="hidden" name="filter" value={query.filter} />}
         <div className="w-full max-w-md">
           <label className="sr-only" htmlFor="q">Name, phone or email</label>
@@ -90,7 +91,7 @@ export default async function CustomersPage({ searchParams }: PageProps<"/admin/
           </div>
         )}
         <button type="submit" className={buttonClass("outline")}>Show</button>
-      </form>
+      </SearchForm>
 
       <p className="mt-6 text-sm text-stone" role="status">
         {total === 0 ? (query.q || query.tag ? "No customers match." : "No customers here yet.") : `${total} ${total === 1 ? "customer" : "customers"}`}

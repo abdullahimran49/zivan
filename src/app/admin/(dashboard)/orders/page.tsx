@@ -12,6 +12,7 @@ import { orderCode } from "@/lib/pakistan";
 import { levelFor } from "@/lib/risk";
 import { can } from "@/lib/staff/roles";
 import { requireStaff } from "@/lib/staff/session";
+import { SearchForm } from "@/components/admin/search-form";
 
 export const metadata: Metadata = { title: "Orders" };
 
@@ -57,7 +58,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ord
         </ul>
       </nav>
 
-      <form role="search" aria-label="Find orders" className="mt-6 flex gap-3">
+      <SearchForm action="/admin/orders" role="search" aria-label="Find orders" className="mt-6 flex gap-3">
         <input type="hidden" name="queue" value={queue} />
         <label className="sr-only" htmlFor="q">{can(staff.role, "orders.contact") ? "Order number, name or phone" : "Order number or name"}</label>
         <input
@@ -69,7 +70,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ord
           className="min-h-11 w-full max-w-md border border-line bg-paper px-3 text-base focus:border-ink focus:outline-none"
         />
         <button type="submit" className={buttonClass("outline")}>Find</button>
-      </form>
+      </SearchForm>
 
       <p className="mt-6 text-sm text-stone" role="status">
         {total === 0 ? (q ? "No orders match." : `Nothing ${queues[queue].label.toLowerCase()}.`) : `${total} ${total === 1 ? "order" : "orders"}`}

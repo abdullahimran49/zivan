@@ -76,6 +76,14 @@ describe("the home page editor form", () => {
     expect(fieldsOf({ ...photo, photoWidth: "-5", photoAlt: "x" })).toEqual({ photoWidth: "Upload the photo again." });
   });
 
+  it("keeps a photo on each line tile, with its own description and its own errors", () => {
+    const silver = { silverPhotoKey: "home/silverphoto1", silverPhotoWidth: "1200", silverPhotoHeight: "1440" };
+    expect(fieldsOf(silver)).toEqual({ silverPhotoAlt: "This is needed." });
+    const read = readHomeForm(form({ ...silver, silverPhotoAlt: "Silver rings on a hand" }));
+    expect("input" in read && read.input.lines).toEqual({ silver: { key: "home/silverphoto1", width: 1200, height: 1440, alt: "Silver rings on a hand" }, fashion: null });
+    expect(fieldsOf({ fashionPhotoKey: "products/x", fashionPhotoWidth: "1", fashionPhotoHeight: "1", fashionPhotoAlt: "x" })).toEqual({ fashionPhotoKey: "Upload the photo again." });
+  });
+
   it("keeps a hero video only from the home video upload, and only with a photo", () => {
     const photo = { photoKey: "home/abcdefghijkl", photoWidth: "1200", photoHeight: "1500", photoAlt: "Model wearing the Seher pendant" };
     const video = { videoKey: "home/video-abcdefghijkl", videoWidth: "1920", videoHeight: "1080" };
