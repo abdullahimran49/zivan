@@ -30,7 +30,7 @@ export const absoluteUrl = (path: string, env?: Env) => new URL(path, `${siteUrl
 export const isIndexable = (env: Env = process.env) => env.VERCEL_ENV === "production" && env.SITE_NOINDEX !== "1";
 
 /** The shop's fixed pages, most important first. */
-export const STATIC_PATHS = ["/", "/silver", "/fashion", "/new", "/sets", "/gifts", "/journal", "/about", "/size-guide", "/care", "/shipping", "/returns", "/faq", "/contact", "/privacy", "/terms"] as const;
+export const STATIC_PATHS = ["/", "/silver", "/fashion", "/new", "/rings", "/necklaces", "/earrings", "/bracelets", "/anklets", "/sets", "/gifts", "/journal", "/about", "/size-guide", "/care", "/shipping", "/returns", "/faq", "/contact", "/privacy", "/terms"] as const;
 
 /** Paths crawlers are asked to leave alone: private, per-shopper or not meant to be found by search. */
 export const DISALLOWED_PATHS = ["/admin", "/api/", "/account", "/bag", "/checkout", "/order/", "/preview/", "/track", "/wishlist", "/search", "/media/reviews/"];
