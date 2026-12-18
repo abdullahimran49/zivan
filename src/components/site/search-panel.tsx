@@ -77,7 +77,8 @@ export function SearchPanel({ onClose, assistant = false }: { onClose: () => voi
     };
   }, [trimmed]);
 
-  const shown = trimmed && results ? results : null;
+  // Only suggestions for what is typed now: while a new query waits, older ones must not be opened.
+  const shown = trimmed && results?.query === trimmed ? results : null;
   const items = shown?.items ?? [];
   const listId = `${id}-list`;
   const optionId = (i: number) => `${id}-option-${i}`;

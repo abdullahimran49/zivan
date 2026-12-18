@@ -51,8 +51,12 @@ async function main() {
 
   // Delivery settings with the plan v2 defaults, kept if already set (edited at /admin/settings/delivery).
   // Zones an interrupted end-to-end run added are taken out again.
-  const delivery = await db.setting.findUnique({ where: { key: "delivery" } });
-  const current = delivery ? parseDelivery(delivery.value) : defaultDelivery;
+  // The older separate settings are folded in (as the app reads them) before they are removed below.
+  const legacyKeys = ["deliveryFeeMinor", "freeShippingThresholdMinor", "reservationMinutes"];
+  const stored = await db.setting.findMany({ where: { key: { in: ["delivery", ...legacyKeys] } } });
+  const delivery = stored.find((r) => r.key === "delivery");
+  const legacy = Object.fromEntries(stored.filter((r) => r.key !== "delivery").map((r) => [r.key, r.value]));
+  const current = delivery || Object.keys(legacy).length ? parseDelivery(delivery?.value, legacy) : defaultDelivery;
   const value = { ...current, zones: current.zones.filter((z) => !z.name.startsWith("E2E")) };
   await db.setting.upsert({ where: { key: "delivery" }, update: { value }, create: { key: "delivery", value } });
   // Older separate settings, and the announcement bar (home page content now, see homepage.ts).

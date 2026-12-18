@@ -12,11 +12,15 @@ const KEY = "zivan-wishlist";
 const CHANGE = "zivan-wishlist-change";
 
 let memory: string | null = null;
+/** Set once a write to storage failed (full, or blocked): from then on the memory copy is the list. */
+let inMemory = false;
 
 function getRaw(): string | null {
+  if (inMemory) return memory;
   try {
     return window.localStorage.getItem(KEY);
   } catch {
+    inMemory = true;
     return memory;
   }
 }
@@ -26,7 +30,8 @@ function setRaw(value: string) {
   try {
     window.localStorage.setItem(KEY, value);
   } catch {
-    // blocked or full: the memory copy stands in
+    // Full or blocked: storage may still return the old list, so reads use the memory copy now.
+    inMemory = true;
   }
 }
 

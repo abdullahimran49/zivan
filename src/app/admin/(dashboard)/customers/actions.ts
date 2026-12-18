@@ -1,6 +1,7 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
+import { CATALOG_TAG } from "@/lib/catalog";
 import { CustomerError, eraseCustomer, setCustomerTags } from "@/lib/admin/customers";
 import { requireStaff } from "@/lib/staff/session";
 
@@ -39,6 +40,8 @@ export async function eraseCustomerAction(form: FormData): Promise<CustomerActio
     const { orders, keptPhone } = await eraseCustomer(staff, id, str(form.get("confirm")).slice(0, 40));
     revalidatePath("/admin/customers");
     revalidatePath(`/admin/customers/${id}`);
+    // Their reviews were deleted: product pages must stop showing them, and their stars.
+    updateTag(CATALOG_TAG);
     const kept = keptPhone ? " The number stays on the no-cash-on-delivery list, with nothing else beside it." : "";
     return `Personal details erased. ${orders} ${orders === 1 ? "order keeps" : "orders keep"} amounts and city only.${kept}`;
   });

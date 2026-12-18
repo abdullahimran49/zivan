@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { atLeastOne, PLACEHOLDER_SLUG } from "@/lib/static-params";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import { ProductView } from "@/components/analytics/page-views";
 import { ProductDetail } from "@/components/product/product-detail";
-import { getBoughtTogether, getCategory, getCompleteLook, getProduct, getProductParams, getRelated, getReviews, getStoreRating } from "@/lib/catalog";
+import { getBoughtTogether, getCategory, getCompleteLook, getProduct, getProductBySlug, getProductParams, getRelated, getReviews, getStoreRating } from "@/lib/catalog";
 import { withoutRepeats } from "@/lib/bought-together";
 import { productHref, type CatalogProduct } from "@/lib/catalog-types";
 import { contactFrom, pieceWhatsapp } from "@/lib/contact";
@@ -22,8 +22,9 @@ export async function generateMetadata({ params }: PageProps<"/[line]/[category]
   const p = await getProduct(line, category, slug);
   if (!p) return {};
   return {
-    title: p.name,
-    description: `${p.description} ${p.material}. ${formatPKR(p.priceMinor)}, cash on delivery across Pakistan.`,
+    // The editor's search title and description when staff set them.
+    title: p.seoTitle ?? p.name,
+    description: p.seoDescription ?? `${p.description} ${p.material}. ${formatPKR(p.priceMinor)}, cash on delivery across Pakistan.`,
     alternates: { canonical: productHref(p) },
     ...(p.photos?.length ? { openGraph: { images: p.photos.slice(0, 2).map((ph) => ({ url: photoUrl(ph.key, 1600), alt: ph.alt })) } } : {}),
   };
@@ -44,7 +45,12 @@ export const instant = false;
 export default async function ProductPage({ params }: PageProps<"/[line]/[category]/[slug]">) {
   const { line, category, slug } = await params;
   const product = await getProduct(line, category, slug);
-  if (!product) notFound();
+  if (!product) {
+    // A piece moved to another line or category: old links lead to where it is now.
+    const moved = await getProductBySlug(slug);
+    if (moved) permanentRedirect(productHref(moved));
+    notFound();
+  }
 
   const [cat, together, fullLook, moreRelated, reviews, settings, storeRating] = await Promise.all([
     getCategory(product.line, product.category),

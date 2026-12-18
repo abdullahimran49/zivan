@@ -248,8 +248,10 @@ export async function addOrderNote(staff: Staff, orderId: string, body: string) 
 export async function setCodBlocked(staff: Staff, customerId: string, blocked: boolean) {
   if (!can(staff.role, "orders.manage")) throw new OrderError("Your role cannot do this.");
   await db.$transaction(async (tx) => {
-    const found = await tx.customer.findUnique({ where: { id: customerId }, select: { codBlocked: true, refusalCount: true, erasedAt: true } });
-    if (!found) throw new OrderError("This customer no longer exists.");
+    // Locked first, so an erasure running at the same moment is either finished (and seen) or waits.
+    const [locked] = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Customer" WHERE id = ${customerId} FOR UPDATE`;
+    if (!locked) throw new OrderError("This customer no longer exists.");
+    const found = await tx.customer.findUniqueOrThrow({ where: { id: customerId }, select: { codBlocked: true, refusalCount: true, erasedAt: true } });
     const { erasedAt, ...before } = found;
     // Switching it back on forgives past refusals, so one more refusal does not block the number at once.
     // An erased customer's number was kept only for this list: once off it, the number goes too.
@@ -257,7 +259,11 @@ export async function setCodBlocked(staff: Staff, customerId: string, blocked: b
       where: { id: customerId },
       data: blocked ? { codBlocked: true } : { codBlocked: false, refusalCount: 0, ...(erasedAt ? { phone: `erased:${customerId}` } : {}) },
     });
-    if (erasedAt && !blocked) await tx.order.updateMany({ where: { customerId }, data: { shipPhone: "" } });
+    if (erasedAt && !blocked) {
+      await tx.order.updateMany({ where: { customerId }, data: { shipPhone: "" } });
+      // Discount uses kept the number for the same reason; it goes from them too.
+      await tx.discountRedemption.updateMany({ where: { order: { customerId } }, data: { phone: `erased:${customerId}` } });
+    }
     await audit(tx, { staffId: staff.id, action: blocked ? "customer.codOff" : "customer.codOn", entity: "Customer", entityId: customerId, before, after: { codBlocked: blocked } });
   }, TX);
 }

@@ -173,7 +173,7 @@ export async function productInterest(period: Period, line: Line, limit = 20) {
            count(DISTINCT e."sessionId") FILTER (WHERE e.type = 'product_view' AND EXISTS (
              SELECT 1 FROM "Event" op JOIN "OrderItem" i ON i."orderId" = op."orderId" JOIN "Order" o ON o.id = op."orderId"
              WHERE op.type = 'order_placed' AND op."sessionId" = e."sessionId" AND i."productId" = p.id AND o.status <> 'CANCELLED'
-               AND op."createdAt" >= ${period.from} AND op."createdAt" < ${period.to}))::int AS buyers,
+               AND op."createdAt" >= e."createdAt" AND op."createdAt" >= ${period.from} AND op."createdAt" < ${period.to}))::int AS buyers,
            COALESCE((SELECT sum(i.quantity) FROM "OrderItem" i JOIN "Order" o ON o.id = i."orderId"
              WHERE i."productId" = p.id AND o.status <> 'CANCELLED' AND o."createdAt" >= ${period.from} AND o."createdAt" < ${period.to}), 0)::bigint AS sold
     FROM "Event" e JOIN "Product" p ON p.id = e."productId"
@@ -218,7 +218,7 @@ export async function inventory(line: Line, withCost: boolean, now = new Date())
     db.$queryRaw<{ variantId: string; productId: string; name: string; sku: string; size: string | null; stock: number; sold: bigint }[]>`
       SELECT v.id AS "variantId", p.id AS "productId", p.name, v.sku, v.size, v.stock,
              (SELECT COALESCE(sum(i.quantity), 0) FROM "OrderItem" i JOIN "Order" o ON o.id = i."orderId"
-               WHERE i."variantId" = v.id AND o.status <> 'CANCELLED' AND o."createdAt" >= ${since})::bigint AS sold
+               WHERE i."variantId" = v.id AND o.status NOT IN ('CANCELLED', 'RETURNED_TO_ORIGIN') AND o."createdAt" >= ${since})::bigint AS sold
       FROM "Variant" v JOIN "Product" p ON p.id = v."productId"
       WHERE p.status = 'LIVE' AND v.stock <= ${LOW_STOCK}
         AND (${lineText(line)}::text IS NULL OR p.line::text = ${lineText(line)}::text)

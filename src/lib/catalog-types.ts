@@ -34,6 +34,9 @@ export type CatalogProduct = {
   /** Silver weight in milligrams, shown on Silver pieces. */
   weightMg?: number;
   description: string;
+  /** Search page title and description set in the editor; the name and a generated line otherwise. */
+  seoTitle?: string;
+  seoDescription?: string;
   /** Uploaded photos in display order (keys for src/lib/media/url.ts). Empty: placeholder art is shown. */
   photos?: CatalogPhoto[];
   /** An optional short video (src/lib/media/videos.ts): the file and its poster frame share the key. */

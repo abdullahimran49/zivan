@@ -32,7 +32,11 @@ export const NO_DRAFT = "none";
 
 const json = (v: unknown) => v as Prisma.InputJsonValue;
 const lock = (tx: Tx, slug: string) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`zivan.page.${slug}`}))`;
-const versionOf = (row: Row | null) => row?.draftSavedAt?.toISOString() ?? NO_DRAFT;
+/**
+ * The draft's save time; with no draft, "none" and when the row last changed, so a form opened before
+ * someone published or discarded cannot save afterwards. "none" alone: a page never saved.
+ */
+const versionOf = (row: Row | null) => row?.draftSavedAt?.toISOString() ?? (row ? `${NO_DRAFT}:${row.updatedAt.toISOString()}` : NO_DRAFT);
 const publishedOf = (row: Row | null) => (row?.isPublished ? publishedFromColumns(row) : null);
 const draftOf = (row: Row | null) => (row?.draft == null ? null : parsePageContent(row.draft));
 const entity = (row: Row) => ({ entity: "Page", entityId: row.id });
@@ -47,7 +51,7 @@ function checkVersion(row: Row | null, expected: string) {
   const current = versionOf(row);
   if (current === expected) return;
   throw new PageError(
-    current === NO_DRAFT
+    current.startsWith(NO_DRAFT)
       ? "This draft was published or discarded by someone else. Reload the page to see it as it is now."
       : "Someone else saved this page after you opened it. Reload to see their changes, then make yours again.",
   );
@@ -111,7 +115,8 @@ export async function getPageForEdit(slug: string) {
 export async function readPageDraft(slug: string) {
   const row = await db.page.findUnique({ where: { slug } });
   const draft = draftOf(row);
-  return draft && row ? { content: draft, isJournal: row.isJournal, publishedAt: row.publishedAt } : null;
+  // The version comes from the same read, so a Publish button in the preview names what it shows.
+  return draft && row ? { content: draft, isJournal: row.isJournal, publishedAt: row.publishedAt, version: versionOf(row) } : null;
 }
 
 // ─── Writes ──────────────────────────────────────────────────────────────────
@@ -165,6 +170,7 @@ export async function savePageDraft(staff: Staff, slug: string, content: PageCon
 export async function publishPage(staff: Staff, slug: string, expectedVersion: string) {
   return db.$transaction(async (tx) => {
     const row = await load(tx, slug);
+    if (!row?.draftSavedAt && expectedVersion.startsWith(NO_DRAFT)) throw new PageError("There is no draft to publish. Save your changes first.");
     checkVersion(row, expectedVersion);
     const draft = draftOf(row);
     if (!row || !draft) throw new PageError("There is no draft to publish. Save your changes first.");
@@ -193,6 +199,7 @@ export async function publishPage(staff: Staff, slug: string, expectedVersion: s
 export async function discardPageDraft(staff: Staff, slug: string, expectedVersion: string) {
   return db.$transaction(async (tx) => {
     const row = await load(tx, slug);
+    if (!row?.draftSavedAt && expectedVersion.startsWith(NO_DRAFT)) throw new PageError("There is no draft to discard.");
     checkVersion(row, expectedVersion);
     if (!row || !row.draftSavedAt) throw new PageError("There is no draft to discard.");
     if (row.isJournal && !row.isPublished && !row.publishedAt) {

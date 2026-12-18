@@ -10,6 +10,24 @@ const SYNCED = "zivan-wishlist-account";
 
 const signedIn = () => document.cookie.split("; ").some((c) => c === `${HINT}=1`);
 
+/** When this device last reached the server while signed in: once a day the session is slid there. */
+const TOUCHED = "zivan-session-touched";
+const TOUCH_EVERY_MS = 20 * 3_600_000;
+function touchDue() {
+  try {
+    return Date.now() - Number(window.localStorage.getItem(TOUCHED) ?? 0) > TOUCH_EVERY_MS;
+  } catch {
+    return false;
+  }
+}
+function touched() {
+  try {
+    window.localStorage.setItem(TOUCHED, String(Date.now()));
+  } catch {
+    // storage blocked
+  }
+}
+
 function flag(value?: boolean) {
   try {
     if (value === undefined) return window.localStorage.getItem(SYNCED) === "1";
@@ -23,7 +41,8 @@ function flag(value?: boolean) {
 
 /**
  * Keeps the wishlist on the shopper's account while they are signed in: merges once per page load,
- * then again a moment after each change. Signed out (no hint cookie), it does nothing, except to
+ * then again a moment after each change, and at least once a day (which also keeps the session's
+ * cookie in step with the server). Signed out (no hint cookie), it does nothing, except to
  * clear a list that came from an account, so the next person on this device does not see it.
  */
 export function WishlistSync() {
@@ -49,7 +68,8 @@ export function WishlistSync() {
     const ids = snapshot ? here.filter((id) => !snapshot.includes(id)) : here;
     const removed = snapshot ? snapshot.filter((id) => !here.includes(id)) : [];
     const key = JSON.stringify([here, snapshot]);
-    if (key === lastSent.current) return;
+    // Nothing new to send, unless a day has passed: then an empty sync keeps the session going.
+    if (key === lastSent.current && !touchDue()) return;
     window.clearTimeout(timer.current);
     // The first sync of the page goes at once; later ones wait for a burst of taps to settle.
     timer.current = window.setTimeout(
@@ -73,6 +93,7 @@ export function WishlistSync() {
             return;
           }
           if (!response.ok) return;
+          touched();
           const data = (await response.json()) as { items: { productId: string; addedAt: number }[] };
           // Signed out while this was on its way: the account's list must not come back to the device.
           if (!signedIn()) {

@@ -211,7 +211,7 @@ We use these to confirm, pack, deliver, exchange and refund your order, and to a
 We never sell or rent your details, and we do not share them with advertisers.
 
 ## How we measure the shop
-To see which pages and pieces people visit, the site sets one cookie, \`zv_vid\`, holding a random number. It records the page, the piece viewed and whether something was added to the bag. It does not record your IP address, your device details or anything you type, and it is not linked to your name or phone. These records are deleted after {visit_days} days.
+To see which pages and pieces people visit, the site sets one cookie, \`zv_vid\`, holding a random number. It records the page, the piece viewed, whether something was added to the bag, whether the visit was on a phone or a computer, and the website or campaign a visit came from. When you place an order, the order is noted against the same random number, so we can count how many visits end in an order; that is the only link to an order, and the reports staff see show counts, never who. It does not record your IP address, your browser, the address of your private order page or anything you type. Your browser's Global Privacy Control or Do Not Track setting turns it off. These records are deleted after {visit_days} days.
 
 If your browser sends “Do Not Track” or “Global Privacy Control”, we record nothing at all. There are no advertising or tracking tags from other companies on this site.
 

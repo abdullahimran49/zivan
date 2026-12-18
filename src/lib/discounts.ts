@@ -11,7 +11,7 @@ import { HIDDEN_CHARACTERS } from "./text-rules";
  * that saves the shopper most. Kinds:
  *   PERCENT        a share off the pieces it covers
  *   FIXED_AMOUNT   rupees off the pieces it covers (never more than they cost)
- *   BUNDLE         set pricing: a share off once enough covered pieces are in the bag
+ *   BUNDLE         set price: any N covered pieces for a fixed price (value: the set's price)
  *   FREE_SHIPPING  the delivery fee waived
  * A discount covers every piece, one line, or one collection.
  */
@@ -35,6 +35,8 @@ export const DISCOUNT_LIMITS = {
   maxMinSubtotalMinor: 10_000_000_00,
   maxQuantity: 20,
   maxUsage: 1_000_000,
+  /** Automatic sales switched on at once: checkout weighs every one, so the number is bounded here. */
+  maxAutomatic: 20,
 } as const;
 
 /** Codes are letters, numbers and dashes, stored upper case: "eid25" and "EID25" are one code. */
@@ -68,6 +70,21 @@ const share = (minor: number, bps: number) => Math.floor((minor * bps) / 10_000)
 const percentOff = (d: Pick<DiscountRule, "value" | "maxDiscountMinor">, coveredMinor: number) =>
   Math.min(share(coveredMinor, d.value), coveredMinor, d.maxDiscountMinor ?? Infinity);
 
+/**
+ * What "any N for a set price" saves: covered pieces, dearest first, make up whole sets (the shopper
+ * gets the most from the offer); each set saves what its pieces cost above the set price. Pieces
+ * left over, short of a set, pay their own price.
+ */
+export function setSaving(covered: BagLine[], need: number, setMinor: number) {
+  const units = covered.flatMap((l) => Array.from({ length: Math.min(l.quantity, 1000) }, () => l.priceMinor)).sort((a, b) => b - a);
+  let saving = 0;
+  for (let i = 0; i + need <= units.length; i += need) {
+    const sum = units.slice(i, i + need).reduce((t, p) => t + p, 0);
+    saving += Math.max(0, sum - setMinor);
+  }
+  return saving;
+}
+
 export type Priced =
   | { ok: true; itemsMinor: number; shippingOffMinor: number }
   | { ok: false; reason: string };
@@ -97,9 +114,11 @@ export function priceDiscount(d: ShopperDiscount, lines: BagLine[], shippingMino
       const need = d.minQuantity ?? 2;
       if (coveredCount < need) {
         const more = need - coveredCount;
-        return { ok: false, reason: `Add ${more} more ${more === 1 ? "piece" : "pieces"} from this offer to save ${percentText(d.value)}.` };
+        return { ok: false, reason: `Add ${more} more ${more === 1 ? "piece" : "pieces"} from this offer to get any ${need} for ${formatPKR(d.value)}.` };
       }
-      return { ok: true, itemsMinor: percentOff(d, coveredMinor), shippingOffMinor: 0 };
+      const saving = setSaving(covered, need, d.value);
+      if (saving <= 0) return { ok: false, reason: `These pieces already cost less than ${formatPKR(d.value)} for ${need}.` };
+      return { ok: true, itemsMinor: Math.min(saving, coveredMinor), shippingOffMinor: 0 };
     }
     case "FREE_SHIPPING":
       return { ok: true, itemsMinor: 0, shippingOffMinor: Math.max(0, shippingMinor) };
@@ -187,7 +206,7 @@ export function statusOf(d: Availability, now: Date, used: number): DiscountStat
   return "Active";
 }
 
-/** "15% off", "Rs 500 off", "Free delivery", "Any 3 for 20% off". */
+/** "15% off", "Rs 500 off", "Free delivery", "Any 3 for Rs 5,000". */
 export function offerText(d: Pick<DiscountRule, "kind" | "value" | "minQuantity"> & { maxDiscountMinor?: number | null }) {
   const cap = d.maxDiscountMinor != null ? `, up to ${formatPKR(d.maxDiscountMinor)}` : "";
   switch (d.kind) {
@@ -196,7 +215,7 @@ export function offerText(d: Pick<DiscountRule, "kind" | "value" | "minQuantity"
     case "FIXED_AMOUNT":
       return `${formatPKR(d.value)} off`;
     case "BUNDLE":
-      return `Any ${d.minQuantity ?? 2} for ${percentText(d.value)} off${cap}`;
+      return `Any ${d.minQuantity ?? 2} for ${formatPKR(d.value)}`;
     case "FREE_SHIPPING":
       return "Free delivery";
   }
@@ -235,12 +254,12 @@ export const discountInputSchema = z
   .strict()
   .superRefine((d, ctx) => {
     const issue = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
-    if (d.kind === "PERCENT" || d.kind === "BUNDLE") {
-      if (d.value < 1 || d.value > DISCOUNT_LIMITS.maxPercentBps) issue("value", `Enter a percentage from 0.01 to ${percentText(DISCOUNT_LIMITS.maxPercentBps)}.`);
-    }
+    if (d.kind === "PERCENT" && (d.value < 1 || d.value > DISCOUNT_LIMITS.maxPercentBps)) issue("value", `Enter a percentage from 0.01 to ${percentText(DISCOUNT_LIMITS.maxPercentBps)}.`);
     if (d.kind === "FIXED_AMOUNT" && (d.value < 1_00 || d.value > DISCOUNT_LIMITS.maxFixedMinor)) issue("value", "Enter an amount from Rs 1.");
+    if (d.kind === "BUNDLE" && (d.value < 1_00 || d.value > DISCOUNT_LIMITS.maxFixedMinor)) issue("value", "Enter the price of the whole set, from Rs 1.");
     if (d.kind === "FREE_SHIPPING" && d.value !== 0) issue("value", "Free delivery has no amount.");
-    if (d.kind !== "PERCENT" && d.kind !== "BUNDLE" && d.maxDiscountMinor != null) issue("maxDiscountMinor", "Only a percentage off can have a cap.");
+    // A set price already fixes what the set costs, so only a percentage needs a cap.
+    if (d.kind !== "PERCENT" && d.maxDiscountMinor != null) issue("maxDiscountMinor", "Only a percentage off can have a cap.");
     if (d.kind === "BUNDLE" && d.minQuantity == null) issue("minQuantity", "How many pieces make the set?");
     if (d.kind !== "BUNDLE" && d.minQuantity != null) issue("minQuantity", "Only set prices count pieces.");
     if (d.line && d.collectionId) issue("collectionId", "Choose a line or a collection, not both.");

@@ -1,3 +1,4 @@
+import { formatPKR } from "@/lib/money";
 /**
  * Exchanges and refunds (plan v2, v1 scope): the rules, pure so pages, actions and tests share them.
  *
@@ -132,7 +133,7 @@ export const TRACKING_PATTERN = /^[A-Za-z0-9-]{4,40}$/;
 /** Checks the refund staff are logging. `maxMinor` is the most that may go back (the credit). */
 export function checkRefund(input: { amountMinor: number; method: unknown; reference: unknown }, maxMinor: number) {
   if (!Number.isInteger(input.amountMinor) || input.amountMinor <= 0) return "Enter the amount sent, in rupees.";
-  if (input.amountMinor > maxMinor) return "That is more than the customer paid for these pieces.";
+  if (input.amountMinor > maxMinor) return `That is more than is owed: at most ${formatPKR(maxMinor)}.`;
   if (!(refundMethods as readonly unknown[]).includes(input.method)) return "Choose how the money was sent.";
   const ref = clean(input.reference, 80);
   if (ref.length < 3) return "Enter the transaction ID or reference from the transfer.";

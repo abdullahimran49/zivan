@@ -165,9 +165,14 @@ async function renumber(tx: Tx, id: string, ids: string[]) {
 }
 
 export async function addPieces(staff: Staff, id: string, productIds: string[]) {
+  return db.$transaction(async (tx) => (await addPiecesIn(tx, staff, id, productIds)).length, TX);
+}
+
+/** addPieces inside a transaction the caller already holds (the products list adds its own audit entries). */
+export async function addPiecesIn(tx: Tx, staff: Staff, id: string, productIds: string[]) {
   const wanted = [...new Set(productIds)].slice(0, MAX_PIECES);
   if (wanted.length === 0) throw new CollectionError("Choose at least one piece to add.");
-  return db.$transaction(async (tx) => {
+  {
     const c = await manual(tx, id);
     const have = new Set(c.products.map((p) => p.productId));
     const found = await tx.product.findMany({ where: { id: { in: wanted }, status: { not: "ARCHIVED" } }, select: { id: true } });
@@ -177,8 +182,8 @@ export async function addPieces(staff: Staff, id: string, productIds: string[]) 
     if (have.size + adding.length > MAX_PIECES) throw new CollectionError(`A collection can hold up to ${MAX_PIECES} pieces.`);
     await tx.collectionProduct.createMany({ data: adding.map((productId, i) => ({ collectionId: id, productId, sortOrder: have.size + i })) });
     await audit(tx, { staffId: staff.id, action: "collection.pieces.add", entity: "Collection", entityId: id, after: { added: adding } });
-    return adding.length;
-  }, TX);
+    return adding;
+  }
 }
 
 export async function removePiece(staff: Staff, id: string, productId: string) {

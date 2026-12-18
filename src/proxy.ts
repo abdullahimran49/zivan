@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { giftEdit, isCollectionEdit } from "@/lib/gifts";
+import { PREVIEW_HEADER } from "@/lib/homepage";
 
 /**
  * Runs before rendering. Only cheap checks belong here: fixed lists in code, no database.
@@ -11,6 +12,14 @@ import { giftEdit, isCollectionEdit } from "@/lib/gifts";
  * redirect there, so the shop never has two addresses for one list; so do capitalised addresses.
  */
 export function proxy(request: NextRequest) {
+  // The home page preview: tells the shop layout to draw the draft's announcement bar in the live
+  // bar's place (it still checks the staff session; the header alone shows nothing).
+  if (request.nextUrl.pathname === "/preview/home") {
+    const headers = new Headers(request.headers);
+    headers.set(PREVIEW_HEADER, "home");
+    return NextResponse.next({ request: { headers } });
+  }
+
   const parts = request.nextUrl.pathname.split("/").filter(Boolean);
   const slug = parts.length === 2 ? decoded(parts[1]) : "";
 
@@ -40,5 +49,5 @@ function decoded(segment: string) {
 
 export const config = {
   // /gifts itself is the hub and is not matched; anything below it must be one known edit.
-  matcher: ["/gifts/:path+", "/collections/:path+"],
+  matcher: ["/gifts/:path+", "/collections/:path+", "/preview/home"],
 };
