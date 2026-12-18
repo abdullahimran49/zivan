@@ -1,5 +1,5 @@
 import { syncWishlist } from "@/lib/account/accounts";
-import { getAccount, refreshSessionCookie } from "@/lib/account/session";
+import { getAccount, touchSession } from "@/lib/account/session";
 import { createLimiter } from "@/lib/analytics/limiter";
 import { clientKey } from "@/lib/client-key";
 import { MAX_WISHLIST, parseSyncRequest } from "@/lib/wishlist";
@@ -39,6 +39,6 @@ export async function POST(request: Request) {
   if (!parsed) return json({ error: "Unexpected request" }, 400);
 
   const items = await syncWishlist(account.id, parsed.ids, parsed.removed);
-  await refreshSessionCookie(account);
+  await touchSession(account);
   return json({ signedIn: true, items });
 }

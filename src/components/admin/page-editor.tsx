@@ -304,12 +304,8 @@ export function PageSteps({ slug, kind, version, hasDraft, isPublished, previewH
       {state.error && <Notice tone="error">{state.error}</Notice>}
       {hasDraft && (
         <div className="flex flex-wrap items-start gap-3">
-          <Link href={previewHref} prefetch={false} className={buttonClass("outline")}>Preview</Link>
-          <form action={action}>
-            <input type="hidden" name="slug" value={slug} />
-            <input type="hidden" name="version" value={version} />
-            <SubmitButton pendingLabel="Publishing…" name="op" value="publish">Publish</SubmitButton>
-          </form>
+          {/* Publishing happens on the preview, so what goes live is the version that was looked at. */}
+          <Link href={previewHref} prefetch={false} className={buttonClass("solid")}>Preview and publish</Link>
           <form action={action}>
             <input type="hidden" name="slug" value={slug} />
             <input type="hidden" name="version" value={version} />

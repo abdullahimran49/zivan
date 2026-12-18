@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  setSaving,
   bestDiscount,
   discountedTotals,
   discountInputSchema,
@@ -67,11 +68,20 @@ describe("priceDiscount", () => {
     expect(priceDiscount(d({ minSubtotalMinor: 5_000_00 }), lines, 0).ok).toBe(true);
   });
 
-  it("prices a set once enough covered pieces are in the bag", () => {
-    const set = d({ kind: "BUNDLE", value: 20_00, minQuantity: 3 });
+  it("prices any N pieces at the set price once enough covered pieces are in the bag", () => {
+    const set = d({ kind: "BUNDLE", value: 4_000_00, minQuantity: 3 }); // Rs 2,000 + 1,500 + 1,500 for Rs 4,000
     expect(priceDiscount(set, lines, 0)).toEqual({ ok: true, itemsMinor: 1_000_00, shippingOffMinor: 0 });
     const short = priceDiscount({ ...set, covers: ["b"] }, lines, 0);
-    expect(short).toEqual({ ok: false, reason: "Add 1 more piece from this offer to save 20%." });
+    expect(short).toEqual({ ok: false, reason: "Add 1 more piece from this offer to get any 3 for Rs 4,000." });
+    expect(priceDiscount(d({ kind: "BUNDLE", value: 6_000_00, minQuantity: 3 }), lines, 0)).toMatchObject({ ok: false, reason: expect.stringContaining("already cost less") });
+  });
+
+  it("makes whole sets from the dearest pieces; the rest pay their own price", () => {
+    const bag = [{ variantId: "x", priceMinor: 1_000_00, quantity: 3 }, { variantId: "y", priceMinor: 3_000_00, quantity: 2 }];
+    // Sets of 2 for Rs 3,000: (3,000 + 3,000) saves 3,000; (1,000 + 1,000) saves nothing; one Rs 1,000 left over.
+    expect(setSaving(bag, 2, 3_000_00)).toBe(3_000_00);
+    expect(setSaving(bag, 5, 5_000_00)).toBe(4_000_00); // all five: 9,000 for 5,000
+    expect(setSaving(bag, 6, 1_00)).toBe(0); // not enough for one set
   });
 
   it("waives the delivery fee", () => {
@@ -166,10 +176,9 @@ describe("words", () => {
     expect(percentText(12_50)).toBe("12.5%");
     expect(offerText({ kind: "PERCENT", value: 15_00, minQuantity: null })).toBe("15% off");
     expect(offerText({ kind: "FIXED_AMOUNT", value: 500_00, minQuantity: null })).toBe("Rs 500 off");
-    expect(offerText({ kind: "BUNDLE", value: 20_00, minQuantity: 3 })).toBe("Any 3 for 20% off");
+    expect(offerText({ kind: "BUNDLE", value: 5_000_00, minQuantity: 3 })).toBe("Any 3 for Rs 5,000");
     expect(offerText({ kind: "FREE_SHIPPING", value: 0, minQuantity: null })).toBe("Free delivery");
     expect(offerText({ kind: "PERCENT", value: 20_00, minQuantity: null, maxDiscountMinor: 5_000_00 })).toBe("20% off, up to Rs 5,000");
-    expect(offerText({ kind: "BUNDLE", value: 20_00, minQuantity: 3, maxDiscountMinor: 1_000_00 })).toBe("Any 3 for 20% off, up to Rs 1,000");
   });
 });
 
@@ -179,10 +188,6 @@ describe("a cap on a percentage", () => {
     expect(priceDiscount(d({ value: 20_00, maxDiscountMinor: 5_000_00, covers: ["a"] }), big, 0)).toEqual({ ok: true, itemsMinor: 5_000_00, shippingOffMinor: 0 });
     // Under the cap the percentage is taken as it is.
     expect(priceDiscount(d({ value: 10_00, maxDiscountMinor: 5_000_00, covers: ["a"] }), big, 0)).toEqual({ ok: true, itemsMinor: 4_000_00, shippingOffMinor: 0 });
-  });
-  it("caps set prices too", () => {
-    const three = [{ variantId: "a", priceMinor: 10_000_00, quantity: 3 }];
-    expect(priceDiscount(d({ kind: "BUNDLE", value: 20_00, minQuantity: 3, maxDiscountMinor: 2_500_00, covers: ["a"] }), three, 0)).toEqual({ ok: true, itemsMinor: 2_500_00, shippingOffMinor: 0 });
   });
   it("a capped code can lose to a bigger automatic sale", () => {
     const sale = d({ id: "sale", value: 15_00, covers: ["a"] });
@@ -230,7 +235,8 @@ describe("discountInputSchema", () => {
 
   it("lets only percentages have a cap, from Rs 1", () => {
     expect(problems({ maxDiscountMinor: 5_000_00 })).toEqual({});
-    expect(problems({ kind: "BUNDLE", minQuantity: 3, maxDiscountMinor: 5_000_00 })).toEqual({});
+    // A set price fixes what the set costs: there is nothing to cap.
+    expect(problems({ kind: "BUNDLE", minQuantity: 3, maxDiscountMinor: 5_000_00 }).maxDiscountMinor).toBeDefined();
     expect(problems({ maxDiscountMinor: 50 }).maxDiscountMinor).toBeDefined();
     expect(problems({ kind: "FIXED_AMOUNT", value: 500_00, maxDiscountMinor: 5_000_00 }).maxDiscountMinor).toBeDefined();
     expect(problems({ kind: "FREE_SHIPPING", value: 0, maxDiscountMinor: 5_000_00 }).maxDiscountMinor).toBeDefined();

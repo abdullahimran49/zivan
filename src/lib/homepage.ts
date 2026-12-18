@@ -11,6 +11,8 @@ import { HIDDEN_CHARACTERS } from "./text-rules";
  */
 
 export const HOME_TAG = "home";
+/** Set by the proxy on /preview/home only: the layout then draws the draft's announcement bar. */
+export const PREVIEW_HEADER = "x-zivan-preview";
 export const HOME_DRAFT_KEY = "home.draft";
 export const HOME_PUBLISHED_KEY = "home.published";
 

@@ -14,17 +14,21 @@ import type { Staff } from "@/lib/staff/session";
 
 // A cookie jar standing in for the request's cookies.
 const jar = new Map<string, string>();
+const expiries = new Map<string, Date | undefined>();
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     get: (name: string) => (jar.has(name) ? { name, value: jar.get(name)! } : undefined),
-    set: (name: string, value: string) => void jar.set(name, value),
+    set: (name: string, value: string, opts?: { expires?: Date }) => {
+      jar.set(name, value);
+      expiries.set(name, opts?.expires);
+    },
     delete: (opts: string | { name: string }) => void jar.delete(typeof opts === "string" ? opts : opts.name),
   }),
   headers: async () => new Headers(),
 }));
 
 const { startSignIn, verifyCode, verifyLink } = await import("./sign-in");
-const { endSession, getAccount, SESSION_COOKIE } = await import("./session");
+const { endSession, getAccount, SESSION_COOKIE, touchSession } = await import("./session");
 const accounts = await import("./accounts");
 const { eraseCustomer } = await import("@/lib/admin/customers");
 
@@ -247,5 +251,36 @@ describe("deleting", () => {
     await eraseCustomer(staff, o.customerId, p);
     expect(await db.shopperAccount.count({ where: { id: me.id } })).toBe(0);
     expect((await db.order.findUniqueOrThrow({ where: { id: o.id } })).accountId).toBeNull();
+  });
+});
+
+describe("sessions slide with their cookie", () => {
+  it("reading never moves the expiry; a daily touch moves both, and never after sign-out", async () => {
+    const account = await signIn("slide");
+    const old = new Date(Date.now() - 2 * 86_400_000);
+    const firstExpiry = new Date(Date.now() + 28 * 86_400_000);
+    await db.shopperSession.update({ where: { id: account.sessionId }, data: { lastSeenAt: old, expiresAt: firstExpiry } });
+
+    const read = (await getAccount())!;
+    expect(read.sessionExpiresAt).toEqual(firstExpiry); // a page read changes nothing
+    expiries.clear();
+    await touchSession(read);
+    const slid = await db.shopperSession.findUniqueOrThrow({ where: { id: account.sessionId } });
+    expect(slid.expiresAt.getTime()).toBeGreaterThan(firstExpiry.getTime());
+    expect(expiries.get(SESSION_COOKIE)).toEqual(slid.expiresAt); // the cookie moved with it
+
+    // Touched again the same day: nothing is written or sent.
+    expiries.clear();
+    await touchSession(read);
+    expect(expiries.size).toBe(0);
+
+    // Signed out meanwhile: a late touch does not set the cookies again.
+    await db.shopperSession.update({ where: { id: account.sessionId }, data: { lastSeenAt: old } });
+    const token = jar.get(SESSION_COOKIE)!;
+    await endSession();
+    jar.set(SESSION_COOKIE, token);
+    expiries.clear();
+    await touchSession(read);
+    expect(expiries.size).toBe(0);
   });
 });

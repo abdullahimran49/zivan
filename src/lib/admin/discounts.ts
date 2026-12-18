@@ -1,7 +1,7 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
-import type { DiscountInput } from "@/lib/discounts";
+import { DISCOUNT_LIMITS, type DiscountInput } from "@/lib/discounts";
 import { audit } from "@/lib/staff/audit";
 import type { Staff } from "@/lib/staff/session";
 import type { DiscountFields } from "./discount-input";
@@ -53,6 +53,14 @@ const data = (input: DiscountInput) => ({
 const snapshot = (d: Awaited<ReturnType<typeof lock>>) => ({ ...data({ ...d, kind: d.kind }), archivedAt: d.archivedAt });
 
 async function checkInput(tx: Tx, input: DiscountInput, id: string | null) {
+  if (!input.code && input.isActive) {
+    // One lock for all automatic sales, so two saves at once cannot both take the last place.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('zivan.discounts.automatic'))`;
+    const on = await tx.discount.count({ where: { code: null, isActive: true, archivedAt: null, ...(id ? { NOT: { id } } : {}) } });
+    if (on >= DISCOUNT_LIMITS.maxAutomatic) {
+      throw new DiscountError(`Up to ${DISCOUNT_LIMITS.maxAutomatic} automatic sales can be switched on at once. Switch off or archive one that has ended, or save this one switched off.`);
+    }
+  }
   if (input.code) {
     const taken = await tx.discount.findUnique({ where: { code: input.code }, select: { id: true } });
     if (taken && taken.id !== id) throw new DiscountError("Please check the highlighted fields.", { code: "Another discount already uses this code. Codes stay taken after a discount is archived." });

@@ -603,7 +603,7 @@ model Discount {
   name             String
   code             String?              @unique // upper case; null = automatic
   kind             DiscountKind
-  /// PERCENT and BUNDLE: basis points (1500 = 15%). FIXED_AMOUNT: paisa. FREE_SHIPPING: 0.
+  /// PERCENT: basis points (1500 = 15%). FIXED_AMOUNT: paisa off. BUNDLE: the set's price in paisa. FREE_SHIPPING: 0.
   value            Int
   /// Which pieces it covers: one line, one collection, or (both null) every piece.
   line             ProductLine?

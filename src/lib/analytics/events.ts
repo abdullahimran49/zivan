@@ -37,7 +37,9 @@ export function cleanPath(value: unknown): string | null {
   if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//")) return null;
   const path = value.split(/[?#]/)[0];
   if (path.length > 200 || /[^\x21-\x7e]/.test(path)) return null;
-  if (/^\/(admin|api|media|_next)(\/|$)/.test(path)) return null;
+  if (/^\/(admin|api|media|_next|preview)(\/|$)/.test(path)) return null;
+  // An order page's address is its private key: only "an order page" is recorded, never which.
+  if (/^\/order\//.test(path)) return "/order";
   return path;
 }
 

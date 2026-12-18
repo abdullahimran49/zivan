@@ -259,6 +259,9 @@ describe("data requests", () => {
 
   it("a number with cash on delivery switched off stays on that list, and leaves it when switched back on", async () => {
     const blocked = await customer("Blocked", ["RETURNED_TO_ORIGIN"], 1_000_00, { codBlocked: true, refusalCount: 2 });
+    const used = await db.discount.create({ data: { name: `IT used ${run}`, code: `ITU${run}`.toUpperCase().slice(0, 20), kind: "PERCENT", value: 10_00, isActive: false } });
+    const blockedOrder = await db.order.findFirstOrThrow({ where: { customerId: blocked.id } });
+    await db.discountRedemption.create({ data: { discountId: used.id, orderId: blockedOrder.id, phone: blocked.phone, amountMinor: 100_00 } });
     expect(await eraseCustomer(owner, blocked.id, blocked.phone)).toEqual({ orders: 1, keptPhone: true });
     const kept = await db.customer.findUniqueOrThrow({ where: { id: blocked.id } });
     expect(kept).toMatchObject({ phone: blocked.phone, codBlocked: true, name: null, email: null });
@@ -268,6 +271,10 @@ describe("data requests", () => {
     const freed = await db.customer.findUniqueOrThrow({ where: { id: blocked.id } });
     expect(freed).toMatchObject({ phone: `erased:${blocked.id}`, codBlocked: false });
     expect((await db.order.findFirstOrThrow({ where: { customerId: blocked.id } })).shipPhone).toBe("");
+    // The discount use kept the number for the same reason; it goes from there too.
+    expect((await db.discountRedemption.findUniqueOrThrow({ where: { orderId: blockedOrder.id } })).phone).toBe(`erased:${blocked.id}`);
+    await db.discountRedemption.deleteMany({ where: { discountId: used.id } });
+    await db.discount.delete({ where: { id: used.id } });
   });
 });
 

@@ -3,6 +3,7 @@
 import { updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { CATALOG_TAG } from "@/lib/catalog";
+import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { fieldErrors, formToProduct, productSchema } from "@/lib/admin/product-input";
 import { parsePkDateTime } from "@/lib/admin/schedule";
@@ -60,6 +61,23 @@ async function photoTarget(staff: Staff, productId: string) {
   return { product } as const;
 }
 
+class PhotoDenied extends Error {}
+const refused = (error: unknown): PhotoResult => {
+  if (error instanceof PhotoDenied) return { error: error.message };
+  throw error;
+};
+
+/**
+ * Locks the piece and checks again, inside the write, that this staff member may change its photos:
+ * a piece can be put live between the first check and the write (an upload takes seconds).
+ */
+async function lockForPhotos(tx: Prisma.TransactionClient, staff: Staff, productId: string) {
+  const [row] = await tx.$queryRaw<{ status: string }[]>`SELECT status::text AS status FROM "Product" WHERE id = ${productId} FOR UPDATE`;
+  if (!row) throw new PhotoDenied("This piece no longer exists.");
+  if (row.status !== "DRAFT" && !can(staff.role, "catalog.publish")) throw new PhotoDenied("Only an Owner or Manager can change photos on a live piece.");
+  return row.status;
+}
+
 export async function uploadPhotoAction(productId: string, form: FormData): Promise<PhotoResult> {
   const staff = await requireStaff("catalog.edit");
   const target = await photoTarget(staff, productId);
@@ -83,6 +101,7 @@ export async function uploadPhotoAction(productId: string, form: FormData): Prom
   const alt = str(form.get("alt")).trim().slice(0, 200) || `${target.product.name}${worn ? ", worn" : ""}`;
   try {
     await db.$transaction(async (tx) => {
+      await lockForPhotos(tx, staff, productId);
       const last = await tx.media.findFirst({ where: { productId }, orderBy: { sortOrder: "desc" }, select: { sortOrder: true } });
       const media = await tx.media.create({
         data: { productId, key: stored.key, width: stored.width, height: stored.height, alt, isWorn: worn, sortOrder: (last?.sortOrder ?? -1) + 1 },
@@ -91,6 +110,7 @@ export async function uploadPhotoAction(productId: string, form: FormData): Prom
     });
   } catch (error) {
     await stored.remove().catch(() => undefined); // no row, so no orphaned files either
+    if (error instanceof PhotoDenied) return { error: error.message };
     throw error;
   }
   updateTag(CATALOG_TAG);
@@ -106,10 +126,12 @@ export async function updatePhotoAction(mediaId: string, alt: string, isWorn: bo
   if ("error" in target) return { error: target.error };
   const text = alt.trim().slice(0, 200);
   if (!text) return { error: "Describe the photo for people who cannot see it." };
-  await db.$transaction(async (tx) => {
+  const denied = await db.$transaction(async (tx) => {
+    await lockForPhotos(tx, staff, media.productId);
     await tx.media.update({ where: { id: mediaId }, data: { alt: text, isWorn } });
     await audit(tx, { staffId: staff.id, action: "photo.update", entity: "Product", entityId: media.productId, before: { alt: media.alt, isWorn: media.isWorn }, after: { alt: text, isWorn } });
-  });
+  }).then(() => null, refused);
+  if (denied) return denied;
   updateTag(CATALOG_TAG);
   return {};
 }
@@ -120,7 +142,8 @@ export async function movePhotoAction(mediaId: string, direction: -1 | 1): Promi
   if (!media) return { error: "This photo was already removed." };
   const target = await photoTarget(staff, media.productId);
   if ("error" in target) return { error: target.error };
-  await db.$transaction(async (tx) => {
+  const denied = await db.$transaction(async (tx) => {
+    await lockForPhotos(tx, staff, media.productId);
     const photos = await tx.media.findMany({ where: { productId: media.productId }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }], select: { id: true } });
     const ids = photos.map((p) => p.id);
     const from = ids.indexOf(mediaId);
@@ -129,26 +152,27 @@ export async function movePhotoAction(mediaId: string, direction: -1 | 1): Promi
     [ids[from], ids[to]] = [ids[to], ids[from]];
     for (const [i, id] of ids.entries()) await tx.media.update({ where: { id }, data: { sortOrder: i } });
     await audit(tx, { staffId: staff.id, action: "photo.reorder", entity: "Product", entityId: media.productId, after: { order: ids } });
-  });
+  }).then(() => null, refused);
+  if (denied) return denied;
   updateTag(CATALOG_TAG);
   return {};
 }
 
 export async function deletePhotoAction(mediaId: string): Promise<PhotoResult> {
   const staff = await requireStaff("catalog.edit");
-  const media = await db.media.findUnique({ where: { id: mediaId }, include: { product: { select: { status: true } } } });
+  const media = await db.media.findUnique({ where: { id: mediaId } });
   if (!media) return {};
   const target = await photoTarget(staff, media.productId);
   if ("error" in target) return { error: target.error };
   const result = await db.$transaction(async (tx) => {
     // Lock the piece so two removals at once cannot leave a live piece with no photos.
-    await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${media.productId} FOR UPDATE`;
+    const status = await lockForPhotos(tx, staff, media.productId);
     const count = await tx.media.count({ where: { productId: media.productId } });
-    if ((media.product.status === "LIVE" || media.product.status === "SCHEDULED") && count <= 1) return { error: `A ${media.product.status === "LIVE" ? "live" : "scheduled"} piece needs at least one photo. Add another first, or hide the piece.` };
+    if ((status === "LIVE" || status === "SCHEDULED") && count <= 1) return { error: `A ${status === "LIVE" ? "live" : "scheduled"} piece needs at least one photo. Add another first, or hide the piece.` };
     await tx.media.delete({ where: { id: mediaId } });
     await audit(tx, { staffId: staff.id, action: "photo.remove", entity: "Product", entityId: media.productId, before: { key: media.key, alt: media.alt } });
     return {};
-  });
+  }).catch(refused);
   if (result.error) return result;
   await removePhotoFiles([media.key]);
   updateTag(CATALOG_TAG);

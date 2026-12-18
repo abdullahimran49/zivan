@@ -1,6 +1,11 @@
+import { headers } from "next/headers";
 import { connection } from "next/server";
 import { Fragment } from "react";
+import { readHomeDraft } from "@/lib/admin/homepage";
 import { getHomeContent } from "@/lib/home-content";
+import { PREVIEW_HEADER } from "@/lib/homepage";
+import { can } from "@/lib/staff/roles";
+import { getStaff } from "@/lib/staff/session";
 
 /**
  * The bar above the header, edited by the client with the home page (/admin/homepage). Phones show
@@ -41,6 +46,14 @@ export function AnnouncementBarSpace() {
  */
 export async function LiveAnnouncementBar() {
   await connection();
+  // The home page preview shows the draft's bar here, where it will be once published.
+  if ((await headers()).get(PREVIEW_HEADER) === "home") {
+    const staff = await getStaff();
+    if (staff?.twoFactorEnabled && can(staff.role, "content.edit")) {
+      const draft = await readHomeDraft();
+      if (draft) return <AnnouncementBar messages={draft.announcement} />;
+    }
+  }
   const { announcement } = await getHomeContent();
   return <AnnouncementBar messages={announcement} />;
 }

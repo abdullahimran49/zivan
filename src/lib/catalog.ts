@@ -95,6 +95,8 @@ function toCatalogProduct(row: ProductRow, rating?: RatingRow): CatalogProduct {
     sizes: sized.length > 1 ? sized.map((v) => ({ label: v.label!, stock: v.stock })) : undefined,
     weightMg: row.line === "SILVER" ? (main?.weightMg ?? undefined) : undefined,
     description: row.description,
+    ...(row.seoTitle?.trim() ? { seoTitle: row.seoTitle.trim() } : {}),
+    ...(row.seoDescription?.trim() ? { seoDescription: row.seoDescription.trim() } : {}),
     photos: row.media.map((m) => ({ key: m.key, alt: m.alt || row.name, worn: m.isWorn, width: m.width, height: m.height })),
     video: row.videoKey && row.videoWidth && row.videoHeight ? { key: row.videoKey, alt: row.videoAlt || `${row.name}, video`, width: row.videoWidth, height: row.videoHeight } : undefined,
     ...visibleRating(rating?._avg.rating, rating?._count._all ?? 0),
@@ -130,6 +132,14 @@ export async function getProduct(line: string, category: string, slug: string) {
   cacheLife("hours");
   const product = (await load({ slug }))[0];
   return product && product.line === line && product.category === category ? product : null;
+}
+
+/** A live piece by its slug alone: where a piece moved to another line or category now lives. */
+export async function getProductBySlug(slug: string) {
+  "use cache";
+  cacheTag(CATALOG_TAG);
+  cacheLife("hours");
+  return (await load({ slug }))[0] ?? null;
 }
 
 /**

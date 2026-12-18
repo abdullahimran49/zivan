@@ -76,10 +76,12 @@ describe("publishing", () => {
     const { version: v } = await saveHomeDraft(manager, content(), NO_DRAFT);
     await publishHome(manager, v);
     expect((await setting(HOME_PUBLISHED_KEY))?.value).toEqual(content());
-    expect(await setting(HOME_DRAFT_KEY)).toBeNull();
+    expect((await setting(HOME_DRAFT_KEY))?.value).toBeNull(); // kept, empty, so older forms cannot save
     const entry = await db.auditLog.findFirstOrThrow({ where: { staffId: manager.id, action: "home.publish" } });
     expect(entry).toMatchObject({ entity: "Setting", entityId: "home", before: defaultHome, after: content() });
-    expect(await getHomeForEdit()).toMatchObject({ version: NO_DRAFT, editing: content(), lastPublishedBy: "IT Manager" });
+    expect(await getHomeForEdit()).toMatchObject({ version: expect.stringMatching(/^none:/), editing: content(), lastPublishedBy: "IT Manager" });
+    // A form opened before the publish (no draft then) can no longer save.
+    await expect(saveHomeDraft(manager, content({ eyebrow: "Stale" }), NO_DRAFT)).rejects.toThrow(/published or discarded/);
   });
 
   it("never publishes a draft that changed after it was previewed", async () => {
@@ -106,9 +108,9 @@ describe("discarding", () => {
   it("throws the draft away and leaves the live page alone", async () => {
     const first = await saveHomeDraft(manager, content({ eyebrow: "Live" }), NO_DRAFT);
     await publishHome(manager, first.version);
-    const draft = await saveHomeDraft(manager, content({ eyebrow: "Draft" }), NO_DRAFT);
+    const draft = await saveHomeDraft(manager, content({ eyebrow: "Draft" }), (await getHomeForEdit()).version);
     await discardHomeDraft(manager, draft.version);
-    expect(await setting(HOME_DRAFT_KEY)).toBeNull();
+    expect((await setting(HOME_DRAFT_KEY))?.value).toBeNull();
     expect(((await setting(HOME_PUBLISHED_KEY))?.value as HomeContent).hero.eyebrow).toBe("Live");
     await expect(discardHomeDraft(manager, NO_DRAFT)).rejects.toThrow(/no draft to discard/);
   });
@@ -119,7 +121,7 @@ describe("discarding", () => {
     expect((await getHomeForEdit()).editing).toEqual(defaultHome);
     await expect(publishHome(manager, row.updatedAt.toISOString())).rejects.toThrow(/no draft to publish/);
     await discardHomeDraft(manager, row.updatedAt.toISOString());
-    expect(await setting(HOME_DRAFT_KEY)).toBeNull();
+    expect((await setting(HOME_DRAFT_KEY))?.value).toBeNull();
   });
 });
 
@@ -134,7 +136,7 @@ describe("photo files", () => {
     expect(two.removed).toEqual([a.key]); // replaced before it was ever live
     expect((await publishHome(manager, two.version)).removed).toEqual([]);
 
-    const three = await saveHomeDraft(manager, content({ photo: c }), NO_DRAFT);
+    const three = await saveHomeDraft(manager, content({ photo: c }), (await getHomeForEdit()).version);
     expect(three.removed).toEqual([]); // b is live
     const four = await saveHomeDraft(manager, content({ photo: b }), three.version);
     expect(four.removed).toEqual([c.key]);
@@ -142,7 +144,7 @@ describe("photo files", () => {
     expect(five.removed).toEqual([]); // b is still live
     expect((await publishHome(manager, five.version)).removed).toEqual([b.key]);
 
-    const six = await saveHomeDraft(manager, content({ photo: a }), NO_DRAFT);
+    const six = await saveHomeDraft(manager, content({ photo: a }), (await getHomeForEdit()).version);
     expect((await discardHomeDraft(manager, six.version)).removed).toEqual([a.key]);
   });
 });

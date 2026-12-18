@@ -31,7 +31,7 @@ export type EditableDiscount = {
 const kindHelp: Record<DiscountKind, string> = {
   PERCENT: "A share off the pieces it covers.",
   FIXED_AMOUNT: "Rupees off the pieces it covers, never more than they cost.",
-  BUNDLE: "Set pricing: a share off once enough covered pieces are in the bag.",
+  BUNDLE: "Set price: any number of covered pieces for one price, like any 3 for Rs 5,000.",
   FREE_SHIPPING: "The delivery fee is waived on the whole order.",
 };
 
@@ -130,13 +130,13 @@ export function DiscountEditor({ discount, collections, notice }: { discount?: E
       </fieldset>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        {(kind === "PERCENT" || kind === "BUNDLE") && (
+        {kind === "PERCENT" && (
           <TextField label="Percentage off" name="value" inputMode="decimal" defaultValue={discount?.kind === kind ? discount.value : ""} error={f.value} hint="Like 15 or 12.5. At most 90." autoComplete="off" />
         )}
         {kind === "FIXED_AMOUNT" && (
           <TextField label="Amount off (Rs)" name="value" inputMode="decimal" defaultValue={discount?.kind === kind ? discount.value : ""} error={f.value} hint="Taken off the pieces it covers." autoComplete="off" />
         )}
-        {(kind === "PERCENT" || kind === "BUNDLE") && (
+        {kind === "PERCENT" && (
           <TextField
             label="Most it takes off (Rs, optional)"
             name="maxDiscount"
@@ -146,6 +146,9 @@ export function DiscountEditor({ discount, collections, notice }: { discount?: E
             hint="A cap, like 5000: 20% off a Rs 40,000 order then saves Rs 5,000, not Rs 8,000. Blank for no cap."
             autoComplete="off"
           />
+        )}
+        {kind === "BUNDLE" && (
+          <TextField label="Price of the set (Rs)" name="value" inputMode="decimal" defaultValue={discount?.kind === kind ? discount.value : ""} error={f.value} hint="What the whole set costs, like 5000." autoComplete="off" />
         )}
         {kind === "BUNDLE" && (
           <TextField label="Pieces in the set" name="minQuantity" inputMode="numeric" defaultValue={discount?.minQuantity} error={f.minQuantity} hint="Like 3 for any 3 pieces." autoComplete="off" />

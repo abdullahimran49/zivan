@@ -516,12 +516,12 @@ test("a customer finds their order, asks for a refund, and staff settle it with 
   const money = page.getByRole("region", { name: "Money" });
   await expect(money.getByText("Rs 1,600")).toBeVisible(); // Rs 1,850 less the Rs 250 delivery
   await expect(page.getByLabel("Amount sent (Rs)")).toHaveValue("1600");
-  await page.getByLabel("Amount sent (Rs)").fill("5000");
+  await page.getByLabel("Amount sent (Rs)").fill("1,700"); // under the piece's price, over what is owed
   await page.getByLabel("Transaction ID or reference").fill("TXN-123456");
   const receipt = await sharp({ create: { width: 400, height: 600, channels: 3, background: "#ffffff" } }).png().toBuffer();
   await page.getByLabel("Receipt (photo or screenshot)").setInputFiles({ name: "receipt.png", mimeType: "image/png", buffer: receipt });
   await page.getByRole("button", { name: "Log the refund" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "more than the customer paid" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "more than is owed: at most Rs 1,600" })).toBeVisible();
   await page.getByLabel("Amount sent (Rs)").fill("1,600");
   await page.getByLabel("Receipt (photo or screenshot)").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("not an image") });
   await page.getByRole("button", { name: "Log the refund" }).click();
@@ -768,9 +768,8 @@ test("edits the home page: a refused save keeps what was typed, then upload, pre
   await attachScreenshot(page, testInfo, "home-preview");
   expect(await (await request.get("/")).text()).not.toContain(`E2E edit ${stamp}`);
 
-  await page.getByRole("link", { name: "Back to the editor" }).click();
-  await expect(page.getByText(/Unpublished draft/)).toBeVisible();
-  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  // Published from the preview: what goes live is the version just looked at.
+  await page.getByRole("region", { name: "Preview" }).getByRole("button", { name: "Publish", exact: true }).click();
   await expect(page.getByText("Published. Shoppers see the new home page now.")).toBeVisible();
   await expect(page.getByText("No draft.")).toBeVisible();
 
@@ -818,7 +817,8 @@ test("edits the home page: a refused save keeps what was typed, then upload, pre
   await page.getByLabel("Row 3: collection").selectOption("");
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(page.getByText("Draft saved.")).toBeVisible();
-  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await page.getByRole("link", { name: "Preview and publish" }).click();
+  await page.getByRole("region", { name: "Preview" }).getByRole("button", { name: "Publish", exact: true }).click();
   await expect(page.getByText("Published. Shoppers see the new home page now.")).toBeVisible();
   await page.goto("/");
   await expect(page.getByText("The Silver Edit, 2026")).toBeVisible();
@@ -889,8 +889,7 @@ test("edits pages with blocks: a refused save keeps everything, then a journal p
   await expect(page.getByRole("img", { name: "E2E cover" })).toBeVisible();
   expect(await (await request.get("/journal")).text()).not.toContain(`E2E post ${stamp}`);
 
-  await page.getByRole("link", { name: "Back to the editor" }).click();
-  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await page.getByRole("region", { name: "Preview" }).getByRole("button", { name: "Publish", exact: true }).click();
   await expect(page.getByText("Published. Shoppers see the new version now.")).toBeVisible();
 
   await page.goto("/journal");

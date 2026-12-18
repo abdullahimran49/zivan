@@ -72,19 +72,19 @@ export function readDiscountForm(form: FormData): { input: DiscountInput } | { f
 
   let value = 0;
   const valueRaw = str(form.get("value"));
-  if (kind === "PERCENT" || kind === "BUNDLE") {
+  if (kind === "PERCENT") {
     const v = parsePercent(valueRaw);
     if (v === null || Number.isNaN(v)) fields.value = "Type a percentage, like 15 or 12.5.";
     else value = v;
-  } else if (kind === "FIXED_AMOUNT") {
+  } else if (kind === "FIXED_AMOUNT" || kind === "BUNDLE") {
     const v = parseRupees(valueRaw);
-    if (v === null || Number.isNaN(v)) fields.value = "Type an amount in rupees, like 500.";
+    if (v === null || Number.isNaN(v)) fields.value = kind === "BUNDLE" ? "Type the set's price in rupees, like 5000." : "Type an amount in rupees, like 500.";
     else value = v;
   }
 
   const minSub = parseRupees(str(form.get("minSubtotal")));
   if (Number.isNaN(minSub)) fields.minSubtotalMinor = "Type an amount in rupees, like 5000.";
-  const maxOff = kind === "PERCENT" || kind === "BUNDLE" ? parseRupees(str(form.get("maxDiscount"))) : null;
+  const maxOff = kind === "PERCENT" ? parseRupees(str(form.get("maxDiscount"))) : null;
   if (Number.isNaN(maxOff)) fields.maxDiscountMinor = "Type an amount in rupees, like 5000.";
   const minQty = kind === "BUNDLE" ? parseCount(str(form.get("minQuantity"))) : null;
   if (Number.isNaN(minQty)) fields.minQuantity = "Type a number of pieces, like 3.";

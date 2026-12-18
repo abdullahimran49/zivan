@@ -178,7 +178,7 @@ async function refundDue(tx: Tx, e: { isRefund: boolean; creditMinor: number; fe
 /**
  * Logs the refund sent to the customer, with the receipt already stored privately, and closes the
  * request. The amount may be less than what is due (a partial refund staff agreed), never more than
- * what the customer paid for the pieces.
+ * what is due (the pieces' credit less any delivery fee owed or replacement sent).
  */
 export async function recordRefund(staff: Staff, id: string, input: { amountMinor: number; method: RefundMethod; reference: string; proofKey: string }) {
   return db.$transaction(async (tx) => {
@@ -187,7 +187,7 @@ export async function recordRefund(staff: Staff, id: string, input: { amountMino
     const due = await refundDue(tx, e);
     if (due === null) throw new ExchangeError("Send the replacement first; the refund is the difference.");
     if (due === 0) throw new ExchangeError("Nothing is owed on this request.");
-    const problem = checkRefund(input, e.creditMinor);
+    const problem = checkRefund(input, due);
     if (problem) throw new ExchangeError(problem);
     const now = new Date();
     const data = { refundMinor: input.amountMinor, refundMethod: input.method, refundReference: input.reference.trim().slice(0, 80), refundProof: input.proofKey, refundedAt: now, status: "COMPLETED" as const, closedAt: now };
