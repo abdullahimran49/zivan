@@ -162,6 +162,28 @@ test.describe("Product", () => {
     expect(errors).toEqual([]);
   });
 
+  test("says only what is saved for the piece", async ({ page }, testInfo) => {
+    // Marked nickel-free, with its own dimensions and care notes.
+    await page.goto("/fashion/earrings/zara-hoops");
+    await expect(page.getByText("Nickel-free", { exact: true })).toBeVisible();
+    await page.getByText("Details and materials").click();
+    await expect(page.getByText("Hoop 30 mm across")).toBeVisible();
+    await expect(page.getByText("ZIVAN box and pouch")).toBeVisible();
+    await page.locator("summary").filter({ hasText: /^Care/ }).click();
+    await expect(page.getByText("Take off before you sleep.")).toBeVisible();
+    await page.getByText("Delivery and exchanges").click();
+    await expect(page.getByText(/^Delivered in .* working days across Pakistan.*Exchange unworn pieces within 7 days/)).toBeVisible();
+    await expectAccessible(page);
+    await attachScreenshot(page, testInfo, "product-facts");
+
+    // Not marked nickel-free: no such claim. Silver says 925 because its saved purity does.
+    await page.goto("/fashion/bracelets/sana-cuff");
+    await expect(page.getByRole("heading", { level: 1, name: "Sana Cuff" })).toBeVisible();
+    await expect(page.getByText("Nickel-free", { exact: true })).toHaveCount(0);
+    await page.goto("/silver/rings/halo-band-ring");
+    await expect(page.getByText("92.5% pure silver")).toBeVisible();
+  });
+
   test("opens a photo full screen, zooms in, moves between photos and gives focus back", async ({ page, browserName }, testInfo) => {
     const errors = watchConsole(page);
     await page.goto("/silver/rings/halo-band-ring");

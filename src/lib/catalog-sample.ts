@@ -23,6 +23,8 @@ export type SampleProduct = {
   /** Silver weight in milligrams, shown on Silver pieces. */
   weightMg?: number;
   description: string;
+  dimensions?: string;
+  careNotes?: string;
   rating?: number;
   reviewCount?: number;
   /** Lower is newer. Used by the "Newest" sort. */
@@ -98,6 +100,7 @@ export const products: SampleProduct[] = [
     description: "Necklace, earrings and ring from the Noor collection, presented in a ZIVAN keepsake box.",
   },
   {
+    dimensions: "Hoop 30 mm across", careNotes: "Take off before you sleep. Wipe with a soft dry cloth after wearing.",
     slug: "zara-hoops", name: "Zara Hoops", line: "fashion", category: "earrings", material: "18k gold-plated brass, nickel-free",
     priceMinor: rupees(1850), badge: "New", shape: "earring", stock: 80, age: 1, rating: 4.7, reviewCount: 41,
     description: "Chunky everyday hoops, light enough to wear from morning to night.",
