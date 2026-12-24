@@ -8,7 +8,7 @@ import { db } from "../db";
 import { placeCodOrder, priceLines, totalsFor } from "../orders";
 import { getStoreSettings } from "../settings";
 import type { Staff } from "../staff/session";
-import { applyReply, applyStatuses, deliverMessage, deliverSoon, MAX_ATTEMPTS, resendMessage, sendPendingMessages } from "./messages";
+import { applyReply, applyStatuses, deliverMessage, deliverSoon, GRACE_MS, MAX_ATTEMPTS, QUICK_RETRY_MS, resendMessage, sendPendingMessages } from "./messages";
 import { CANCEL_BUTTON, CONFIRM_BUTTON } from "./templates";
 
 /**
@@ -116,6 +116,11 @@ describe("sending", () => {
       expect(await deliverSoon(o.id, "CONFIRM", [1, 1])).toBe("FAILED");
       expect(calls).toHaveBeenCalledTimes(3);
       expect((await message(o.id, "CONFIRM")).attempts).toBe(MAX_ATTEMPTS - 1);
+    });
+
+    it("finishes its quick tries well before the cron job may take over", () => {
+      const slowest = QUICK_RETRY_MS.reduce((a, b) => a + b, 0) + (QUICK_RETRY_MS.length + 1) * 10_000;
+      expect(GRACE_MS).toBeGreaterThan(slowest * 2);
     });
 
     it("does not repeat a failure that cannot pass", async () => {

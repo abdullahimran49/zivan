@@ -14,8 +14,11 @@ import { replyIntent, samePhone, statusMovesOn, templateValues, type ButtonReply
 
 /** Tries per message before it is left for staff (the order page shows it failed). */
 export const MAX_ATTEMPTS = 4;
-/** The cron job leaves messages this young to the send that follows the response. */
-const GRACE_MS = 60_000;
+/**
+ * The cron job leaves messages this young to the send that follows the response. Longer than deliverSoon
+ * can take (three tries of up to 10 seconds, plus its waits), so the two never send the same message.
+ */
+export const GRACE_MS = 3 * 60_000;
 /** Older than this, a confirmation is no use: staff will have called. */
 const GIVE_UP_MS = 24 * 3_600_000;
 
@@ -68,7 +71,7 @@ export async function deliverMessage(orderId: string, kind: MessageKind) {
 }
 
 /** Waits between the first tries. One of MAX_ATTEMPTS is left for the cron job, for a longer outage. */
-const QUICK_RETRY_MS = [4_000, 20_000];
+export const QUICK_RETRY_MS = [4_000, 20_000];
 
 /**
  * For the send that follows the response: tries again within seconds when WhatsApp fails in a way that

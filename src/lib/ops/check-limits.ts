@@ -15,16 +15,38 @@ async function neonMonth(): Promise<{ readings: Reading[]; period: Period } | nu
     cache: "no-store",
   });
   if (!response.ok) throw new Error(`Neon answered ${response.status}`);
-  const { project } = (await response.json()) as {
-    project: { compute_time_seconds: number; data_transfer_bytes: number; consumption_period_start: string; consumption_period_end: string };
+  const { project } = (await response.json()) as { project?: Record<string, unknown> };
+  // A field that is missing or renamed must fail loudly: read as nothing, it would look like a safe month.
+  const number = (field: string) => {
+    const value = project?.[field];
+    if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`Neon's answer has no ${field}`);
+    return value;
+  };
+  const date = (field: string) => {
+    const value = new Date(String(project?.[field]));
+    if (Number.isNaN(value.getTime())) throw new Error(`Neon's answer has no ${field}`);
+    return value;
   };
   return {
-    period: { start: new Date(project.consumption_period_start), end: new Date(project.consumption_period_end) },
+    period: { start: date("consumption_period_start"), end: date("consumption_period_end") },
     readings: [
-      { id: "neon-compute", used: project.compute_time_seconds / 3600, monthly: true },
-      { id: "neon-transfer", used: project.data_transfer_bytes, monthly: true },
+      { id: "neon-compute", used: number("compute_time_seconds") / 3600, monthly: true },
+      { id: "neon-transfer", used: number("data_transfer_bytes"), monthly: true },
     ],
   };
+}
+
+/**
+ * The size of every database on the branch the shop uses. Neon's free 1 GB is enforced on each branch,
+ * counting all its databases; a full preview branch does not stop this one (neon.com/docs/introduction/plans,
+ * "Storage", December 2026). Neon's API has no such figure on the free plan: `synthetic_storage_size` is
+ * deprecated and always 0.
+ */
+async function branchBytes() {
+  const [row] = await db.$queryRaw<{ bytes: bigint | null }[]>`
+    SELECT sum(pg_database_size(oid))::bigint AS bytes FROM pg_database WHERE has_database_privilege(oid, 'CONNECT')`;
+  if (row?.bytes == null) throw new Error("no size");
+  return Number(row.bytes);
 }
 
 /**
@@ -45,7 +67,7 @@ export async function checkLimits(now = new Date()) {
     }
   };
   const neon = await attempt("neon", neonMonth);
-  const size = await attempt("database size", async () => Number((await db.$queryRaw<{ bytes: bigint }[]>`SELECT pg_database_size(current_database()) AS bytes`)[0].bytes));
+  const size = await attempt("database size", branchBytes);
   const files = await attempt("photo storage", storedBytes);
 
   const readings: Reading[] = [...(neon?.readings ?? [])];
@@ -60,14 +82,17 @@ export async function checkLimits(now = new Date()) {
     console.warn(`limits: ${warnings.map((w) => w.text).join(" | ")}`);
     const level = warnings[0].level;
     const every = level === "urgent" ? 20 * 3_600_000 : 7 * 86_400_000;
-    if (!to || !emailConfigured()) email = "skipped";
+    if (!to) email = "skipped";
+    // Someone asked to be warned and cannot be: a failure, not a quiet day.
+    else if (!emailConfigured()) email = "failed";
     else {
       const text = `${warnings.map((w) => `- ${w.text}`).join("\n")}\n\nWhat to do: docs/deploy.md, "Staying on the free plans".`;
       // Fixed wording and numbers only: nothing here comes from customers.
       const html = `<ul>${warnings.map((w) => `<li>${w.text}</li>`).join("")}</ul><p>What to do: docs/deploy.md, "Staying on the free plans".</p>`;
       const subject = level === "urgent" ? "Urgent: a free plan is about to run out" : "A free plan is filling up";
-      const idempotencyKey = `limits/${now.toISOString().slice(0, 10)}/${level}`;
-      email = await sendOnce("limits:email", `${level}:${warnings.map((w) => w.id).sort().join(",")}`, every, () => sendEmail({ to, subject, text, html, idempotencyKey }));
+      const about = warnings.map((w) => w.id).sort().join(",");
+      const idempotencyKey = `limits/${now.toISOString().slice(0, 10)}/${level}/${about}`;
+      email = await sendOnce("limits:email", `${level}:${about}`, every, () => sendEmail({ to, subject, text, html, idempotencyKey }));
     }
   }
   return { readings, warnings: warnings.map((w) => ({ id: w.id, level: w.level })), email, failures };

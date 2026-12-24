@@ -69,6 +69,36 @@ describe("daily limits check", () => {
     expect((await checkLimits(now)).email).toBe("already");
   });
 
+  it("counts every database on the branch, not only the shop's own", async () => {
+    setUp(() => neon(20));
+    const [{ own }] = await db.$queryRaw<{ own: bigint }[]>`SELECT pg_database_size(current_database()) AS own`;
+    const size = (await checkLimits(now)).readings.find((r) => r.id === "neon-storage")!.used;
+    expect(size).toBeGreaterThan(Number(own));
+  });
+
+  it("still checks the size without Neon's keys", async () => {
+    setUp(() => neon(99));
+    vi.stubEnv("NEON_API_KEY", "");
+    const result = await checkLimits(now);
+    expect(result).toMatchObject({ failures: [], warnings: [] });
+    expect(result.readings.map((r) => r.id)).toEqual(["neon-storage"]);
+  });
+
+  it("reports an answer without the figures as a failure, never as a safe month", async () => {
+    setUp(() => Response.json({ project: { consumption_period_start: "2027-01-01T00:00:00Z", consumption_period_end: "2027-02-01T00:00:00Z" } }));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await checkLimits(now)).failures).toEqual(["neon"]);
+  });
+
+  it("reports a warning it has no way to send as a failure", async () => {
+    setUp(() => neon(90));
+    vi.stubEnv("SMTP_HOST", "");
+    vi.stubEnv("RESEND_API_KEY", "");
+    expect((await checkLimits(now)).email).toBe("failed");
+    vi.stubEnv("LIMITS_ALERT_EMAIL", "");
+    expect((await checkLimits(now)).email).toBe("skipped");
+  });
+
   it("reports a service it cannot read as a failure, and still checks the rest", async () => {
     setUp(() => new Response(null, { status: 401 }));
     vi.spyOn(console, "error").mockImplementation(() => {});

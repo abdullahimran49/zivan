@@ -42,8 +42,8 @@ export function dueJobs(at: Date, jobs: Record<string, string> = schedule) {
  * Runs the jobs one by one and returns the ones that failed. A failed job is tried once more, since the
  * daily ones have no later run to catch up. So every job must be safe to run twice: it checks the state
  * of what it changes, and claims a message before sending it (sendOnce, or the message's own row). The
- * daily jobs that send something also run again half an hour later, for a run that died mid-send. A job that timed out is
- * not: it may still be running.
+ * daily jobs that send something also run again half an hour later, for a run that died mid-send. A job
+ * that timed out is not tried again here: it may still be running.
  */
 export async function runJobs(slugs: string[], env: Env, fetcher: typeof fetch = fetch) {
   const site = new URL(env.SITE_URL);

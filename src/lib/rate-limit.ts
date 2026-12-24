@@ -42,7 +42,8 @@ const SENT = 1_000_000;
  * The key is claimed first, so two runs at once never both send; it is kept only when the send
  * worked, so one that failed (or was skipped) can be tried again straight away. "already": it was
  * sent before. "busy": another run claimed it and has not finished, or died before it could; treat it
- * as not sent, and ask again after SENDING_MS. Keys must never hold personal data (see takeLimit).
+ * as not sent, and ask again after SENDING_MS. (A run that dies after the send worked but before it is
+ * recorded is sent again then: a repeat is better than silence.) Keys must never hold personal data (see takeLimit).
  */
 export async function sendOnce(bucket: string, key: string, keepMs: number, send: () => Promise<"sent" | "skipped" | "failed">) {
   const id = rowId(bucket, key);

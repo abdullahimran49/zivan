@@ -25,8 +25,8 @@ uptime monitor are in `docs/runbook.md`.
    has to be set for the database.
 3. In Neon, set the compute size to **0.25 CU, minimum and maximum**. The free plan allows 100
    compute hours a month (400 hours awake at that size) and **switches the database off at the
-   limit until the next month**: the dashboard and checkout stop working. Neon sends no warning
-   itself, so set up the early warning. See "Staying on the free plans" below.
+   limit until the next month**: the dashboard and checkout stop working. Neon sends no
+   warning about compute hours on the free plan, so set up the early warning. See "Staying on the free plans" below.
 
 ### 3. Environment variables
 
@@ -116,6 +116,9 @@ scheduled job runs. In the Cloudflare account that holds the photo buckets:
 - **Not checked by the job:** Vercel's own limits (4 hours of server work, 1 million requests and
   100 GB of transfer a month) have no public reading on the free plan. Vercel notifies the account when
   a limit is reached, and the Usage page shows them. The nightly backups' own R2 bucket is not counted either.
+- **Storage:** Neon's free 1 GB is enforced on each branch, counting every database on it. The job
+  measures the branch the shop uses; a full preview branch only stops itself. Neon's own storage emails
+  add up the whole project, so they can come earlier.
 - Neon also allows 5 GB of transfer a month, and each nightly backup downloads the whole database.
 - Keep previews and the demo in a different Neon project from the real shop: each has its own allowance.
 - **Vercel Hobby** pauses a project that passes its limits. Check Usage in the dashboard weekly.
