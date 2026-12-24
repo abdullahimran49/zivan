@@ -1,11 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 
-/** Fails on any WCAG 2.2 A/AA violation axe can detect automatically. */
-export async function expectAccessible(page: Page) {
-  // After a client-side navigation the new page's title streams in a moment after its content;
-  // wait for it so axe does not report a missing title that is still on its way.
-  await expect.poll(() => page.title()).not.toBe("");
+/** Waits for fades and reveals to end, then lists every WCAG 2.2 A/AA violation axe can detect. */
+async function measureAccessibility(page: Page) {
   // Fades and reveals (300–500 ms) start part-transparent; axe measuring contrast mid-fade reports
   // text that is fine once it has arrived. Wait for every finite animation to end (looping ones never do).
   await page.evaluate(() =>
@@ -22,7 +19,20 @@ export async function expectAccessible(page: Page) {
   const results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
     .analyze();
-  const summary = results.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.length} node(s), e.g. ${v.nodes[0]?.target.join(" ")}`);
+  return results.violations;
+}
+
+/** Fails on any WCAG 2.2 A/AA violation axe can detect automatically. */
+export async function expectAccessible(page: Page) {
+  // After a client-side navigation the new page's title streams in a moment after its content;
+  // wait for it so axe does not report a missing title that is still on its way.
+  await expect.poll(() => page.title()).not.toBe("");
+  let violations = await measureAccessibility(page);
+  // Parts that stream in late (the "Ask ZIVAN" button) can start their fade after the wait above, while
+  // axe is measuring. When contrast is the only complaint, let the page settle and measure once more:
+  // a real contrast problem is still there the second time.
+  if (violations.length > 0 && violations.every((v) => v.id === "color-contrast")) violations = await measureAccessibility(page);
+  const summary = violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.length} node(s), e.g. ${v.nodes[0]?.target.join(" ")}`);
   expect(summary).toEqual([]);
 }
 
