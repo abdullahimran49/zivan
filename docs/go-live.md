@@ -8,8 +8,12 @@ and `docs/runbook.md`.
 project. Keep them in a password manager.
 
 **The plan:** update the demo first and let the client try it (Part A). Then build the real shop as a
-second, separate project with its own empty database (Parts B and C). The demo stays as it is, so
-nothing you do for the real shop can break it.
+second, separate project with its own empty database (Parts B and C). The two share the code but no
+data, so nothing you do in the real shop's dashboard can touch the demo.
+
+**A merge goes live.** Once a Vercel project is connected to GitHub, every merge into `main` puts a
+new version on that site by itself, database changes included. That is true for the demo and for the
+real shop. So merge only when GitHub's checks are green, and not in the middle of a busy sale.
 
 ---
 
@@ -24,7 +28,8 @@ The demo still runs old code, with the search and bag bugs that are now fixed.
 3. Open **Deployments**, choose **Create Deployment** and pick `main`.
 
 - **Check:** the deployment says *Ready* and shows the latest commit from `main`. On the demo, search for `earrings`, open a piece, add it to the bag and open the bag.
-- **Go back:** **Deployments → Instant Rollback**. The free plan can only go back to the version just before, so check the site before you deploy again.
+- **Go back:** **Instant Rollback** on the project's page. The free plan can only go back to the version just before, so check the site before you deploy again. **After a rollback, new versions stop going live by themselves.** When the fix is ready, open it in **Deployments** and choose **Promote** to switch that back on.
+- **To freeze the demo** (for example, while the client is testing it): **Settings → Git → Disconnect**. Merges no longer change it. Connect it again to update it.
 
 ### A2. Set the database size (Neon)
 
@@ -131,7 +136,8 @@ Customers need it to sign in. You need it for the free-limit warnings.
    node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
    ```
 
-3. Deploy. **Every time you change a variable, redeploy**, or the site keeps the old one.
+3. In **Settings → Build and Deployment → Ignored Build Step**, choose **Only build production**. Test versions of unfinished work then don't use up the free plan.
+4. Deploy. **Every time you change a variable, redeploy**, or the site keeps the old one.
 
 - **Check:** the deployment says *Ready*, and the shop opens with no pieces in it.
 - **Go back:** fix the variable and redeploy. No customer can see this site yet.
@@ -139,21 +145,34 @@ Customers need it to sign in. You need it for the free-limit warnings.
 ### B7. The owner's sign-in
 
 1. In Neon, copy the real project's **direct** address (pooling off).
-2. Run these one at a time in the project folder, with your own values. The password needs at least 12 characters.
+2. Choose a password of at least 12 characters. Leave out the shop's name and any part of the email address, and don't reuse one from another site: those may be refused.
+3. In PowerShell, in the project folder, run these one at a time **exactly as written**. Each of the first four asks you for a value. Type or paste it only when asked, never into the command itself: Windows saves every command you type to a file. The address and the password stay hidden.
 
    ```powershell
-   $env:DATABASE_URL = "<direct address>"
+   $env:DATABASE_URL = [Net.NetworkCredential]::new("", (Read-Host "Direct database address" -AsSecureString)).Password
    ```
 
    ```powershell
-   $env:STAFF_OWNER_EMAIL = "<owner email>"; $env:STAFF_OWNER_NAME = "<owner name>"; $env:STAFF_OWNER_PASSWORD = "<password>"
+   $env:STAFF_OWNER_EMAIL = Read-Host "Owner email"
+   ```
+
+   ```powershell
+   $env:STAFF_OWNER_NAME = Read-Host "Owner name"
+   ```
+
+   ```powershell
+   $env:STAFF_OWNER_PASSWORD = [Net.NetworkCredential]::new("", (Read-Host "Owner password" -AsSecureString)).Password
    ```
 
    ```powershell
    npm run staff:owner
    ```
 
-3. Close that terminal window afterwards, so the password isn't left in it.
+4. Clear the values, then close the window:
+
+   ```powershell
+   Remove-Item Env:DATABASE_URL, Env:STAFF_OWNER_EMAIL, Env:STAFF_OWNER_NAME, Env:STAFF_OWNER_PASSWORD
+   ```
 
 - **Check:** sign in at `/admin` and set up the authenticator app. It asks for it the first time.
 - **Go back:** run the same commands again. It resets the password and the app.
@@ -239,6 +258,6 @@ The shop also emails `LIMITS_ALERT_EMAIL` when Neon or photo storage is running 
 | --- | --- |
 | Vercel says the project is paused | Upgrade to **Vercel Pro**. No code changes |
 | Pages open, but checkout or the dashboard fails | Open Neon. If the month's hours ran out, upgrade the project to **Launch** (no fixed fee; an estimated $6–15 a month). It comes back by itself |
-| A new version broke something | Vercel → **Instant Rollback**, once, to the version before |
+| A new version broke something | Vercel → **Instant Rollback** to the version before. When the fix is ready, **Promote** it in Deployments: until then, new versions don't go live |
 | Data was deleted or changed by mistake | Neon's free plan can go back **6 hours**, so act the same day. After that, use a nightly backup (`docs/runbook.md`) |
 | Timed jobs stopped | Check the scheduler's log. `401` means the secrets differ: run `npm run scheduler:secret` again |
