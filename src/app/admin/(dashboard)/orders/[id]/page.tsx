@@ -253,7 +253,7 @@ export default async function OrderPage({ params }: PageProps<"/admin/orders/[id
                 value={order.shippingMinor ? formatPKR(order.shippingMinor) : "Free"}
               />
               <Row label="Total" value={formatPKR(order.totalMinor)} strong />
-              {order.advanceMinor > 0 && <Row label={advance?.status === "PAID" ? "Advance, received" : "Advance, not received yet"} value={`− ${formatPKR(order.advanceMinor)}`} />}
+              {order.advanceMinor > 0 && <Row label={advance?.status === "REFUNDED" ? "Advance, refunded" : advance?.status === "PAID" ? "Advance, received" : "Advance, not received yet"} value={`− ${formatPKR(order.advanceMinor)}`} />}
               <Row label="Cash to collect" value={formatPKR(cod)} strong />
             </dl>
           </Card>
