@@ -64,6 +64,14 @@ describe("reading a query", () => {
       for (const v of values) expect(normalise(v)).toBe(v);
     }
   });
+
+  it("reads words every JavaScript object answers to as ordinary words", () => {
+    for (const word of ["constructor", "Constructors", "valueOf", "__proto__", "toString", "hasOwnProperty"]) {
+      expect(() => names(word)).not.toThrow();
+      expect(() => names(word, true)).not.toThrow();
+    }
+    expect(parseQuery("constructor")).toEqual([{ typed: "constructor", terms: ["constructor"] }]);
+  });
 });
 
 describe("spelling", () => {

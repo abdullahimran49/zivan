@@ -34,7 +34,14 @@ export function BagDrawer() {
     if (state.open && !d.open) d.showModal();
     if (!state.open && d.open) d.close();
   }, [state.open]);
-  useEffect(() => closeBagDrawer(), [pathname]);
+  // Only a change of address closes it. This part of the page can load after the Add to bag button, so on
+  // a slow phone the bag may already be open when it first runs, and must stay open.
+  const shownOn = useRef(pathname);
+  useEffect(() => {
+    if (shownOn.current === pathname) return;
+    shownOn.current = pathname;
+    closeBagDrawer();
+  }, [pathname]);
 
   return (
     <dialog
