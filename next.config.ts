@@ -1,13 +1,21 @@
 import { withSentryConfig } from "@sentry/nextjs/config";
 import type { NextConfig } from "next";
+import { contentSecurityPolicy } from "./src/lib/security-headers";
 
 /**
- * Security headers on every response. The policy below does not restrict scripts or styles (that
- * needs per-request nonces, which would make every page dynamic); it stops framing (clickjacking),
- * plugins, foreign <base> tags and forms posting elsewhere. HSTS keeps browsers on HTTPS.
+ * Security headers on every response. The content policy (src/lib/security-headers.ts) lets the
+ * browser load and contact only the shop and the services set up here, read at build time: after
+ * changing one of these settings, redeploy. HSTS keeps browsers on HTTPS.
  */
+const contentPolicy = contentSecurityPolicy({
+  mediaUrl: process.env.NEXT_PUBLIC_MEDIA_URL,
+  r2AccountId: process.env.R2_ACCOUNT_ID,
+  sentryDsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
+  dev: process.env.NODE_ENV === "development",
+});
+
 const securityHeaders = [
-  { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" },
+  { key: "Content-Security-Policy", value: contentPolicy },
   { key: "X-Frame-Options", value: "DENY" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
