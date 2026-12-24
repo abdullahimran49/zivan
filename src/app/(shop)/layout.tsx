@@ -3,6 +3,8 @@ import { PageViews } from "@/components/analytics/page-views";
 import { AssistantDialog } from "@/components/assistant/assistant-dialog";
 import { AssistantLauncher } from "@/components/assistant/assistant-launcher";
 import { BagDrawer } from "@/components/bag/bag-drawer";
+import { ChatDock } from "@/components/chat/chat-dock";
+import { LiveWhatsApp } from "@/components/chat/live-whatsapp";
 import { AnnouncementBarSpace, LiveAnnouncementBar } from "@/components/site/announcement-bar";
 import { Footer } from "@/components/site/footer";
 import { Header } from "@/components/site/header";
@@ -30,9 +32,17 @@ export default function ShopLayout({ children }: LayoutProps<"/">) {
       {assistantEnabled() && (
         <Suspense fallback={null}>
           <AssistantDialog />
-          <AssistantLauncher />
         </Suspense>
       )}
+      {/* The chat buttons in the bottom corner. They follow the address, so they wait for the request. */}
+      <Suspense fallback={null}>
+        <ChatDock>
+          <Suspense fallback={null}>
+            <LiveWhatsApp />
+          </Suspense>
+          {assistantEnabled() && <AssistantLauncher />}
+        </ChatDock>
+      </Suspense>
       {/* Reads the address, so it waits for the request; the page shell does not. */}
       <Suspense fallback={null}>
         <PageViews />

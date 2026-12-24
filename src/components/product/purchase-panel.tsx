@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { MessageCircle } from "lucide-react";
+import { WhatsAppIcon } from "@/components/ui/whatsapp-icon";
 import { WishlistButton } from "@/components/wishlist/wishlist-button";
 import { track } from "@/components/analytics/track";
 import { openBagDrawer, updateBag } from "@/components/bag/bag-store";
@@ -207,7 +207,7 @@ export function PurchasePanel({ product, whatsapp }: Props) {
         )
       ) : whatsapp ? (
         <a href={whatsapp.order} target="_blank" rel="noreferrer" className="label flex min-h-12 items-center justify-center gap-2 text-ink underline-offset-4 hover:underline">
-          <MessageCircle className="h-4 w-4" strokeWidth={1.25} aria-hidden />
+          <WhatsAppIcon className="h-4 w-4" />
           Order on WhatsApp
           <span className="sr-only"> (opens WhatsApp)</span>
         </a>

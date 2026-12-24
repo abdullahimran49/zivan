@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Mail, MessageCircle, Package, RefreshCcw, Ruler } from "lucide-react";
+import { Mail, Package, RefreshCcw, Ruler } from "lucide-react";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
+import { WhatsAppIcon } from "@/components/ui/whatsapp-icon";
 import { contactFrom, whatsappLink } from "@/lib/contact";
 import { getStoreSettings } from "@/lib/settings";
 
@@ -30,7 +31,7 @@ export default async function ContactPage() {
 
         <div className="mt-10 grid gap-4 md:grid-cols-2">
           <section aria-labelledby="contact-whatsapp" className="border border-line bg-ivory p-6">
-            <MessageCircle className="h-6 w-6 text-gold" strokeWidth={1.5} aria-hidden />
+            <WhatsAppIcon className="h-6 w-6 text-gold" />
             <h2 id="contact-whatsapp" className="mt-4 font-display text-2xl text-ink">WhatsApp</h2>
             {whatsapp ? (
               <>

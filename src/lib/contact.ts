@@ -29,3 +29,18 @@ export function pieceWhatsapp(e164: string, name: string, url: string) {
     notify: whatsappLink(e164, `Hello ZIVAN, please tell me when ${name} is back: ${url}`),
   };
 }
+
+/** A piece's own page: /<line>/<category>/<piece>. */
+export const isPiecePath = (pathname: string) => /^\/(silver|fashion)\/[^/]+\/[^/]+\/?$/.test(pathname);
+
+/**
+ * The first message typed into a WhatsApp chat opened from a page: about the piece on its own page
+ * (with its address, so staff see which one), about sizes on the size guide, about an order on the
+ * delivery and returns pages. Addresses only of public product pages, never of anything private.
+ */
+export function chatOpening(pathname: string, site: string) {
+  if (isPiecePath(pathname)) return `Hello ZIVAN, I have a question about this piece: ${site}${pathname}`;
+  if (pathname === "/size-guide") return "Hello ZIVAN, please help me find my size.";
+  if (["/track", "/returns", "/shipping"].includes(pathname)) return "Hello ZIVAN, I have a question about my order.";
+  return "Hello ZIVAN, I have a question.";
+}

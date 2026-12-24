@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contactFrom, pieceWhatsapp, whatsappLink } from "./contact";
+import { chatOpening, contactFrom, isPiecePath, pieceWhatsapp, whatsappLink } from "./contact";
 import { defaultShop, parseShop } from "./store-settings";
 
 describe("contactFrom", () => {
@@ -32,5 +32,20 @@ describe("pieceWhatsapp", () => {
     expect(new URL(order).origin + new URL(order).pathname).toBe("https://wa.me/923001234567");
     expect(text(order)).toBe("Hello ZIVAN, I would like to order Halo Band Ring: https://zivan.pk/silver/rings/halo-band-ring");
     expect(text(notify)).toBe("Hello ZIVAN, please tell me when Halo Band Ring is back: https://zivan.pk/silver/rings/halo-band-ring");
+  });
+});
+
+describe("chatOpening", () => {
+  const site = "https://zivan.pk";
+  it("names the piece's address on a product page, and only there", () => {
+    expect(chatOpening("/silver/rings/halo-band-ring", site)).toBe("Hello ZIVAN, I have a question about this piece: https://zivan.pk/silver/rings/halo-band-ring");
+    for (const path of ["/", "/silver", "/silver/rings", "/bag", "/order/secret-token/exchange", "/preview/product/abc"]) {
+      expect(isPiecePath(path)).toBe(false);
+      expect(chatOpening(path, site)).toBe("Hello ZIVAN, I have a question.");
+    }
+  });
+  it("fits the help pages", () => {
+    expect(chatOpening("/size-guide", site)).toContain("find my size");
+    for (const path of ["/track", "/returns", "/shipping"]) expect(chatOpening(path, site)).toContain("about my order");
   });
 });
