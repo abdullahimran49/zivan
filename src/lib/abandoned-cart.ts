@@ -83,17 +83,20 @@ export async function sendDueReminders(now = new Date()): Promise<ReminderTally>
       db.customer.count({ where: { phone: row.phone, codBlocked: true } }),
       db.abandonedCheckout.count({ where: { phone: row.phone, remindedAt: { gte: new Date(now.getTime() - ABANDON_RULES.perPhoneDays * DAY) } } }),
     ]);
+    // Another run may have sent this one since it was read, and `recent` then counts that very reminder:
+    // only a checkout still waiting is closed here, so the record of what was sent stays.
+    const stillWaiting = { id: row.id, status: "PENDING" };
     if (ordered > 0) {
-      await db.abandonedCheckout.update({ where: { id: row.id }, data: { status: "CONVERTED" } });
+      await db.abandonedCheckout.updateMany({ where: stillWaiting, data: { status: "CONVERTED" } });
       tally.skipped++;
       continue;
     }
     if (blocked > 0 || recent > 0) {
-      await db.abandonedCheckout.update({ where: { id: row.id }, data: { status: "FAILED" } });
+      await db.abandonedCheckout.updateMany({ where: stillWaiting, data: { status: "FAILED" } });
       tally.skipped++;
       continue;
     }
-    const claimed = await db.abandonedCheckout.updateMany({ where: { id: row.id, status: "PENDING" }, data: { status: "SENDING" } });
+    const claimed = await db.abandonedCheckout.updateMany({ where: stillWaiting, data: { status: "SENDING" } });
     if (claimed.count === 0) continue;
 
     const pieces = await priceLines(cleanLines(row.lines));
