@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { db } from "./db";
-import { pruneRateLimits, takeLimit, takeLimits } from "./rate-limit";
+import { pruneRateLimits, sendOnce, takeLimit, takeLimits } from "./rate-limit";
 
 const run = randomBytes(4).toString("hex");
 const bucket = `it-${run}`;
@@ -9,6 +9,58 @@ const bucket = `it-${run}`;
 afterAll(async () => {
   await db.rateLimit.deleteMany({ where: { key: { startsWith: `${bucket}` } } });
   await db.$disconnect();
+});
+
+describe("sending once", () => {
+  const DAY = 86_400_000;
+
+  it("does not repeat what was sent, and keeps it for the whole time asked", async () => {
+    const send = vi.fn(async () => "sent" as const);
+    expect(await sendOnce(bucket, "once", DAY, send)).toBe("sent");
+    expect(await sendOnce(bucket, "once", DAY, send)).toBe("already");
+    expect(send).toHaveBeenCalledTimes(1);
+    const row = await db.rateLimit.findUniqueOrThrow({ where: { key: `${bucket}:once` } });
+    expect(row.expiresAt.getTime() - Date.now()).toBeGreaterThan(DAY - 60_000);
+  });
+
+  it("lets a failed, skipped or crashed send be tried again at once", async () => {
+    expect(await sendOnce(bucket, "retry", DAY, async () => "failed")).toBe("failed");
+    expect(await sendOnce(bucket, "retry", DAY, async () => "skipped")).toBe("skipped");
+    await expect(sendOnce(bucket, "retry", DAY, async () => Promise.reject(new Error("boom")))).rejects.toThrow("boom");
+    expect(await sendOnce(bucket, "retry", DAY, async () => "sent")).toBe("sent");
+  });
+
+  it("sends once when several runs ask at the same moment", async () => {
+    // The send finishes only once the other four have their answer, however slow the database is.
+    let answered = 0;
+    let finish = () => {};
+    const others = new Promise<void>((resolve) => (finish = resolve));
+    const send = vi.fn(async () => {
+      await others;
+      return "sent" as const;
+    });
+    const results = await Promise.all(
+      Array.from({ length: 5 }, async () => {
+        const result = await sendOnce(bucket, "race", DAY, send);
+        if (++answered === 4) finish();
+        return result;
+      }),
+    );
+    expect(send).toHaveBeenCalledTimes(1);
+    // "busy", not "already": at that moment nobody knows whether it will be sent.
+    expect(results.sort()).toEqual(["busy", "busy", "busy", "busy", "sent"]);
+    expect(await sendOnce(bucket, "race", DAY, send)).toBe("already");
+  });
+
+  it("sends what a run that died had claimed, once its claim has ended", async () => {
+    const id = `${bucket}:dead`;
+    void sendOnce(bucket, "dead", DAY, () => new Promise<never>(() => {})); // never finishes
+    await vi.waitFor(async () => expect(await db.rateLimit.count({ where: { key: id } })).toBe(1));
+    expect(await sendOnce(bucket, "dead", DAY, async () => "sent")).toBe("busy");
+    await db.rateLimit.update({ where: { key: id }, data: { expiresAt: new Date(Date.now() - 1000) } }); // ten minutes later
+    expect(await sendOnce(bucket, "dead", DAY, async () => "sent")).toBe("sent");
+    expect(await sendOnce(bucket, "dead", DAY, async () => "sent")).toBe("already");
+  });
 });
 
 describe("database rate limits", () => {

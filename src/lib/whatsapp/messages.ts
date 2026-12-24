@@ -14,8 +14,11 @@ import { replyIntent, samePhone, statusMovesOn, templateValues, type ButtonReply
 
 /** Tries per message before it is left for staff (the order page shows it failed). */
 export const MAX_ATTEMPTS = 4;
-/** The cron job leaves messages this young to the send that follows the response. */
-const GRACE_MS = 60_000;
+/**
+ * The cron job leaves messages this young to the send that follows the response. Longer than deliverSoon
+ * can take (three tries of up to 10 seconds, plus its waits), so the two never send the same message.
+ */
+export const GRACE_MS = 3 * 60_000;
 /** Older than this, a confirmation is no use: staff will have called. */
 const GIVE_UP_MS = 24 * 3_600_000;
 
@@ -65,6 +68,25 @@ export async function deliverMessage(orderId: string, kind: MessageKind) {
     data: { status: "FAILED", error: result.error, ...(result.final ? { attempts: MAX_ATTEMPTS } : {}) },
   });
   return "FAILED" as const;
+}
+
+/** Waits between the first tries. One of MAX_ATTEMPTS is left for the cron job, for a longer outage. */
+export const QUICK_RETRY_MS = [4_000, 20_000];
+
+/**
+ * For the send that follows the response: tries again within seconds when WhatsApp fails in a way that
+ * can pass, so the customer does not wait for the cron job (every 30 minutes).
+ */
+export async function deliverSoon(orderId: string, kind: MessageKind, waits: readonly number[] = QUICK_RETRY_MS) {
+  let status = await deliverMessage(orderId, kind);
+  for (const wait of waits) {
+    if (status !== "FAILED") break;
+    const row = await db.whatsAppMessage.findUnique({ where: { orderId_kind: { orderId, kind } }, select: { attempts: true } });
+    if (!row || row.attempts >= MAX_ATTEMPTS) break; // failed for good
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    status = await deliverMessage(orderId, kind);
+  }
+  return status;
 }
 
 /** For the cron job: sends messages left queued, and retries failures that can pass. Returns how many were sent. */

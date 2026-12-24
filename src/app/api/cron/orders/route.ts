@@ -5,7 +5,7 @@ import { cronJob } from "@/lib/monitoring/cron";
 
 /**
  * Hourly: cancels orders nobody could confirm in time (staff tried to call; see ORDER_RULES) and
- * puts their pieces back. Scheduled in vercel.json; Vercel sends CRON_SECRET.
+ * puts their pieces back. Called by the scheduler (scripts/scheduler).
  */
 export const GET = cronJob("orders", async () => {
   const cancelled = await cancelUnconfirmed();

@@ -1,19 +1,18 @@
 import * as Sentry from "@sentry/nextjs";
-import vercel from "../../../vercel.json";
+import schedule from "../../../scripts/scheduler/schedule.json";
 import { isCronRequest, unauthorized } from "@/lib/cron-auth";
 
-/** The scheduled jobs, by slug (the folder under src/app/api/cron), with the schedule from vercel.json. */
-export const CRON_SCHEDULES: Record<string, string> = Object.fromEntries(
-  vercel.crons.map((c) => [c.path.replace("/api/cron/", ""), c.schedule]),
-);
+/** The scheduled jobs, by slug (the folder under src/app/api/cron), with the times the scheduler calls them (scripts/scheduler). */
+export const CRON_SCHEDULES: Record<string, string> = schedule;
 
 /**
  * How Sentry watches a job: a check-in at the start and the end of every run, so a run that fails,
- * runs too long or never starts (Vercel skipped it, the deployment is broken) raises an alert. Jobs
+ * runs too long or never starts (the scheduler stopped, the deployment is broken) raises an alert. Jobs
  * that run every few minutes alert after two misses in a row, so one slow run does not page anyone.
  */
 export function monitorConfig(schedule: string) {
-  const frequent = schedule.startsWith("*/");
+  // Every hour of the day, not only within one (a daily job that runs twice, "*/30 16 * * *").
+  const frequent = /^\*\/\d+ \* /.test(schedule);
   return {
     schedule: { type: "crontab" as const, value: schedule },
     timezone: "UTC",
@@ -37,7 +36,7 @@ class JobFailed extends Error {
  */
 export function cronJob(slug: string, job: () => Promise<Response>) {
   const schedule = CRON_SCHEDULES[slug];
-  if (!schedule) throw new Error(`No schedule for cron job "${slug}" in vercel.json`);
+  if (!schedule) throw new Error(`No schedule for cron job "${slug}" in scripts/scheduler/schedule.json`);
   return async function GET(request: Request) {
     if (!isCronRequest(request)) return unauthorized();
     try {

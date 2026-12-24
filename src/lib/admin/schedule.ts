@@ -7,6 +7,8 @@ import { PK_OFFSET_MS } from "./report-period";
 export const SCHEDULE_RULES = {
   /** The earliest a piece can be scheduled, from now. Sooner than this, put it live instead. */
   minAheadMs: 5 * 60_000,
+  /** Pieces go live when the scheduler runs, on the hour and half hour: only those times are offered, so a piece is never late. */
+  stepMs: 30 * 60_000,
   /** The furthest ahead. */
   maxAheadDays: 365,
 } as const;
@@ -44,6 +46,8 @@ export function formatPkDateTime(instant: Date) {
 export function scheduleError(at: Date | null, now = new Date()): string | null {
   if (!at) return "Choose the date and time it should go live.";
   if (at.getTime() < now.getTime() + SCHEDULE_RULES.minAheadMs) return "Choose a time at least 5 minutes from now, or put it live now instead.";
+  // Pakistan is a whole number of hours from UTC, so the half hours are the same.
+  if (at.getTime() % SCHEDULE_RULES.stepMs !== 0) return "Choose a time on the hour or half hour, such as 10:00 or 10:30.";
   if (at.getTime() > now.getTime() + SCHEDULE_RULES.maxAheadDays * 86_400_000) return "Choose a time within the next year.";
   return null;
 }

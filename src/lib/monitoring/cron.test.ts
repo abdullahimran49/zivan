@@ -3,13 +3,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CRON_SCHEDULES, cronJob, monitorConfig } from "./cron";
 
 describe("scheduled jobs", () => {
-  it("every job folder has a schedule in vercel.json, and every schedule has a folder", () => {
+  it("every job folder has a schedule, and every schedule has a folder", () => {
     const folders = readdirSync("src/app/api/cron").sort();
     expect(Object.keys(CRON_SCHEDULES).sort()).toEqual(folders);
   });
 
   it("frequent jobs alert after two misses, daily jobs after one", () => {
     expect(monitorConfig("*/5 * * * *")).toMatchObject({ failureIssueThreshold: 2, checkinMargin: 5, timezone: "UTC" });
+    expect(monitorConfig("*/30 16 * * *")).toMatchObject({ failureIssueThreshold: 1, checkinMargin: 15 });
     expect(monitorConfig("0 16 * * *")).toMatchObject({ failureIssueThreshold: 1, checkinMargin: 15 });
   });
 
@@ -31,7 +32,7 @@ describe("cronJob", () => {
     expect(job).not.toHaveBeenCalled();
   });
 
-  it("runs the job for Vercel Cron and passes on its answer, failures included", async () => {
+  it("runs the job for the scheduler and passes on its answer, failures included", async () => {
     vi.stubEnv("CRON_SECRET", "s3cret-value");
     expect(await (await call(cronJob("orders", async () => Response.json({ cancelled: 2 })), "Bearer s3cret-value")).json()).toEqual({ cancelled: 2 });
     expect((await call(cronJob("orders", async () => Response.json({ failed: 1 }, { status: 502 })), "Bearer s3cret-value")).status).toBe(502);

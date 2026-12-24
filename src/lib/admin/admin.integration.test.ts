@@ -5,6 +5,7 @@ import type { Staff } from "../staff/session";
 import type { Role } from "../staff/roles";
 import { productSchema } from "./product-input";
 import { ProductSaveError, publishScheduled, saveProduct } from "./products";
+import { SCHEDULE_RULES } from "./schedule";
 import { setSilverRate } from "./silver";
 import { addStaff, changeRole, resetSignIn, setActive, StaffError } from "./staff";
 
@@ -65,6 +66,9 @@ async function create(by: Staff, over: Record<string, unknown> = {}, variants?: 
 
 const editOf = (p: Awaited<ReturnType<typeof create>>, stock: number, extra: Record<string, unknown> = {}) =>
   input({ name: p.name, ...extra }, [{ id: p.variants[0].id, sku: p.variants[0].sku, price: "1850", stock: String(stock), stockWas: String(p.variants[0].stock) }]);
+
+/** A time staff can schedule: the first half hour at least an hour from now (scheduleError). */
+const halfHourAhead = () => new Date(Math.ceil((Date.now() + 60 * 60_000) / SCHEDULE_RULES.stepMs) * SCHEDULE_RULES.stepMs);
 
 describe("saving pieces", () => {
   it("creates a draft with a numbered SKU, a slug and an audit entry", async () => {
@@ -131,7 +135,7 @@ describe("saving pieces", () => {
     const owner = await staff("OWNER");
     const uploader = await staff("UPLOADER");
     const p = await create(owner);
-    const soon = new Date(Date.now() + 60 * 60_000);
+    const soon = halfHourAhead();
     await expect(saveProduct(owner, p.id, editOf(p, 5), "schedule", null, soon)).rejects.toThrow(/at least one photo/);
     await db.media.create({ data: { productId: p.id, key: `products/${p.id}/it`, width: 800, height: 1000, alt: "Front" } });
     await expect(saveProduct(uploader, p.id, editOf(p, 5), "schedule", null, soon)).rejects.toThrow(/Only an Owner or Manager/);
@@ -154,7 +158,7 @@ describe("saving pieces", () => {
   it("leaves a scheduled piece without photos scheduled, and clears the time when it is hidden", async () => {
     const owner = await staff("OWNER");
     const p = await create(owner);
-    const at = new Date(Date.now() + 60 * 60_000);
+    const at = halfHourAhead();
     await db.media.create({ data: { productId: p.id, key: `products/${p.id}/it`, width: 800, height: 1000, alt: "Front" } });
     await saveProduct(owner, p.id, editOf(p, 5), "schedule", null, at);
     await db.media.deleteMany({ where: { productId: p.id } });

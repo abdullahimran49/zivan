@@ -16,7 +16,7 @@ import { CheckoutError, cleanLines, holdStock, orderToken, placeCodOrder, priceL
 import { CITY_NOT_LISTED, isListedCity, normaliseCity, normalisePkMobile } from "@/lib/pakistan";
 import { getStoreSettings } from "@/lib/settings";
 import { shopperDelivery, type ShopperDelivery } from "@/lib/store-settings";
-import { deliverMessage } from "@/lib/whatsapp/messages";
+import { deliverSoon } from "@/lib/whatsapp/messages";
 
 export type BagQuote = {
   lines: PricedLine[];
@@ -222,8 +222,8 @@ export async function placeOrder(_prev: CheckoutState, form: FormData): Promise<
     // Best effort: the reminder job also checks for an order before it sends anything.
     await markCheckoutConverted(cartId).catch((error) => console.error("markCheckoutConverted failed", error));
     await recordOrderPlaced(order.id);
-    // The WhatsApp confirmation goes out once the shopper is on their order page (the cron job retries it).
-    if (!order.duplicate) after(() => deliverMessage(order.id, "CONFIRM"));
+    // The WhatsApp confirmation goes out once the shopper is on their order page (tried again within seconds, then by the cron job).
+    if (!order.duplicate) after(() => deliverSoon(order.id, "CONFIRM"));
   } catch (error) {
     if (error instanceof CheckoutError) {
       return { error: error.message, values, bagChanged: error.code === "unavailable" || error.code === "price-changed", codeError: error.code === "discount" };
