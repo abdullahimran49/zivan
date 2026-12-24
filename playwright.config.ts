@@ -79,6 +79,8 @@ export default defineConfig({
       WHATSAPP_OUTBOX_DIR: ".e2e-whatsapp",
       WHATSAPP_APP_SECRET: E2E_WHATSAPP_SECRET,
       WHATSAPP_VERIFY_TOKEN: E2E_WHATSAPP_VERIFY_TOKEN,
+      // The shop's number (made up), so the WhatsApp buttons show.
+      CONTACT_WHATSAPP: "0300 0000000",
       // The shopping assistant answers from a fixed script, so its tests need no model or key.
       ASSISTANT_PROVIDER: "script",
     },

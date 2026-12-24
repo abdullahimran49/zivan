@@ -39,6 +39,8 @@ jobs:
       # Test-only value for the throwaway CI database; production sets its own in Vercel.
       ORDER_LINK_SECRET: ci-only-not-a-secret-0123456789abcdef0123
       BETTER_AUTH_SECRET: ci-only-not-a-secret-staff-auth-0123456789ab
+      # Made-up number for the shop's WhatsApp buttons, set while building too (some pages are built with it).
+      CONTACT_WHATSAPP: "0300 0000000"
       # The shopping assistant answers from a fixed script in CI (no model, no key).
       ASSISTANT_PROVIDER: script
     steps:

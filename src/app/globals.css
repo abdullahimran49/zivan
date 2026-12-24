@@ -14,6 +14,7 @@
   --color-mist: #eceae6; /* Silver worn-shot backdrop */
   --color-sand: #f6efe5; /* Fashion packshot backdrop */
   --color-sand-deep: #efe3d3; /* Fashion worn-shot backdrop */
+  --color-whatsapp: #25d366; /* WhatsApp's own green, behind its mark on the chat button only */
   --color-steel: #8d9096; /* Silver line drawings */
 
   --font-display: var(--font-cormorant), "Times New Roman", serif;
