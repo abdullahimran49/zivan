@@ -101,6 +101,7 @@ test.describe("Slide-out bag", () => {
 
   test("stays open for a shopper who taps Add to bag as soon as the page responds", async ({ page, browserName }) => {
     test.skip(browserName !== "chromium", "slowing the processor down needs Chrome");
+    const errors = watchConsole(page);
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 6 });
     // Taps every few milliseconds until the piece is in the bag, before the rest of the page has loaded.
@@ -117,7 +118,10 @@ test.describe("Slide-out bag", () => {
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
     // Long enough for every part of the page to have loaded.
     await page.waitForLoadState("networkidle");
-    await expect(page.getByRole("dialog", { name: /^Your bag/ })).toBeVisible();
+    const drawer = page.getByRole("dialog", { name: /^Your bag/ });
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByRole("status")).toHaveText("Zara Hoops added to your bag.");
+    expect(errors).toEqual([]);
   });
 });
 
