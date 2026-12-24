@@ -6,6 +6,13 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ABANDON_RULES } from "./abandoned-rules";
 import { forgetCheckout, markCheckoutConverted, piecesForRestore, pruneAbandonedCheckouts, rememberCheckout, restoreToken, sendDueReminders } from "./abandoned-cart";
 import { db } from "./db";
+import { sendNamedTemplate } from "./whatsapp/cloud";
+
+// The real sender, wrapped so a test can make something happen in the middle of a run.
+vi.mock("./whatsapp/cloud", async (original) => {
+  const real = await original<typeof import("./whatsapp/cloud")>();
+  return { ...real, sendNamedTemplate: vi.fn(real.sendNamedTemplate) };
+});
 
 /** Abandoned-bag reminders against a real Postgres and the WhatsApp outbox folder. */
 
@@ -91,6 +98,21 @@ describe("abandoned-bag reminders", () => {
     // Never twice: running again sends nothing more.
     await sendDueReminders();
     expect(await sentTo(due.phone)).toBe(1);
+  });
+
+  it("keeps the record of a reminder another run sent after this one had read it", async () => {
+    const first = await left(3);
+    const second = await left(2);
+    // While this run sends the first reminder, another run starts and sends the second.
+    vi.mocked(sendNamedTemplate).mockImplementationOnce(async (...message) => {
+      await sendDueReminders();
+      return sendNamedTemplate(...message);
+    });
+    await sendDueReminders();
+    for (const { cartId, phone: p } of [first, second]) {
+      expect(await statusOf(cartId)).toBe("REMINDED");
+      expect(await sentTo(p)).toBe(1);
+    }
   });
 
   it("does not remind a shopper who ordered, a number with cash on delivery off, or one reminded this week", async () => {
