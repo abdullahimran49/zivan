@@ -160,21 +160,25 @@ export function editDistance(a: string, b: string, max = Infinity) {
 /** One word of the query, and the catalog words that count as a match for it. */
 export type QueryGroup = { typed: string; terms: string[] };
 
+/** A word's synonyms. Only the list's own entries count: every object also answers to "constructor". */
+const synonymsOf = (word: string): string[] | undefined => (Object.hasOwn(SYNONYMS, word) ? SYNONYMS[word] : undefined);
+
 /** Splits a query into groups: each typed word (or two-word Urdu term) with its synonyms. */
 export function parseQuery(query: string): QueryGroup[] {
   const list = words(query.slice(0, MAX_QUERY_CHARS));
   const groups: QueryGroup[] = [];
   for (let i = 0; i < list.length && groups.length < MAX_WORDS; i++) {
     const pair = `${list[i]} ${list[i + 1] ?? ""}`;
-    if (list[i + 1] && SYNONYMS[pair]) {
-      groups.push({ typed: pair, terms: [...new Set(SYNONYMS[pair].map(stem))] });
+    const pairSynonyms = list[i + 1] ? synonymsOf(pair) : undefined;
+    if (pairSynonyms) {
+      groups.push({ typed: pair, terms: [...new Set(pairSynonyms.map(stem))] });
       i++;
       continue;
     }
     const word = list[i];
     if (FILLER.has(word)) continue;
     const base = stem(word);
-    const mapped = SYNONYMS[word] ?? SYNONYMS[base] ?? [];
+    const mapped = synonymsOf(word) ?? synonymsOf(base) ?? [];
     groups.push({ typed: word, terms: [...new Set([base, ...mapped.map(stem)])] });
   }
   return groups;

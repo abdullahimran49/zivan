@@ -116,7 +116,8 @@ export function useCartId() {
 
 /** What the slide-out bag shows: closed, open, or open just after a piece was added (its name). */
 type DrawerState = { open: false } | { open: true; added: string | null };
-let drawer: DrawerState = { open: false };
+const closed: DrawerState = { open: false };
+let drawer: DrawerState = closed;
 const drawerListeners = new Set<() => void>();
 const setDrawer = (next: DrawerState) => {
   drawer = next;
@@ -125,7 +126,7 @@ const setDrawer = (next: DrawerState) => {
 
 /** Opens the slide-out bag; `added` names the piece just added, for the line at its top. */
 export const openBagDrawer = (added: string | null = null) => setDrawer({ open: true, added });
-export const closeBagDrawer = () => setDrawer({ open: false });
+export const closeBagDrawer = () => setDrawer(closed);
 
 export function useBagDrawer(): DrawerState {
   return useSyncExternalStore(
@@ -134,6 +135,8 @@ export function useBagDrawer(): DrawerState {
       return () => drawerListeners.delete(l);
     },
     () => drawer,
-    () => drawer,
+    // The server always sends it closed. React must start from that even when an early tap has already
+    // opened it, or the page it was sent does not match and is drawn again (React error 418).
+    () => closed,
   );
 }

@@ -98,6 +98,31 @@ test.describe("Slide-out bag", () => {
     await expect(page.getByRole("link", { name: "Bag, empty" })).toBeAttached();
     expect(errors).toEqual([]);
   });
+
+  test("stays open for a shopper who taps Add to bag as soon as the page responds", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "slowing the processor down needs Chrome");
+    const errors = watchConsole(page);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 6 });
+    // Taps every few milliseconds until the piece is in the bag, before the rest of the page has loaded.
+    await page.addInitScript(() => {
+      const tap = () => {
+        if ((localStorage.getItem("zivan-bag") ?? "").includes("variantId")) return;
+        [...document.querySelectorAll("button")].find((b) => /^add to bag/i.test(b.textContent?.trim() ?? ""))?.click();
+        setTimeout(tap, 5);
+      };
+      document.addEventListener("DOMContentLoaded", tap);
+    });
+    await page.goto("/fashion/earrings/zara-hoops");
+    await page.waitForFunction(() => (localStorage.getItem("zivan-bag") ?? "").includes("variantId"));
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+    // Long enough for every part of the page to have loaded.
+    await page.waitForLoadState("networkidle");
+    const drawer = page.getByRole("dialog", { name: /^Your bag/ });
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByRole("status")).toHaveText("Zara Hoops added to your bag.");
+    expect(errors).toEqual([]);
+  });
 });
 
 test.describe("Checkout", () => {
