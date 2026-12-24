@@ -21,6 +21,7 @@ export function WishlistView() {
   const key = [...ids].sort().join(",");
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   // Fetch only when the set of saved pieces changes in a way the last answer does not cover:
   // removing a piece is answered from what is already here.
@@ -43,7 +44,7 @@ export function WishlistView() {
     return () => controller.abort();
     // `key` stands for `ids`: refetch when the set of saved pieces changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, key, covered]);
+  }, [ready, key, covered, attempt]);
 
   if (!ready) return <GridSkeleton count={4} />;
 
@@ -83,6 +84,22 @@ export function WishlistView() {
 
   return (
     <>
+      {failed && (
+        // Pieces saved since the last answer (in another tab, say) could not be loaded: say so, keep the rest.
+        <div role="alert" className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 border border-line px-4 py-3 text-sm text-ink">
+          <p>Some saved pieces could not be loaded just now.</p>
+          <button
+            type="button"
+            onClick={() => {
+              setFailed(false);
+              setAttempt((n) => n + 1);
+            }}
+            className="min-h-11 underline decoration-gold underline-offset-4 hover:decoration-ink"
+          >
+            Try again
+          </button>
+        </div>
+      )}
       <p className="text-sm text-stone">
         {shown.length} saved {shown.length === 1 ? "piece" : "pieces"}
       </p>

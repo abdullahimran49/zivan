@@ -317,13 +317,6 @@ test.describe("Product", () => {
     // addresses cannot be refused up front). Next.js marks it noindex instead: no soft 404 in results.
     await expect(page.locator('meta[name="robots"][content="noindex"]').first()).toBeAttached();
   });
-
-  test("a real product under the wrong line or category is not found", async ({ page }) => {
-    await page.goto("/fashion/rings/halo-band-ring");
-    await expect(page.getByRole("heading", { name: "This piece has moved on" })).toBeVisible();
-    // A streamed not-found keeps HTTP 200, so Next marks it noindex to keep it out of search results.
-    await expect(page.locator('meta[name="robots"][content*="noindex"]').first()).toBeAttached();
-  });
 });
 
 test.describe("Search engines", () => {
@@ -357,4 +350,13 @@ test.describe("Search engines", () => {
     expect(response.status()).toBe(200);
     expect(response.headers()["content-type"]).toBe("image/png");
   });
+});
+
+test("a piece's old address, after it moved to another line or category, leads to where it is now", async ({ page }) => {
+  // Halo Band Ring is a Silver ring: an address with another line or category is an old link.
+  for (const address of ["/fashion/rings/halo-band-ring", "/silver/earrings/halo-band-ring"]) {
+    await page.goto(address);
+    await expect(page).toHaveURL(/\/silver\/rings\/halo-band-ring$/);
+  }
+  await expect(page.getByRole("heading", { level: 1, name: "Halo Band Ring" })).toBeVisible();
 });

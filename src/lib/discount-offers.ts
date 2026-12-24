@@ -4,7 +4,7 @@ import { cacheLife, cacheTag } from "next/cache";
 import { CATALOG_TAG } from "./catalog";
 import { parseRule, matchesRule, type CollectionRule } from "./collections";
 import { db } from "./db";
-import { isCode, normaliseCode, unavailableReason, type DiscountKind, type ShopperDiscount } from "./discounts";
+import { DISCOUNT_LIMITS, isCode, normaliseCode, unavailableReason, type DiscountKind, type ShopperDiscount } from "./discounts";
 import type { PricedLine } from "./orders";
 
 /**
@@ -91,7 +91,7 @@ export async function discountsFor(
     },
     select,
     orderBy: { createdAt: "asc" },
-    take: 20,
+    take: DISCOUNT_LIMITS.maxAutomatic, // never more are switched on (admin/discounts.ts)
   });
   const discounts = await Promise.all(automatic.map((d) => toShopper(tx, d, lines)));
 
@@ -142,7 +142,7 @@ export async function getAutomaticSales(): Promise<SaleNote[]> {
   const rows = await db.discount.findMany({
     where: { code: null, isActive: true, archivedAt: null },
     orderBy: { createdAt: "asc" },
-    take: 20,
+    take: DISCOUNT_LIMITS.maxAutomatic, // never more are switched on (admin/discounts.ts)
     select: {
       ...select,
       collection: { select: { kind: true, rule: true, products: { select: { productId: true }, take: 2000 } } },

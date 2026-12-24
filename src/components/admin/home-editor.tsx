@@ -6,7 +6,6 @@ import { Film, Trash2 } from "lucide-react";
 import {
   confirmHomeVideoAction,
   discardHomeDraftAction,
-  publishHomeAction,
   startHomeVideoUploadAction,
   saveHomeDraftAction,
   uploadHomePhotoAction,
@@ -280,20 +279,16 @@ function HeroVideoField({ initial, error }: { initial: HomeContent["hero"]["vide
   );
 }
 
-/** Publish the saved draft, or throw it away. */
+/** Preview the saved draft (and publish it from there), or throw it away. */
 export function DraftActions({ version }: { version: string }) {
-  const [published, publish] = useActionState<HomeStepState, FormData>(publishHomeAction, {});
   const [discarded, discard] = useActionState<HomeStepState, FormData>(discardHomeDraftAction, {});
-  const error = published.error ?? discarded.error;
+  const error = discarded.error;
   return (
     <div className="space-y-4">
       {error && <Notice tone="error">{error}</Notice>}
       <div className="flex flex-wrap items-start gap-3">
-        <Link href="/preview/home" prefetch={false} className={buttonClass("outline")}>Preview</Link>
-        <form action={publish}>
-          <input type="hidden" name="version" value={version} />
-          <SubmitButton pendingLabel="Publishing…">Publish</SubmitButton>
-        </form>
+        {/* Publishing happens on the preview, so what goes live is the version that was looked at. */}
+        <Link href="/preview/home" prefetch={false} className={buttonClass("solid")}>Preview and publish</Link>
       </div>
       <form action={discard} className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <input type="hidden" name="version" value={version} />

@@ -42,6 +42,7 @@ describe("parsers", () => {
     expect(valueText("PERCENT", 1500)).toBe("15");
     expect(valueText("PERCENT", 1250)).toBe("12.5");
     expect(valueText("BUNDLE", 1205)).toBe("12.05");
+    expect(valueText("BUNDLE", 0)).toBe(""); // an old percentage set: the price must be typed again
     expect(valueText("FIXED_AMOUNT", 50000)).toBe("500");
     expect(valueText("FREE_SHIPPING", 0)).toBe("");
   });

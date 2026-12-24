@@ -39,9 +39,13 @@ async function read(tx: Tx | typeof db) {
   const published = rows.find((r) => r.key === HOME_PUBLISHED_KEY);
   return {
     // A stored draft that no longer fits the rules is treated as no draft at all.
-    draft: draft ? parseHome(draft.value) : null,
-    version: draft ? draft.updatedAt.toISOString() : NO_DRAFT,
-    draftSavedAt: draft?.updatedAt ?? null,
+    draft: draft && draft.value !== null ? parseHome(draft.value) : null,
+    // Publishing and discarding keep the row (holding null), so "no draft" after either is a new
+    // version: a form opened before them can no longer save.
+    version: !draft ? NO_DRAFT : draft.value === null ? `${NO_DRAFT}:${draft.updatedAt.toISOString()}` : draft.updatedAt.toISOString(),
+    draftSavedAt: draft && draft.value !== null ? draft.updatedAt : null,
+    /** A draft is stored, even one that no longer fits the rules (it can still be discarded). */
+    hasDraft: Boolean(draft && draft.value !== null),
     published: (published && parseHome(published.value)) || null,
     publishedAt: published?.updatedAt ?? null,
   };
@@ -50,7 +54,7 @@ async function read(tx: Tx | typeof db) {
 function checkVersion(current: string, expected: string) {
   if (current !== expected) {
     throw new HomeError(
-      current === NO_DRAFT
+      current.startsWith(NO_DRAFT)
         ? "This draft was published or discarded by someone else. Reload the page to see the home page as it is now."
         : "Someone else saved the draft after you opened it. Reload the page to see their changes, then make yours again.",
     );
@@ -88,6 +92,12 @@ export async function readHomeDraft() {
   return (await read(db)).draft;
 }
 
+/** The draft and its version from one read, so the preview's Publish button names what it shows. */
+export async function readHomeDraftForPreview() {
+  const { draft, version } = await read(db);
+  return draft ? { draft, version } : null;
+}
+
 /** Saves the draft. Returns its new version and photo keys nothing uses any more (to delete). */
 export async function saveHomeDraft(staff: Staff, content: HomeContent, expectedVersion: string) {
   return db.$transaction(async (tx) => {
@@ -107,12 +117,13 @@ export async function publishHome(staff: Staff, expectedVersion: string) {
   return db.$transaction(async (tx) => {
     await lock(tx);
     const state = await read(tx);
+    if (!state.draft && expectedVersion.startsWith(NO_DRAFT)) throw new HomeError("There is no draft to publish. Save your changes first.");
     checkVersion(state.version, expectedVersion);
     if (!state.draft) throw new HomeError("There is no draft to publish. Save your changes first.");
     await checkRows(tx, state.draft);
     const value = state.draft as unknown as Prisma.InputJsonValue;
     await tx.setting.upsert({ where: { key: HOME_PUBLISHED_KEY }, create: { key: HOME_PUBLISHED_KEY, value }, update: { value } });
-    await tx.setting.delete({ where: { key: HOME_DRAFT_KEY } });
+    await tx.setting.update({ where: { key: HOME_DRAFT_KEY }, data: { value: Prisma.JsonNull } });
     await audit(tx, { staffId: staff.id, action: "home.publish", ...ENTITY, before: state.published ?? defaultHome, after: state.draft });
     return { removed: unused([state.published], [state.draft]) };
   }, TX);
@@ -123,9 +134,10 @@ export async function discardHomeDraft(staff: Staff, expectedVersion: string) {
   return db.$transaction(async (tx) => {
     await lock(tx);
     const state = await read(tx);
+    if (!state.hasDraft && expectedVersion.startsWith(NO_DRAFT)) throw new HomeError("There is no draft to discard.");
     checkVersion(state.version, expectedVersion);
-    if (state.version === NO_DRAFT) throw new HomeError("There is no draft to discard.");
-    await tx.setting.deleteMany({ where: { key: HOME_DRAFT_KEY } });
+    if (!state.hasDraft) throw new HomeError("There is no draft to discard.");
+    await tx.setting.update({ where: { key: HOME_DRAFT_KEY }, data: { value: Prisma.JsonNull } });
     await audit(tx, { staffId: staff.id, action: "home.draft.discard", ...ENTITY, before: state.draft ?? undefined });
     return { removed: unused([state.draft], [state.published]) };
   }, TX);

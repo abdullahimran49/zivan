@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { db } from "./db";
 import { discountsFor, getAutomaticSales, salesFor, usedCount } from "./discount-offers";
-import type { DiscountInput } from "./discounts";
+import { DISCOUNT_LIMITS, type DiscountInput } from "./discounts";
 import { CheckoutError, placeCodOrder, priceLines, totalsFor, type ShopperDetails } from "./orders";
 import { getStoreSettings } from "./settings";
 import { archiveDiscount, createDiscount, deleteDiscount, DiscountError, updateDiscount } from "./admin/discounts";
@@ -205,7 +205,7 @@ describe("automatic sales and sets", () => {
     const [a, b, outside] = [await piece(), await piece(), await piece()];
     const coll = await db.collection.create({ data: { name: `It ${run}`, slug: `it-disc-${run.toLowerCase()}`, kind: "MANUAL", products: { create: [{ productId: a.id, sortOrder: 0 }, { productId: b.id, sortOrder: 1 }] } } });
     created.collections.push(coll.id);
-    const set = await discount({ code: null, kind: "BUNDLE", value: 20_00, minQuantity: 3, collectionId: coll.id });
+    const set = await discount({ code: null, kind: "BUNDLE", value: 2_400_00, minQuantity: 3, collectionId: coll.id });
 
     const lines = [
       { variantId: a.variants[0].id, quantity: 2 },
@@ -214,7 +214,7 @@ describe("automatic sales and sets", () => {
     ];
     const t = await quoteTotal(lines, null);
     expect(t.applied?.discount.id).toBe(set.id);
-    expect(t.discountMinor).toBe(60_000); // 20% of the three covered pieces, not the fourth
+    expect(t.discountMinor).toBe(60_000); // three covered Rs 1,000 pieces for Rs 2,400; not the fourth
 
     // Two covered pieces are not a set.
     const short = await quoteTotal([{ variantId: a.variants[0].id, quantity: 2 }], null);
@@ -279,5 +279,20 @@ describe("the dashboard's writes", () => {
   it("stores codes upper case only (database check)", async () => {
     await expect(db.discount.create({ data: { name: "E2E lower", code: "lower1", kind: "PERCENT", value: 100 } })).rejects.toThrow();
     await expect(db.discount.create({ data: { name: "E2E negative", code: `NEG${run}`, kind: "FIXED_AMOUNT", value: -1 } })).rejects.toThrow();
+  });
+});
+
+describe("automatic sales switched on at once", () => {
+  it("are capped, so checkout never leaves one out; a switched-off one can still be saved", async () => {
+    const on = await db.discount.count({ where: { code: null, isActive: true, archivedAt: null } });
+    const extra: string[] = [];
+    try {
+      // Silver only: the pieces other tests here price are Fashion, so these change nothing for them.
+      for (let i = on; i < DISCOUNT_LIMITS.maxAutomatic; i++) extra.push((await createDiscount(staff, input({ code: null, value: 1_00, line: "SILVER" }))).id);
+      await expect(createDiscount(staff, input({ code: null, value: 1_00, line: "SILVER" }))).rejects.toThrow(/Up to 20 automatic sales/);
+      extra.push((await createDiscount(staff, input({ code: null, value: 1_00, line: "SILVER", isActive: false }))).id);
+    } finally {
+      await db.discount.deleteMany({ where: { id: { in: extra } } });
+    }
   });
 });

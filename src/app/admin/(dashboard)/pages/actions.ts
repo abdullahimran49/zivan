@@ -24,7 +24,7 @@ const slugOf = (form: FormData) => {
 };
 const version = (form: FormData) => {
   const v = str(form.get("version"));
-  return v === NO_DRAFT || /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(v) ? v : null;
+  return v === NO_DRAFT || /^(none:)?\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(v) ? v : null;
 };
 const GONE = "This page no longer exists.";
 const STALE = "This page is out of date. Reload it and try again.";

@@ -96,7 +96,9 @@ describe("journal posts", () => {
     const slug = await post();
     await publishPage(manager, slug, await version(slug));
     const first = (await row(slug))!.publishedAt;
-    await savePageDraft(manager, slug, content({ title: "Edited" }), NO_DRAFT);
+    // A form opened before the publish can no longer save over it.
+    await expect(savePageDraft(manager, slug, content({ title: "Stale" }), NO_DRAFT)).rejects.toThrow(/published or discarded/);
+    await savePageDraft(manager, slug, content({ title: "Edited" }), await version(slug));
     await publishPage(manager, slug, await version(slug));
     expect(await row(slug)).toMatchObject({ title: "Edited", publishedAt: first });
   });
@@ -121,7 +123,7 @@ describe("journal posts", () => {
     const { version: v } = await savePageDraft(manager, slug, content({ cover: photo("a"), blocks: [image("b")] }), await version(slug));
     await expect(discardPageDraft(manager, slug, v)).rejects.toThrow(/Delete the post instead/);
     await publishPage(manager, slug, v);
-    await savePageDraft(manager, slug, content({ cover: photo("a"), blocks: [image("c")] }), NO_DRAFT);
+    await savePageDraft(manager, slug, content({ cover: photo("a"), blocks: [image("c")] }), await version(slug));
     const { removed } = await deleteJournalPost(manager, slug);
     expect(removed.sort()).toEqual([photo("a").key, photo("b").key, photo("c").key].sort());
     expect(await row(slug)).toBeNull();
@@ -135,10 +137,10 @@ describe("journal posts", () => {
     const two = await savePageDraft(manager, slug, content({ blocks: [image("b")] }), one.version);
     expect(two.removed).toEqual([photo("a").key]);
     await publishPage(manager, slug, two.version);
-    const three = await savePageDraft(manager, slug, content({ blocks: [image("c")] }), NO_DRAFT);
+    const three = await savePageDraft(manager, slug, content({ blocks: [image("c")] }), await version(slug));
     expect(three.removed).toEqual([]); // b is published
     expect((await discardPageDraft(manager, slug, three.version)).removed).toEqual([photo("c").key]);
-    const four = await savePageDraft(manager, slug, content({ blocks: [] }), NO_DRAFT);
+    const four = await savePageDraft(manager, slug, content({ blocks: [] }), await version(slug));
     expect((await publishPage(manager, slug, four.version)).removed).toEqual([photo("b").key]);
   });
 

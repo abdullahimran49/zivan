@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { accountOrders, claimOrder, deleteAccount, deleteAddress, saveAddress, saveDetails } from "@/lib/account/accounts";
 import { maskEmail, normaliseCode, normaliseEmail, safeNext, type AddressErrors } from "@/lib/account/rules";
-import { endSession, getAccount, refreshSessionCookie } from "@/lib/account/session";
+import { endSession, getAccount, touchSession } from "@/lib/account/session";
 import { startSignIn, verifyCode, verifyLink } from "@/lib/account/sign-in";
 import { clientKey } from "@/lib/client-key";
 import { takeLimits } from "@/lib/rate-limit";
@@ -76,7 +76,7 @@ export async function signOutAction(form: FormData) {
 async function signedIn(next: string) {
   const account = await getAccount();
   if (!account) redirect(`/account/sign-in?next=${encodeURIComponent(next)}`);
-  await refreshSessionCookie(account);
+  await touchSession(account);
   return account;
 }
 
@@ -88,7 +88,8 @@ export async function claimOrderAction(_prev: ClaimState, form: FormData): Promi
   const back = { number: str(form, "number", 30), phone: str(form, "phone", 30) };
   const number = parseOrderNumber(back.number);
   if (!number) return { ...back, error: "Enter your order number, for example ZV-10042." };
-  if (!(await takeLimits(["claim:client", await client(), TRACK_LIMITS.perClient], ["claim:order", String(number), TRACK_LIMITS.perOrder]))) return { ...back, error: "Too many tries. Please wait 15 minutes." };
+  // Guesses at an order's mobile share one count with Track order: the same proof, the same limit.
+  if (!(await takeLimits(["claim:client", await client(), TRACK_LIMITS.perClient], ["track:order", String(number), TRACK_LIMITS.perOrder]))) return { ...back, error: "Too many tries. Please wait 15 minutes." };
   const result = await claimOrder(account.id, number, back.phone);
   if (!result.ok) return { ...back, error: result.error };
   revalidatePath("/account");

@@ -170,17 +170,19 @@
 
 /* The size guide prints only its ring sizer, at true scale. */
 @media print {
-  body:has(#ring-sizer) * {
-    visibility: hidden;
+  /* Only the printable sizer: everything that neither is it nor holds it leaves the layout, so the
+     rest of the page cannot add blank pages after it. */
+  body:has(#ring-sizer) *:not(:has(#ring-sizer)):not(#ring-sizer):not(#ring-sizer *) {
+    display: none !important;
   }
-  body:has(#ring-sizer) #ring-sizer,
-  body:has(#ring-sizer) #ring-sizer * {
-    visibility: visible;
+  body:has(#ring-sizer) *:has(#ring-sizer) {
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    min-height: 0 !important;
   }
   body:has(#ring-sizer) #ring-sizer {
-    position: absolute;
-    top: 0;
-    left: 0;
+    margin: 0;
     border: 0;
   }
   #ring-sizer svg {

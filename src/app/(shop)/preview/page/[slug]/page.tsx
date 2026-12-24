@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 import { BlocksPage } from "@/components/content/blocks-view";
 import { JournalPostView } from "@/components/content/journal-post";
+import { PreviewPublish } from "@/components/admin/preview-publish";
 import { readPageDraft } from "@/lib/admin/pages";
 import { getPlaceholderValues } from "@/lib/page-content";
 import { can } from "@/lib/staff/roles";
@@ -39,9 +40,12 @@ async function Preview({ params }: Pick<PageProps<"/preview/page/[slug]">, "para
           <p className="text-sm text-ink">
             <strong className="font-medium">Preview.</strong> Shoppers still see the published version.
           </p>
-          <Link href={`/admin/pages/${slug}`} className="label inline-flex min-h-11 items-center bg-ink px-5 text-paper hover:bg-ink-soft">
-            Back to the editor
-          </Link>
+          <div className="flex flex-wrap items-start gap-3">
+            <PreviewPublish version={draft.version} slug={slug} />
+            <Link href={`/admin/pages/${slug}`} className="label inline-flex min-h-11 items-center border border-ink px-5 text-ink hover:bg-ink hover:text-paper">
+              Back to the editor
+            </Link>
+          </div>
         </div>
       </div>
       {draft.isJournal ? <JournalPostView post={draft.content} values={values} publishedAt={draft.publishedAt} /> : <BlocksPage content={draft.content} values={values} />}

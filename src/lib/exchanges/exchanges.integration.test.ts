@@ -117,6 +117,8 @@ describe("asking for an exchange", () => {
     const id = (b as { id: string }).id;
     await approveExchange(owner, id, { shopPaysDelivery: false, courier: "postex", trackingNumber: "RP-1001" });
     await receiveExchange(owner, id, { restock: [], note: "" });
+    // The delivery fee owed comes off: the full price of the piece is more than is due.
+    await expect(recordRefund(owner, id, { amountMinor: 100_000, method: "JAZZCASH", reference: "JC-77", proofKey: `refunds/${id}/aaaaaaaaaaaaaaaaaaaa.webp` })).rejects.toThrow(/more than is owed/);
     await recordRefund(owner, id, { amountMinor: 100_000 - fee, method: "JAZZCASH", reference: "JC-77", proofKey: `refunds/${id}/aaaaaaaaaaaaaaaaaaaa.webp` });
     expect(await requestExchange(o.id, ask(o.itemId, 2), { kind: "customer" })).toMatchObject({ ok: false, errors: { items: "You can choose at most 1 of a piece." } });
     expect((await requestExchange(o.id, ask(o.itemId, 1), { kind: "customer" })).ok).toBe(true);

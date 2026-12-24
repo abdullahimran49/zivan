@@ -147,6 +147,8 @@ describe("bulk actions", () => {
     expect(await bulkProducts(owner, { action: "addToCollection", ids: [a.id, b.id], collectionId: c.id })).toEqual({ changed: [a.id], skipped: [{ name: b.name, reason: "archived" }] });
     expect((await bulkProducts(owner, { action: "addToCollection", ids: [a.id], collectionId: c.id })).skipped).toEqual([{ name: a.name, reason: "already in it" }]);
     expect(await db.collectionProduct.count({ where: { collectionId: c.id } })).toBe(1);
+    // Traceable from the piece as well as the collection.
+    expect(await db.auditLog.count({ where: { entity: "Product", entityId: a.id, action: "product.bulk.addToCollection" } })).toBe(1);
   });
 
   it("are for Owners and Managers only", async () => {

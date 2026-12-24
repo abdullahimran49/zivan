@@ -59,14 +59,21 @@ test("FAQ answers open in place and are described for search engines", async ({ 
   expect(data.mainEntity.length).toBeGreaterThan(10);
 });
 
-test("the ring sizer prints alone, at true scale", async ({ page }) => {
+test("the ring sizer prints alone, on one page, at true scale", async ({ page, browserName }) => {
   await page.goto("/size-guide");
   await expect(page.getByRole("button", { name: "Print the ring sizer" })).toBeVisible();
   await expect(page.getByRole("img", { name: /Ring sizer strip/ })).toBeVisible();
   await page.emulateMedia({ media: "print" });
-  expect(await page.locator("h1").evaluate((h) => getComputedStyle(h).visibility)).toBe("hidden");
+  // The rest of the page leaves the layout, so it cannot add blank pages after the sizer.
+  await expect(page.locator("h1")).toBeHidden();
+  await expect(page.getByRole("contentinfo")).toBeHidden();
   const sizer = page.locator("#ring-sizer svg");
-  expect(await sizer.evaluate((s) => getComputedStyle(s).visibility)).toBe("visible");
+  await expect(sizer).toBeVisible();
   // 100 mm wide at 96 CSS px per inch.
   expect(Math.round((await sizer.boundingBox())!.width)).toBe(Math.round((100 / 25.4) * 96));
+  // Only Chrome can make a PDF from a test: count its pages.
+  if (browserName === "chromium") {
+    const pdf = (await page.pdf({ format: "A4" })).toString("latin1");
+    expect(pdf.match(/\/Type\s*\/Page(?!s)/g)).toHaveLength(1);
+  }
 });

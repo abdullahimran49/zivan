@@ -38,25 +38,21 @@ export async function startSession(accountId: string) {
   jar.set(SIGNED_IN_HINT, "1", { ...cookieOptions(expiresAt), httpOnly: false });
 }
 
-export type ShopperAccount = { id: string; email: string; name: string | null; phone: string | null; sessionId: string; sessionExpiresAt: Date; slid: boolean };
+export type ShopperAccount = { id: string; email: string; name: string | null; phone: string | null; sessionId: string; sessionExpiresAt: Date };
 
-/** The signed-in shopper, or null. Read once per request. */
+/**
+ * The signed-in shopper, or null. Read once per request. Only reads: pages cannot set cookies, so
+ * the expiry moves forward only in touchSession, where the cookie moves with it.
+ */
 export const getAccount = cache(async function getAccount(): Promise<ShopperAccount | null> {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token || token.length > 100) return null;
   const session = await db.shopperSession.findUnique({
     where: { tokenHash: hashToken(token) },
-    select: { id: true, expiresAt: true, lastSeenAt: true, account: { select: { id: true, email: true, name: true, phone: true } } },
+    select: { id: true, expiresAt: true, account: { select: { id: true, email: true, name: true, phone: true } } },
   });
   if (!session || session.expiresAt <= new Date()) return null;
-  // Slide the expiry while the shopper keeps coming back (at most one write a day).
-  let expiresAt = session.expiresAt;
-  let slid = false;
-  if (Date.now() - session.lastSeenAt.getTime() > ACCOUNT_RULES.refreshHours * 3_600_000) {
-    expiresAt = new Date(Date.now() + ACCOUNT_RULES.sessionDays * DAY);
-    slid = (await db.shopperSession.updateMany({ where: { id: session.id }, data: { lastSeenAt: new Date(), expiresAt } })).count === 1;
-  }
-  return { ...session.account, sessionId: session.id, sessionExpiresAt: expiresAt, slid };
+  return { ...session.account, sessionId: session.id, sessionExpiresAt: session.expiresAt };
 });
 
 /** The signed-in shopper, or a redirect to sign in (coming back to `next` afterwards). */
@@ -67,19 +63,24 @@ export async function requireAccount(next: string): Promise<ShopperAccount> {
 }
 
 /**
- * Re-sends the cookies with the session's new expiry when it slid (at most daily), so an active
- * shopper's browser keeps them as long as the database does. Only if the session still exists: a
- * request that started before signing out must not set the cookies again after it.
- * Only from a Server Action or Route Handler.
+ * Slides the session while the shopper keeps coming back: at most once a day it moves the expiry
+ * 30 days on, in the database and in both cookies together, so the browser never drops a session
+ * the database still holds (or the reverse). The browser's wishlist sync calls this daily, and
+ * account actions call it too. Only from a Server Action or Route Handler (they can set cookies).
+ * A session signed out meanwhile is not set again: the update matches nothing.
  */
-export async function refreshSessionCookie(account: ShopperAccount) {
-  if (!account.slid) return;
+export async function touchSession(account: ShopperAccount, now = new Date()) {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
   if (!token) return;
-  if ((await db.shopperSession.count({ where: { id: account.sessionId } })) === 0) return;
-  jar.set(SESSION_COOKIE, token, cookieOptions(account.sessionExpiresAt));
-  jar.set(SIGNED_IN_HINT, "1", { ...cookieOptions(account.sessionExpiresAt), httpOnly: false });
+  const expiresAt = new Date(now.getTime() + ACCOUNT_RULES.sessionDays * DAY);
+  const slid = await db.shopperSession.updateMany({
+    where: { id: account.sessionId, tokenHash: hashToken(token), expiresAt: { gt: now }, lastSeenAt: { lt: new Date(now.getTime() - ACCOUNT_RULES.refreshHours * 3_600_000) } },
+    data: { lastSeenAt: now, expiresAt },
+  });
+  if (slid.count === 0) return;
+  jar.set(SESSION_COOKIE, token, cookieOptions(expiresAt));
+  jar.set(SIGNED_IN_HINT, "1", { ...cookieOptions(expiresAt), httpOnly: false });
 }
 
 /** Ends this browser's session, or every session of the account. */

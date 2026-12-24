@@ -7,7 +7,7 @@ import { audit } from "@/lib/staff/audit";
 import { can } from "@/lib/staff/roles";
 import type { Staff } from "@/lib/staff/session";
 import { canBulk, endMarkdownVariant, markdownVariant, parseQuickEdit, type BulkOutcome, type BulkRequest } from "./bulk-edit";
-import { addPieces, CollectionError } from "./collections";
+import { addPiecesIn, CollectionError } from "./collections";
 import { scheduleError } from "./schedule";
 import { MAX_STOCK, nextSku, skuPrefix, slugify, type ProductInput } from "./product-input";
 
@@ -365,17 +365,24 @@ export async function bulkProducts(staff: Staff, request: BulkRequest): Promise<
 }
 
 async function bulkAddToCollection(staff: Staff, request: BulkRequest): Promise<BulkOutcome> {
-  const pieces = await db.product.findMany({ where: { id: { in: request.ids } }, select: { id: true, name: true, status: true, collections: { where: { collectionId: request.collectionId }, select: { productId: true } } } });
-  const skipped = pieces.flatMap((p) => (p.status === "ARCHIVED" ? [{ name: p.name, reason: "archived" }] : p.collections.length ? [{ name: p.name, reason: "already in it" }] : []));
-  const adding = pieces.filter((p) => p.status !== "ARCHIVED" && p.collections.length === 0).map((p) => p.id);
-  if (adding.length === 0) return { changed: [], skipped };
   try {
-    await addPieces(staff, request.collectionId!, adding);
+    return await db.$transaction(async (tx) => {
+      const pieces = await tx.product.findMany({ where: { id: { in: request.ids } }, select: { id: true, name: true, status: true, collections: { where: { collectionId: request.collectionId }, select: { productId: true } } } });
+      const skipped = pieces.flatMap((p) => (p.status === "ARCHIVED" ? [{ name: p.name, reason: "archived" }] : p.collections.length ? [{ name: p.name, reason: "already in it" }] : []));
+      if (pieces.length < request.ids.length) skipped.push({ name: `${request.ids.length - pieces.length} ${request.ids.length - pieces.length === 1 ? "piece" : "pieces"}`, reason: "no longer exist" });
+      const wanted = pieces.filter((p) => p.status !== "ARCHIVED" && p.collections.length === 0).map((p) => p.id);
+      if (wanted.length === 0) return { changed: [], skipped };
+      // The collection's own entry, then one per piece, all in this transaction.
+      const added = await addPiecesIn(tx, staff, request.collectionId!, wanted);
+      for (const id of added) {
+        await audit(tx, { staffId: staff.id, action: "product.bulk.addToCollection", entity: "Product", entityId: id, after: { collectionId: request.collectionId } });
+      }
+      return { changed: added, skipped };
+    }, TX);
   } catch (error) {
     if (error instanceof CollectionError) throw new ProductSaveError(error.message);
     throw error;
   }
-  return { changed: adding, skipped };
 }
 
 /** Hand-picked collections pieces can be added to from the products list. */

@@ -14,7 +14,8 @@ describe("visit log rules", () => {
 
   it("keeps only the path of shop pages", () => {
     expect(cleanPath("/silver/rings/ayla?phone=03001234567#top")).toBe("/silver/rings/ayla");
-    expect(cleanPath("/order/abc.def")).toBe("/order/abc.def");
+    expect(cleanPath("/order/abc.def")).toBe("/order"); // the address is a private key: never stored
+    expect(cleanPath("/preview/home")).toBeNull();
     for (const bad of ["silver", "//evil.example/x", "/admin", "/admin/orders", "/api/events", "/_next/static/x", "/media/a.webp", "/a b", "/ü", `/${"x".repeat(201)}`, 42, null]) {
       expect(cleanPath(bad), String(bad)).toBeNull();
     }

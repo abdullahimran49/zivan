@@ -15,10 +15,10 @@ export type HomeStepState = { error?: string };
 export type HomePhotoResult = { error?: string; photo?: { key: string; width: number; height: number } };
 
 const str = (v: FormDataEntryValue | null) => (typeof v === "string" ? v : "");
-/** A draft version is "none" or the ISO time of its last save; anything else is refused unread. */
+/** A draft version is "none", the ISO time of its last save, or "none:" and the time it was published or discarded; anything else is refused unread. */
 const version = (form: FormData) => {
   const v = str(form.get("version"));
-  return v === NO_DRAFT || /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(v) ? v : null;
+  return v === NO_DRAFT || /^(none:)?\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(v) ? v : null;
 };
 const STALE = "This page is out of date. Reload it and try again.";
 
