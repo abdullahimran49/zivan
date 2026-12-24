@@ -96,6 +96,8 @@ async function main() {
       stone: m.stone ?? null,
       nickelFree: m.nickelFree ?? false,
       inTheBox: "ZIVAN box and pouch",
+      dimensions: p.dimensions ?? null,
+      careNotes: p.careNotes ?? null,
     };
     const createdAt = new Date(now - p.age * DAY);
     const product = await db.product.upsert({

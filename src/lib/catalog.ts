@@ -18,6 +18,7 @@ import {
   type CatalogReview,
   type Line,
 } from "./catalog-types";
+import { productFacts } from "./product-facts";
 import { priceBandOf, type MenuCollection } from "./menu";
 import { isCollectionSlug, matchesRule, MAX_PIECES, MENU_LIMIT, parseRule, type CollectionRule } from "./collections";
 import { GIFT_EDITS, giftEdit, isCollectionEdit, piecesInBand } from "./gifts";
@@ -125,13 +126,14 @@ export async function getProducts(line: Line, category?: string) {
   return load({ line: LINE[line], ...(category ? { category: { slug: category } } : {}) });
 }
 
-/** One product, only under its own line and category (so old or mistyped links 404). */
+/** One product with the details only its page shows, only under its own line and category (so old or mistyped links 404). */
 export async function getProduct(line: string, category: string, slug: string) {
   "use cache";
   cacheTag(CATALOG_TAG);
   cacheLife("hours");
-  const product = (await load({ slug }))[0];
-  return product && product.line === line && product.category === category ? product : null;
+  const row = await db.product.findFirst({ where: { slug, ...visible }, include: productInclude });
+  if (!row || fromLine(row.line) !== line || row.category.slug !== category) return null;
+  return { ...toCatalogProduct(row, (await ratingsFor([row.id])).get(row.id)), facts: productFacts(row) };
 }
 
 /** A live piece by its slug alone: where a piece moved to another line or category now lives. */
@@ -241,7 +243,7 @@ export async function getRelated(product: Pick<CatalogProduct, "slug" | "line" |
 export async function getProductForPreview(id: string) {
   const row = await db.product.findUnique({ where: { id }, include: productInclude });
   if (!row) return null;
-  return { product: toCatalogProduct(row, (await ratingsFor([row.id])).get(row.id)), status: row.status as string };
+  return { product: { ...toCatalogProduct(row, (await ratingsFor([row.id])).get(row.id)), facts: productFacts(row) }, status: row.status as string };
 }
 
 /** "Complete the look" for a piece: other categories of its line that wear well with it (src/lib/complete-look.ts). */

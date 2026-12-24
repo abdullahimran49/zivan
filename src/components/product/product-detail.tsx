@@ -9,11 +9,13 @@ import { ProductReviews, Stars } from "@/components/reviews/product-reviews";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
 import { REVIEWS_SHOWN } from "@/lib/catalog";
 import { lines, type CatalogCategory, type CatalogProduct, type CatalogReview } from "@/lib/catalog-types";
+import { EXCHANGE_RULES } from "@/lib/exchanges/rules";
 import { formatPKR } from "@/lib/money";
+import { careText, deliverySentence, materialPromise, type ProductFacts } from "@/lib/product-facts";
 import { daysText, type ShopperDelivery } from "@/lib/store-settings";
 
 export type ProductDetailProps = {
-  product: CatalogProduct;
+  product: CatalogProduct & { facts: ProductFacts };
   category: CatalogCategory;
   /** "Frequently bought together": pieces ordered with this one (src/lib/bought-together.ts). */
   together?: CatalogProduct[];
@@ -33,6 +35,8 @@ export type ProductDetailProps = {
  */
 export function ProductDetail({ product, category, together = [], look, related, reviews, storeRating, delivery, whatsapp, preview = false }: ProductDetailProps) {
   const info = lines[product.line];
+  const { facts } = product;
+  const promise = materialPromise(product.line, product.facets, facts);
   return (
     <>
       <div className="mx-auto max-w-[1440px] md:px-10">
@@ -101,8 +105,8 @@ export function ProductDetail({ product, category, together = [], look, related,
             <ul className="mt-8 grid grid-cols-2 gap-x-4 gap-y-5 border-y border-line py-6">
               <Assurance icon={Truck} title={`Delivery in ${daysText(delivery.standardDays)} days`} text="Tracked, across Pakistan" />
               <Assurance icon={Wallet} title="Cash on delivery" text="Pay when it arrives" />
-              <Assurance icon={RefreshCcw} title="Easy exchanges" text="Within 7 days" />
-              <Assurance icon={ShieldCheck} title={product.line === "silver" ? "Certified 925" : "Nickel-free"} text={product.line === "silver" ? "Stamped and carded" : "Gentle on skin"} />
+              <Assurance icon={RefreshCcw} title="Easy exchanges" text={`Within ${EXCHANGE_RULES.windowDays} days`} />
+              {promise && <Assurance icon={ShieldCheck} title={promise.title} text={promise.text} />}
             </ul>
 
             <div className="divide-y divide-line border-b border-line">
@@ -111,31 +115,20 @@ export function ProductDetail({ product, category, together = [], look, related,
               </Detail>
               <Detail title="Details and materials">
                 <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2">
-                  <dt className="text-stone">Material</dt>
-                  <dd>{product.material}</dd>
-                  {product.weightMg && (
-                    <>
-                      <dt className="text-stone">Silver weight</dt>
-                      <dd>{(product.weightMg / 1000).toFixed(1)} g</dd>
-                    </>
-                  )}
-                  <dt className="text-stone">Category</dt>
-                  <dd>{category.name}</dd>
-                  <dt className="text-stone">Packaging</dt>
-                  <dd>ZIVAN box and pouch</dd>
+                  {product.material && <Fact term="Material">{product.material}</Fact>}
+                  {facts.purity && <Fact term="Purity">{facts.purity}</Fact>}
+                  {facts.dimensions && <Fact term="Dimensions">{facts.dimensions}</Fact>}
+                  {product.weightMg && <Fact term="Silver weight">{(product.weightMg / 1000).toFixed(1)} g</Fact>}
+                  <Fact term="Category">{category.name}</Fact>
+                  {facts.inTheBox && <Fact term="In the box">{facts.inTheBox}</Fact>}
                 </dl>
               </Detail>
               <Detail title="Care">
-                <p>
-                  {product.line === "silver"
-                    ? "Store in the pouch to slow tarnish. Polish with the cloth provided. Remove before swimming or showering."
-                    : "Keep away from perfume, water and lotion. Wipe with a soft dry cloth and store in the pouch."}
-                </p>
+                <p className="whitespace-pre-line">{careText(product.line, facts)}</p>
               </Detail>
               <Detail title="Delivery and exchanges">
                 <p>
-                  Delivered in 2–5 working days across Pakistan, with free delivery over Rs 5,000. Exchange unworn pieces within 7 days
-                  of delivery.
+                  {deliverySentence(delivery)} Exchange unworn pieces within {EXCHANGE_RULES.windowDays} days of delivery.
                 </p>
               </Detail>
             </div>
@@ -166,6 +159,16 @@ function Assurance({ icon: Icon, title, text }: { icon: typeof Truck; title: str
         <p className="text-xs text-stone">{text}</p>
       </div>
     </li>
+  );
+}
+
+/** One row of the details list. */
+function Fact({ term, children }: { term: string; children: ReactNode }) {
+  return (
+    <>
+      <dt className="text-stone">{term}</dt>
+      <dd>{children}</dd>
+    </>
   );
 }
 
