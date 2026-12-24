@@ -144,13 +144,22 @@ Customers need it to sign in. You need it for the free-limit warnings.
 
 ### B7. The owner's sign-in
 
-1. In Neon, copy the real project's **direct** address (pooling off).
-2. Choose a password of at least 12 characters. Leave out the shop's name and any part of the email address, and don't reuse one from another site: those may be refused.
-3. In PowerShell, in the project folder, run these one at a time **exactly as written**. Each of the first four asks you for a value. Type or paste it only when asked, never into the command itself: Windows saves every command you type to a file. The address and the password stay hidden.
+1. In Neon, open the **real** shop's project and copy its **direct** address (pooling off).
+2. In PowerShell, in the project folder, run this **exactly as written** and paste the address when it asks. Type or paste values only when asked, never into the command itself: Windows saves every command you type to a file. The address and the password stay hidden.
 
    ```powershell
-   $env:DATABASE_URL = [Net.NetworkCredential]::new("", (Read-Host "Direct database address" -AsSecureString)).Password
+   $env:DATABASE_URL = [Net.NetworkCredential]::new("", (Read-Host "REAL shop: direct database address" -AsSecureString)).Password
    ```
+
+3. **Stop and compare.** This shows which database you are about to change:
+
+   ```powershell
+   ([uri]$env:DATABASE_URL).Host
+   ```
+
+   It must be the same as the host name in the **real** project's connection details in Neon, and different from the demo's. If it isn't, go back to step 1.
+4. Choose a password of at least 12 characters. Leave out the shop's name and any part of the email address, and don't reuse one from another site: those may be refused.
+5. Run these one at a time. The last one shows the database's name again before it saves.
 
    ```powershell
    $env:STAFF_OWNER_EMAIL = Read-Host "Owner email"
@@ -168,7 +177,7 @@ Customers need it to sign in. You need it for the free-limit warnings.
    npm run staff:owner
    ```
 
-4. Clear the values, then close the window:
+6. Clear the values, then close the window:
 
    ```powershell
    Remove-Item Env:DATABASE_URL, Env:STAFF_OWNER_EMAIL, Env:STAFF_OWNER_NAME, Env:STAFF_OWNER_PASSWORD
@@ -177,7 +186,7 @@ Customers need it to sign in. You need it for the free-limit warnings.
 - **Check:** sign in at `/admin` and set up the authenticator app. It asks for it the first time.
 - **Go back:** run the same commands again. It resets the password and the app.
 
-**Never run the seed command on this database.** It adds the demo pieces.
+**Never run the seed command on this database.** It adds the demo pieces and invented reviews. The command also refuses a database with a staff account but no demo pieces, which is what this one is now.
 
 ### B8. Backups (GitHub, Cloudflare and Neon)
 

@@ -49,19 +49,62 @@ Everything else in `.env.example` is optional. Leave `NEXT_PUBLIC_SITE_URL` and 
 unset on a `*.vercel.app` address: the site uses Vercel's production domain. Then redeploy, so
 the build sees the variables.
 
-### 4. Sample pieces and the first Owner
+### 4. Sample pieces and the first Owner (demo only)
 
-From a computer with the repository checked out, using the **direct** connection string
-(Neon → Connection details, pooling off). Never type the address or a password into a command: shells
-save every command to a file. Set `DATABASE_URL` and the `STAFF_OWNER_*` values with the prompts in
-`docs/go-live.md`, step B7. For a demo, add the sample pieces before clearing them:
+**These steps are for the demo's own database. Never use them for the real shop**, which has its own
+steps in `docs/go-live.md`, B7.
 
-```powershell
-$env:SEED_ALLOW_REMOTE = "1"; npx prisma db seed; Remove-Item Env:SEED_ALLOW_REMOTE
-```
+1. In Neon, open the **demo's** project and copy its **direct** address (pooling off).
+2. In PowerShell, in the project folder, run this **exactly as written** and paste the address when it asks. Type or paste values only when asked, never into the command itself: Windows saves every command you type to a file. The address and the password stay hidden.
 
-The seed is repeatable. It refuses a Neon database unless `SEED_ALLOW_REMOTE=1` is set. Then sign
-in at `/admin` and set up the authenticator app (every staff account must).
+   ```powershell
+   $env:DATABASE_URL = [Net.NetworkCredential]::new("", (Read-Host "DEMO: direct database address" -AsSecureString)).Password
+   ```
+
+3. **Stop and compare.** This shows which database you are about to change:
+
+   ```powershell
+   ([uri]$env:DATABASE_URL).Host
+   ```
+
+   It must be the same as the host name in the **demo** project's connection details in Neon. If it isn't, go back to step 1.
+4. Add the sample pieces. When it asks, copy the host name from the demo's page in Neon, not from the line above, so that two separate copies have to agree:
+
+   ```powershell
+   $env:SEED_ALLOW_REMOTE = Read-Host "DEMO host name, copied from Neon"
+   ```
+
+   ```powershell
+   npx prisma db seed
+   ```
+
+   It refuses if the names differ, or if the database has real pieces, any order, or a staff account but no
+   demo pieces. It can be run again on a demo with no orders; for a fresh start after that, use a new database.
+5. Create the first Owner:
+
+   ```powershell
+   $env:STAFF_OWNER_EMAIL = Read-Host "Owner email"
+   ```
+
+   ```powershell
+   $env:STAFF_OWNER_NAME = Read-Host "Owner name"
+   ```
+
+   ```powershell
+   $env:STAFF_OWNER_PASSWORD = [Net.NetworkCredential]::new("", (Read-Host "Owner password" -AsSecureString)).Password
+   ```
+
+   ```powershell
+   npm run staff:owner
+   ```
+
+6. Clear the values, then close the window:
+
+   ```powershell
+   Remove-Item Env:DATABASE_URL, Env:SEED_ALLOW_REMOTE, Env:STAFF_OWNER_EMAIL, Env:STAFF_OWNER_NAME, Env:STAFF_OWNER_PASSWORD
+   ```
+
+Then sign in at `/admin` and set up the authenticator app (every staff account must).
 
 ### 5. What the demo does without the client's accounts
 

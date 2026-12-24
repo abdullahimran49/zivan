@@ -26,6 +26,7 @@ async function main() {
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Set STAFF_OWNER_EMAIL to the Owner's email address.");
   if (password.length < MIN) throw new Error(`Set STAFF_OWNER_PASSWORD to at least ${MIN} characters.`);
 
+  console.log(`Database: ${new URL(url).hostname}`);
   const db = new PrismaClient({ adapter: adapterFor(url) });
   try {
     const hash = await hashPassword(password);

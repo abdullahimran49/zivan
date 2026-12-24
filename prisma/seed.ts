@@ -4,12 +4,15 @@
  *
  *   npx prisma db seed
  *
- * Refuses to touch a Neon database unless SEED_ALLOW_REMOTE=1, so production is never filled with demo data.
+ * On any database that is not on this computer it needs SEED_ALLOW_REMOTE set to that database's host
+ * name, and refuses one with real pieces, orders or staff (src/lib/seed-guard.ts), so production is
+ * never filled with demo data.
  */
 import { config } from "dotenv";
 import { Prisma, PrismaClient, type ProductLine } from "../src/generated/prisma/client";
 import { adapterFor } from "../src/lib/db-adapter";
 import { defaultDelivery, parseDelivery } from "../src/lib/store-settings";
+import { seedContentsProblem, seedTargetProblem } from "../src/lib/seed-guard";
 import { categories, type Line } from "../src/lib/catalog-types";
 import {
   bestsellerSlugs,
@@ -28,9 +31,8 @@ config({ path: [".env.local", ".env"], quiet: true });
 
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error("DATABASE_URL is not set");
-if (new URL(url).hostname.endsWith(".neon.tech") && process.env.SEED_ALLOW_REMOTE !== "1") {
-  throw new Error("Refusing to seed demo data into a Neon database. Set SEED_ALLOW_REMOTE=1 for a preview branch.");
-}
+const wrongTarget = seedTargetProblem(url, process.env.SEED_ALLOW_REMOTE);
+if (wrongTarget) throw new Error(wrongTarget);
 
 const db = new PrismaClient({ adapter: adapterFor(url) });
 
@@ -39,6 +41,11 @@ const DAY = 24 * 60 * 60 * 1000;
 
 async function main() {
   const now = Date.now();
+
+  const [pieces, orders, staff] = await Promise.all([db.product.findMany({ select: { slug: true } }), db.order.count(), db.staffUser.count()]);
+  const realShop = seedContentsProblem(url!, { products: pieces.map((p) => p.slug), orders, staff }, products.map((p) => p.slug));
+  if (realShop) throw new Error(realShop);
+  console.log(`Adding demo data to ${new URL(url!).hostname}.`);
 
   // Staff owner, so audit logs and the silver rate have someone to point at. No password: sign-in is
   // set up with `npm run staff:owner`.
