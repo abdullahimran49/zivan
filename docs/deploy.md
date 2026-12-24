@@ -52,14 +52,12 @@ the build sees the variables.
 ### 4. Sample pieces and the first Owner
 
 From a computer with the repository checked out, using the **direct** connection string
-(Neon → Connection details, pooling off). Keep it in a shell variable, never in a file you commit:
+(Neon → Connection details, pooling off). Never type the address or a password into a command: shells
+save every command to a file. Set `DATABASE_URL` and the `STAFF_OWNER_*` values with the prompts in
+`docs/go-live.md`, step B7. For a demo, add the sample pieces before clearing them:
 
-```bash
-DATABASE_URL="<neon direct url>" SEED_ALLOW_REMOTE=1 npx prisma db seed
-```
-
-```bash
-DATABASE_URL="<neon direct url>" STAFF_OWNER_EMAIL="..." STAFF_OWNER_NAME="..." STAFF_OWNER_PASSWORD="..." npm run staff:owner
+```powershell
+$env:SEED_ALLOW_REMOTE = "1"; npx prisma db seed; Remove-Item Env:SEED_ALLOW_REMOTE
 ```
 
 The seed is repeatable. It refuses a Neon database unless `SEED_ALLOW_REMOTE=1` is set. Then sign
