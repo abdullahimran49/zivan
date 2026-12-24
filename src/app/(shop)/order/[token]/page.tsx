@@ -11,11 +11,12 @@ import { contactFrom, whatsappLink } from "@/lib/contact";
 import { exchangesForShopper } from "@/lib/exchanges/exchanges";
 import { exchangeStatusLabels, reasonLabels, type ExchangeStatus } from "@/lib/exchanges/rules";
 import { formatPKR } from "@/lib/money";
+import { addressHidden, ORDER_PRIVACY, shownPhone } from "@/lib/order-privacy";
 import { getOrderForShopper, verifyOrderToken } from "@/lib/orders";
 import { reviewablesForShopper } from "@/lib/reviews/reviews";
 import { getCodRules, getStoreSettings } from "@/lib/settings";
 import { ratingText, REVIEW_RULES } from "@/lib/reviews/rules";
-import { formatPkMobile, orderCode } from "@/lib/pakistan";
+import { orderCode } from "@/lib/pakistan";
 
 /** Private: only someone holding the signed link sees the order. Never indexed, never cached. */
 export const metadata: Metadata = {
@@ -64,6 +65,8 @@ async function OrderDetails({ params, searchParams }: Pick<PageProps<"/order/[to
   const shipment = order.shipments[0];
   const step = stepOf[order.status];
   const first = order.shipName.split(" ")[0];
+  // The link never expires and may be forwarded: long after the order is finished it shows only the city.
+  const hideAddress = addressHidden({ status: order.status, createdAt: order.createdAt, deliveredAt: shipment?.deliveredAt });
   const closed = order.status === "CANCELLED" || order.status === "RETURNED_TO_ORIGIN";
   // The advance (if any) is part of the total, paid before dispatch; the rider collects the rest.
   const cash = order.totalMinor - order.advanceMinor;
@@ -82,7 +85,7 @@ async function OrderDetails({ params, searchParams }: Pick<PageProps<"/order/[to
         <p className="mx-auto mt-4 max-w-md text-sm leading-relaxed text-stone">
           {order.status === "NEW" && (
             <>
-              We will call or message {formatPkMobile(order.shipPhone)} to confirm your order, then send it out. Delivery takes 2–5 working days. Pay the rider {formatPKR(cash)} in cash when it arrives.
+              We will call or message {shownPhone(order)} to confirm your order, then send it out. Delivery takes 2–5 working days. Pay the rider {formatPKR(cash)} in cash when it arrives.
             </>
           )}
           {(order.status === "CONFIRMED" || order.status === "PACKED") && <>Your order is confirmed and being packed. Pay the rider {formatPKR(cash)} in cash when it arrives.</>}
@@ -196,18 +199,23 @@ async function OrderDetails({ params, searchParams }: Pick<PageProps<"/order/[to
       <section aria-labelledby="address" className="mt-10">
         <h2 id="address" className="font-display text-2xl text-ink">Delivering to</h2>
         <address className="mt-3 text-sm not-italic leading-relaxed text-ink">
-          {order.shipName}
+          {hideAddress ? first : order.shipName}
           <br />
-          {order.shipLine1}
-          {order.shipArea && (
+          {!hideAddress && (
             <>
+              {order.shipLine1}
               <br />
-              {order.shipArea}
+              {order.shipArea && (
+                <>
+                  {order.shipArea}
+                  <br />
+                </>
+              )}
             </>
           )}
-          <br />
           {order.shipCity}
         </address>
+        {hideAddress && <p className="mt-3 text-sm text-stone">We hide the full address {ORDER_PRIVACY.addressDays} days after an order is finished, to protect your privacy.</p>}
         {order.giftWrap && <p className="mt-3 text-sm text-stone">Gift wrapped, with your note.</p>}
       </section>
 
