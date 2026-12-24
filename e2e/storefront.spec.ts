@@ -360,3 +360,28 @@ test("a piece's old address, after it moved to another line or category, leads t
   }
   await expect(page.getByRole("heading", { level: 1, name: "Halo Band Ring" })).toBeVisible();
 });
+
+test.describe("Content security policy", () => {
+  test("blocks injected handlers and other sites' scripts, while the shop's own scripts run", async ({ page }) => {
+    const response = await page.goto("/");
+    const policy = response!.headers()["content-security-policy"];
+    expect(policy).toContain("script-src-attr 'none'");
+    expect(policy).toContain("frame-ancestors 'none'");
+
+    const outcome = await page.evaluate(async () => {
+      const blocked: string[] = [];
+      document.addEventListener("securitypolicyviolation", (e) => blocked.push(e.effectiveDirective));
+      const box = document.createElement("div");
+      box.innerHTML = `<img src="data:," onerror="window.__injected = true">`;
+      document.body.append(box);
+      const script = document.createElement("script");
+      script.src = "https://evil.example/x.js";
+      document.body.append(script);
+      await new Promise((done) => setTimeout(done, 1000));
+      return { blocked, injected: "__injected" in window };
+    });
+    expect(outcome.injected).toBe(false);
+    expect(outcome.blocked).toContain("script-src-attr");
+    expect(outcome.blocked).toContain("script-src-elem");
+  });
+});
