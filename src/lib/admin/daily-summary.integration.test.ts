@@ -3,9 +3,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { db } from "../db";
+import { sendEmail, type Email } from "../email/resend";
 import { sendDailySummary } from "./daily-summary";
 
-/** The WhatsApp half of the evening summary, against a real Postgres and the WhatsApp outbox folder. */
+/** The evening summary, against a real Postgres, with emails stubbed and WhatsApp's outbox folder. */
+vi.mock("../email/resend", async (original) => ({ ...(await original<typeof import("../email/resend")>()), sendEmail: vi.fn(async () => "skipped") }));
 
 const now = new Date("2021-05-04T16:00:00Z"); // a quiet day long ago: counts are zero, keys are this run's own
 const phone = () => `03${String(Math.floor(Math.random() * 1e9)).padStart(9, "0")}`;
@@ -19,8 +21,32 @@ beforeAll(async () => {
 afterAll(async () => {
   vi.unstubAllEnvs();
   await db.rateLimit.deleteMany({ where: { key: { startsWith: "summary:whatsapp:2021-05-04:" } } });
+  await db.rateLimit.deleteMany({ where: { key: { startsWith: "summary:email:2021-05-04:" } } });
   await rm(outbox, { recursive: true, force: true });
   await db.$disconnect();
+});
+
+describe("daily summary by email", () => {
+  it("a second run reaches only the Owner whose email failed", async () => {
+    vi.stubEnv("SUMMARY_WHATSAPP_TO", "");
+    const tag = Math.random().toString(36).slice(2, 8);
+    const emails = [`summary-a-${tag}@zivan.test`, `summary-b-${tag}@zivan.test`];
+    for (const email of emails) await db.staffUser.create({ data: { email, name: "Summary Owner", role: "OWNER", twoFactorEnabled: true } });
+    try {
+      let down = true;
+      const send = vi.mocked(sendEmail).mockImplementation(async (mail: Email) => (mail.to === emails[1] && down ? "failed" : "sent"));
+      const sentTo = (to: string) => send.mock.calls.filter(([mail]) => mail.to === to).length;
+
+      expect((await sendDailySummary(now)).failed).toBe(1);
+      down = false;
+      expect((await sendDailySummary(now)).failed).toBe(0);
+      expect((await sendDailySummary(now)).sent).toBe(0);
+      expect([sentTo(emails[0]), sentTo(emails[1])]).toEqual([1, 2]);
+    } finally {
+      vi.mocked(sendEmail).mockReset().mockResolvedValue("skipped");
+      await db.staffUser.deleteMany({ where: { email: { in: emails } } });
+    }
+  });
 });
 
 describe("daily summary on WhatsApp", () => {
@@ -38,10 +64,28 @@ describe("daily summary on WhatsApp", () => {
     expect(message.template.components[0].parameters).toHaveLength(8);
     expect(message.template.components[0].parameters[0].text).toBe("Tue, 4 May");
 
-    // The job runs again (Vercel can call a cron twice): nothing more is sent.
+    // The job runs again (the scheduler tries a failed run again): nothing more is sent.
     const again = await sendDailySummary(now);
     expect(again.whatsapp).toEqual({ recipients: 2, sent: 0, skipped: 2, failed: 0 });
     expect(await readdir(outbox)).toHaveLength(2);
+  });
+
+  it("tries a number again after its message failed", async () => {
+    vi.stubEnv("SUMMARY_WHATSAPP_TO", phone());
+    vi.stubEnv("WHATSAPP_OUTBOX_DIR", "");
+    vi.stubEnv("WHATSAPP_TOKEN", "test");
+    vi.stubEnv("WHATSAPP_PHONE_NUMBER_ID", "1");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 503 })));
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await sendDailySummary(now)).whatsapp).toMatchObject({ failed: 1 });
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ messages: [{ id: "wamid.summary" }] })));
+    expect((await sendDailySummary(now)).whatsapp).toMatchObject({ sent: 1, failed: 0 });
+    expect((await sendDailySummary(now)).whatsapp).toMatchObject({ sent: 0, skipped: 1 });
+    quiet.mockRestore();
+    vi.unstubAllGlobals();
+    vi.stubEnv("WHATSAPP_OUTBOX_DIR", outbox);
+    vi.stubEnv("WHATSAPP_TOKEN", "");
+    vi.stubEnv("WHATSAPP_PHONE_NUMBER_ID", "");
   });
 
   it("sends nothing on WhatsApp without numbers", async () => {

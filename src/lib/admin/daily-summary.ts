@@ -1,6 +1,6 @@
 import "server-only";
 import { db } from "@/lib/db";
-import { sendEmail, type SendResult } from "@/lib/email/resend";
+import { sendEmail } from "@/lib/email/resend";
 import { siteUrl } from "@/lib/seo";
 import { ORDER_RULES } from "./order-flow";
 import { parsePeriod } from "./report-period";
@@ -8,7 +8,7 @@ import { codOperations, inventory, productPerformance, summary } from "./reports
 import { renderDailySummary, type DailySummary } from "./daily-summary-email";
 import { SUMMARY_TEMPLATE, summaryRecipients, summaryTemplateValues } from "./daily-summary-whatsapp";
 import { hashedKey } from "@/lib/client-key";
-import { takeLimit } from "@/lib/rate-limit";
+import { sendOnce } from "@/lib/rate-limit";
 import { sendNamedTemplate } from "@/lib/whatsapp/cloud";
 
 /** Today's figures (Pakistan day, up to now) for the Owners' evening email. */
@@ -44,9 +44,13 @@ export async function collectDailySummary(now = new Date()): Promise<DailySummar
   };
 }
 
+/** How long a day's summary counts as sent: past the end of its day. */
+const SENT_FOR_MS = 36 * 3_600_000;
+
 /**
  * Emails today's summary to every active Owner who has finished 2FA setup, one message each (no
- * Owner sees another's address). Keyed by day and recipient, so a retried run never sends twice.
+ * Owner sees another's address). Each Owner is claimed for the day, so a retried run reaches only
+ * the Owners who were missed (SMTP has no idempotency key to rely on).
  */
 export async function sendDailySummary(now = new Date()) {
   const owners = await db.staffUser.findMany({ where: { role: "OWNER", isActive: true, twoFactorEnabled: true }, select: { id: true, email: true } });
@@ -55,18 +59,19 @@ export async function sendDailySummary(now = new Date()) {
   const data = await collectDailySummary(now);
   const whatsapp = await sendSummaryOnWhatsApp(data, phones);
   const email = renderDailySummary(data, siteUrl());
-  const results: SendResult[] = [];
+  const results: Awaited<ReturnType<typeof sendOnce>>[] = [];
   for (const owner of owners) {
-    results.push(await sendEmail({ to: owner.email, ...email, idempotencyKey: `daily-summary/${data.day}/${owner.id}` }));
+    results.push(await sendOnce("summary:email", `${data.day}:${owner.id}`, SENT_FOR_MS, () => sendEmail({ to: owner.email, ...email, idempotencyKey: `daily-summary/${data.day}/${owner.id}` })));
   }
-  const tally = (r: SendResult) => results.filter((x) => x === r).length;
-  return { recipients: owners.length, sent: tally("sent"), skipped: tally("skipped"), failed: tally("failed"), whatsapp };
+  const tally = (r: (typeof results)[number]) => results.filter((x) => x === r).length;
+  return { recipients: owners.length, sent: tally("sent"), skipped: tally("skipped") + tally("already"), failed: tally("failed"), whatsapp };
 }
 
 /**
  * The same summary on WhatsApp, to each number in SUMMARY_WHATSAPP_TO (the `daily_summary`
  * template). Each number is claimed for the day first (in Postgres, so it holds across instances),
- * so a job that runs twice never sends twice. Without WhatsApp keys a deployed site skips it.
+ * so a job that runs twice never sends twice; a send that failed is tried again. Without WhatsApp
+ * keys a deployed site skips it.
  */
 async function sendSummaryOnWhatsApp(data: DailySummary, phones: string[]) {
   const tally = { recipients: phones.length, sent: 0, skipped: 0, failed: 0 };
@@ -74,17 +79,14 @@ async function sendSummaryOnWhatsApp(data: DailySummary, phones: string[]) {
   const values = summaryTemplateValues(data);
   for (const phone of phones) {
     const key = hashedKey("summary-phone", phone) ?? phone.slice(-4);
-    if (!(await takeLimit("summary:whatsapp", `${data.day}:${key}`, { limit: 1, windowMs: 36 * 3_600_000 }))) {
-      tally.skipped++;
-      continue;
-    }
-    const result = await sendNamedTemplate(phone, process.env.WHATSAPP_TEMPLATE_SUMMARY || SUMMARY_TEMPLATE, values, "summary");
-    if (result.ok) tally.sent++;
-    else if ("skipped" in result && result.skipped) tally.skipped++;
-    else {
-      tally.failed++;
+    const outcome = await sendOnce("summary:whatsapp", `${data.day}:${key}`, SENT_FOR_MS, async () => {
+      const result = await sendNamedTemplate(phone, process.env.WHATSAPP_TEMPLATE_SUMMARY || SUMMARY_TEMPLATE, values, "summary");
+      if (result.ok) return "sent";
+      if (result.skipped) return "skipped";
       console.error("Daily summary on WhatsApp failed", result.error);
-    }
+      return "failed";
+    });
+    tally[outcome === "already" ? "skipped" : outcome]++;
   }
   return tally;
 }

@@ -51,12 +51,22 @@ describe("daily limits check", () => {
   it("emails once when the month would run out, not again the next run", async () => {
     setUp(() => neon(50));
     expect(await checkLimits(now)).toMatchObject({ warnings: [{ id: "neon-compute", level: "warn" }], email: "sent" });
-    expect((await checkLimits(now)).email).toBe("none");
+    expect((await checkLimits(now)).email).toBe("already");
     const files = await readdir(outbox);
     expect(files).toHaveLength(1);
     const mail = JSON.parse(await readFile(path.join(outbox, files[0]), "utf8"));
     expect(mail).toMatchObject({ to: "dev@zivan.test", subject: "A free plan is filling up" });
     expect(mail.text).toContain("50 of 100 hours used");
+  });
+
+  it("tries an alert that failed again on the next run, then sends it only once", async () => {
+    setUp(() => neon(90));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubEnv("MAIL_OUTBOX_DIR", ""); // a real send, to a mail server that does not exist
+    expect((await checkLimits(now)).email).toBe("failed");
+    vi.stubEnv("MAIL_OUTBOX_DIR", outbox);
+    expect((await checkLimits(now)).email).toBe("sent");
+    expect((await checkLimits(now)).email).toBe("already");
   });
 
   it("reports a service it cannot read as a failure, and still checks the rest", async () => {

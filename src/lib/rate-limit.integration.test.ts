@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { db } from "./db";
-import { pruneRateLimits, takeLimit, takeLimits } from "./rate-limit";
+import { pruneRateLimits, sendOnce, takeLimit, takeLimits } from "./rate-limit";
 
 const run = randomBytes(4).toString("hex");
 const bucket = `it-${run}`;
@@ -9,6 +9,36 @@ const bucket = `it-${run}`;
 afterAll(async () => {
   await db.rateLimit.deleteMany({ where: { key: { startsWith: `${bucket}` } } });
   await db.$disconnect();
+});
+
+describe("sending once", () => {
+  const DAY = 86_400_000;
+
+  it("does not repeat what was sent, and keeps it for the whole time asked", async () => {
+    const send = vi.fn(async () => "sent" as const);
+    expect(await sendOnce(bucket, "once", DAY, send)).toBe("sent");
+    expect(await sendOnce(bucket, "once", DAY, send)).toBe("already");
+    expect(send).toHaveBeenCalledTimes(1);
+    const row = await db.rateLimit.findUniqueOrThrow({ where: { key: `${bucket}:once` } });
+    expect(row.expiresAt.getTime() - Date.now()).toBeGreaterThan(DAY - 60_000);
+  });
+
+  it("lets a failed, skipped or crashed send be tried again at once", async () => {
+    expect(await sendOnce(bucket, "retry", DAY, async () => "failed")).toBe("failed");
+    expect(await sendOnce(bucket, "retry", DAY, async () => "skipped")).toBe("skipped");
+    await expect(sendOnce(bucket, "retry", DAY, async () => Promise.reject(new Error("boom")))).rejects.toThrow("boom");
+    expect(await sendOnce(bucket, "retry", DAY, async () => "sent")).toBe("sent");
+  });
+
+  it("sends once when several runs ask at the same moment", async () => {
+    const send = vi.fn(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+      return "sent" as const;
+    });
+    const results = await Promise.all(Array.from({ length: 5 }, () => sendOnce(bucket, "race", DAY, send)));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(results.filter((r) => r === "sent")).toHaveLength(1);
+  });
 });
 
 describe("database rate limits", () => {

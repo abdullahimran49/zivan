@@ -2,7 +2,7 @@ import "server-only";
 import { db } from "@/lib/db";
 import { emailConfigured, sendEmail } from "@/lib/email/resend";
 import { storedBytes } from "@/lib/media/storage";
-import { takeLimit } from "@/lib/rate-limit";
+import { sendOnce } from "@/lib/rate-limit";
 import { limitWarnings, type Period, type Reading } from "./limits";
 
 /** This month's compute and transfer from Neon's API. Null without NEON_API_KEY and NEON_PROJECT_ID. */
@@ -29,7 +29,8 @@ async function neonMonth(): Promise<{ readings: Reading[]; period: Period } | nu
 
 /**
  * Daily: measures what the free plans limit and emails LIMITS_ALERT_EMAIL (whoever looks after the
- * site) before one runs out: at most once a week for a warning, daily when urgent. A service that
+ * site) before one runs out: at most once a week for a warning, daily when urgent. An email that
+ * failed does not count: the next run sends it. A service that
  * cannot be read is reported as a failure rather than taken as fine.
  */
 export async function checkLimits(now = new Date()) {
@@ -53,23 +54,20 @@ export async function checkLimits(now = new Date()) {
   const warnings = limitWarnings(readings, neon?.period ?? null, now);
 
   const to = process.env.LIMITS_ALERT_EMAIL;
-  let email: "sent" | "skipped" | "failed" | "none" = "none";
+  let email: "sent" | "skipped" | "failed" | "already" | "none" = "none";
   if (warnings.length > 0) {
     // Also in the logs, for a site with no alert address.
     console.warn(`limits: ${warnings.map((w) => w.text).join(" | ")}`);
     const level = warnings[0].level;
     const every = level === "urgent" ? 20 * 3_600_000 : 7 * 86_400_000;
     if (!to || !emailConfigured()) email = "skipped";
-    else if (await takeLimit("limits:email", `${level}:${warnings.map((w) => w.id).sort().join(",")}`, { limit: 1, windowMs: every })) {
+    else {
       const text = `${warnings.map((w) => `- ${w.text}`).join("\n")}\n\nWhat to do: docs/deploy.md, "Staying on the free plans".`;
-      email = await sendEmail({
-        to,
-        subject: level === "urgent" ? "Urgent: a free plan is about to run out" : "A free plan is filling up",
-        text,
-        // Fixed wording and numbers only: nothing here comes from customers.
-        html: `<ul>${warnings.map((w) => `<li>${w.text}</li>`).join("")}</ul><p>What to do: docs/deploy.md, "Staying on the free plans".</p>`,
-        idempotencyKey: `limits/${now.toISOString().slice(0, 10)}/${level}`,
-      });
+      // Fixed wording and numbers only: nothing here comes from customers.
+      const html = `<ul>${warnings.map((w) => `<li>${w.text}</li>`).join("")}</ul><p>What to do: docs/deploy.md, "Staying on the free plans".</p>`;
+      const subject = level === "urgent" ? "Urgent: a free plan is about to run out" : "A free plan is filling up";
+      const idempotencyKey = `limits/${now.toISOString().slice(0, 10)}/${level}`;
+      email = await sendOnce("limits:email", `${level}:${warnings.map((w) => w.id).sort().join(",")}`, every, () => sendEmail({ to, subject, text, html, idempotencyKey }));
     }
   }
   return { readings, warnings: warnings.map((w) => ({ id: w.id, level: w.level })), email, failures };
