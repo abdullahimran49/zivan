@@ -17,8 +17,9 @@ developer added as an admin.
 | Emails | Resend | Daily summary arrives at 9 pm (9:30 if the first run failed) |
 | WhatsApp messages | Meta WhatsApp Cloud API, retried every 30 minutes | Orders list shows unsent messages |
 
-The scheduled jobs are all safe to run twice. Each checks the state of what it changes, and the
-daily summary email is sent with an idempotency key.
+The scheduled jobs are all safe to run twice. Each checks the state of what it changes, and
+messages (the daily summary, the free-limit warning) are claimed before they are sent, so a second run
+reaches only those a failed run missed.
 
 ## One-time setup
 
@@ -33,7 +34,8 @@ daily summary email is sent with an idempotency key.
 4. Alerts: send new issues and cron monitor failures to the owner's and the developer's email.
    The job monitors create themselves on their first check-in. Each job reports at the start and
    the end of every run, so Sentry alerts when a job fails, runs over 5 minutes, or does not run
-   at all. Jobs that run every 5 or 10 minutes alert after two misses in a row.
+   at all. Jobs that run every 30 minutes alert after two misses in a row. **Sentry's free plan includes
+   one job monitor**: the scheduler's own log in Cloudflare shows every job.
 
 What Sentry receives: errors only. There is no performance tracing and no session replay.
 Shoppers' phone numbers, email addresses, order links, query strings, cookies and form data are
@@ -95,7 +97,7 @@ Send alerts to the owner's phone and the developer's email.
 ### 5. Vercel and Neon
 
 - The build command comes from `vercel.json` (`npm run build:vercel`): it applies database migrations, then builds.
-- Install Neon through the Vercel Marketplace with **preview branches** turned on. Every preview deployment then gets its own copy of the database, so migrations run on a copy before they reach production.
+- On the free plans, connect the real shop's Neon project to **Production only**. Preview branches would share its 100 compute hours, and a free project holds 10 branches. Previews and the demo use a separate Neon project. On paid plans, turn preview branches on, so migrations run on a copy before they reach production.
 - Production needs every variable in `.env.example` that is not marked optional. `CRON_SECRET` is required: without it, every scheduled job refuses to run.
 
 ## When the site is down
@@ -104,13 +106,13 @@ Send alerts to the owner's phone and the developer's email.
    - Pages open but checkout, search or the dashboard fail: probably the database. Go to step 2.
    - Every page and `/api/health` failing means the deployment itself: go to step 3. If Vercel says the project is paused, it passed a free-plan limit or was stopped for commercial use: upgrade to Pro.
 2. **Database.** First open the project in Neon: on the free plan the database stops when the month's compute hours or transfer run out, and upgrading to Launch brings it back. Then check [Neon's status page](https://neonstatus.com). If the database was changed by mistake, see *Restoring the database* below.
-3. **Deployment.** In Vercel → Deployments, find the last deployment that worked and use **Instant Rollback**. This takes seconds and does not touch the database. Then look at the failed deployment's build log, and at Sentry for the error.
+3. **Deployment.** In Vercel → Deployments, use **Instant Rollback**. This takes seconds and does not touch the database. The free plan can go back only to the version just before the current one, once; for anything older, revert the change in GitHub and let it deploy. Pro can go back to any version. After a rollback, new deployments do not go live by themselves until one is promoted (Deployments → Promote). Then look at the failed deployment's build log, and at Sentry for the error.
 4. **One feature broken** (for example, checkout errors). Sentry shows the error with the page and the time. When a shopper sends the reference code their error page showed, search Sentry for `digest:<code>`.
 5. **Let shoppers know.** While it is being fixed, post on the shop's WhatsApp and Instagram. Orders already placed are safe in the database.
 
 ## Restoring the database
 
-**First choice: Neon point-in-time restore.** Use it for mistakes found quickly (within Neon's history window, which depends on the plan).
+**First choice: Neon point-in-time restore.** Use it for mistakes found quickly (within Neon's history window: 6 hours on the free plan, up to 7 days on Launch).
 In Neon, restore the production branch to a moment just before the mistake. Neon keeps the
 current state as a backup branch, so the restore itself can be undone.
 

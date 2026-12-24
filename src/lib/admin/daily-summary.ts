@@ -78,8 +78,9 @@ async function sendSummaryOnWhatsApp(data: DailySummary, phones: string[]) {
   const tally = { recipients: phones.length, sent: 0, skipped: 0, failed: 0 };
   if (phones.length === 0) return tally;
   const values = summaryTemplateValues(data);
-  for (const phone of phones) {
-    const key = hashedKey("summary-phone", phone) ?? phone.slice(-4);
+  for (const [i, phone] of phones.entries()) {
+    // Without ORDER_LINK_SECRET there is no safe hash: its place in the list, never part of the number.
+    const key = hashedKey("summary-phone", phone) ?? `place-${i + 1}`;
     const outcome = await sendOnce("summary:whatsapp", `${data.day}:${key}`, SENT_FOR_MS, async () => {
       const result = await sendNamedTemplate(phone, process.env.WHATSAPP_TEMPLATE_SUMMARY || SUMMARY_TEMPLATE, values, "summary");
       if (result.ok) return "sent";

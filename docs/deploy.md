@@ -1,8 +1,9 @@
 # Deploying ZIVAN
 
 How to put the shop on Vercel, first as a demo for the client (sample pieces, no client accounts
-yet), then for launch. Day-to-day operations and the one-time setup of Sentry, backups and the
-uptime monitor are in `docs/runbook.md`.
+yet), then for launch. The ordered launch checklist, in plain words, is
+`docs/go-live.md`. Day-to-day operations and the one-time setup of Sentry, backups and the uptime
+monitor are in `docs/runbook.md`.
 
 ## Demo deployment
 
@@ -19,7 +20,8 @@ uptime monitor are in `docs/runbook.md`.
 ### 2. Database
 
 1. In the project, open Storage, add **Neon** from the Marketplace and connect it to Production
-   and Preview. Turn on preview branches.
+   and Preview. For the real shop, use a separate Neon project connected to Production only
+   (see "Staying on the free plans").
 2. The integration sets `DATABASE_URL` (pooled, used by the site) and `DATABASE_URL_UNPOOLED`
    (direct, used by `prisma migrate deploy` at build time). Both are needed, and nothing else
    has to be set for the database.
@@ -47,21 +49,62 @@ Everything else in `.env.example` is optional. Leave `NEXT_PUBLIC_SITE_URL` and 
 unset on a `*.vercel.app` address: the site uses Vercel's production domain. Then redeploy, so
 the build sees the variables.
 
-### 4. Sample pieces and the first Owner
+### 4. Sample pieces and the first Owner (demo only)
 
-From a computer with the repository checked out, using the **direct** connection string
-(Neon → Connection details, pooling off). Keep it in a shell variable, never in a file you commit:
+**These steps are for the demo's own database. Never use them for the real shop**, which has its own
+steps in `docs/go-live.md`, B7.
 
-```bash
-DATABASE_URL="<neon direct url>" SEED_ALLOW_REMOTE=1 npx prisma db seed
-```
+1. In Neon, open the **demo's** project and copy its **direct** address (pooling off).
+2. In PowerShell, in the project folder, run this **exactly as written** and paste the address when it asks. Type or paste values only when asked, never into the command itself: Windows saves every command you type to a file. The address and the password stay hidden.
 
-```bash
-DATABASE_URL="<neon direct url>" STAFF_OWNER_EMAIL="..." STAFF_OWNER_NAME="..." STAFF_OWNER_PASSWORD="..." npm run staff:owner
-```
+   ```powershell
+   $env:DATABASE_URL = [Net.NetworkCredential]::new("", (Read-Host "DEMO: direct database address" -AsSecureString)).Password
+   ```
 
-The seed is repeatable. It refuses a Neon database unless `SEED_ALLOW_REMOTE=1` is set. Then sign
-in at `/admin` and set up the authenticator app (every staff account must).
+3. **Stop and compare.** This shows which database you are about to change:
+
+   ```powershell
+   ([uri]$env:DATABASE_URL).Host
+   ```
+
+   It must be the same as the host name in the **demo** project's connection details in Neon. If it isn't, go back to step 1.
+4. Add the sample pieces. When it asks, copy the host name from the demo's page in Neon, not from the line above, so that two separate copies have to agree:
+
+   ```powershell
+   $env:SEED_ALLOW_REMOTE = Read-Host "DEMO host name, copied from Neon"
+   ```
+
+   ```powershell
+   npx prisma db seed
+   ```
+
+   It refuses if the names differ, or if the database has real pieces, any order, or a staff account but no
+   demo pieces. It can be run again on a demo with no orders; for a fresh start after that, use a new database.
+5. Create the first Owner:
+
+   ```powershell
+   $env:STAFF_OWNER_EMAIL = Read-Host "Owner email"
+   ```
+
+   ```powershell
+   $env:STAFF_OWNER_NAME = Read-Host "Owner name"
+   ```
+
+   ```powershell
+   $env:STAFF_OWNER_PASSWORD = [Net.NetworkCredential]::new("", (Read-Host "Owner password" -AsSecureString)).Password
+   ```
+
+   ```powershell
+   npm run staff:owner
+   ```
+
+6. Clear the values, then close the window:
+
+   ```powershell
+   Remove-Item Env:DATABASE_URL, Env:SEED_ALLOW_REMOTE, Env:STAFF_OWNER_EMAIL, Env:STAFF_OWNER_NAME, Env:STAFF_OWNER_PASSWORD
+   ```
+
+Then sign in at `/admin` and set up the authenticator app (every staff account must).
 
 ### 5. What the demo does without the client's accounts
 
@@ -127,10 +170,14 @@ scheduled job runs. In the Cloudflare account that holds the photo buckets:
 
 1. Add the client's domain in Vercel and set `NEXT_PUBLIC_SITE_URL` to it (for example `https://zivan.pk`).
    Set `SITE_URL` in `scripts/scheduler/wrangler.jsonc` to the same address and deploy the scheduler again.
+   **Do this before renaming or deleting a Vercel project the scheduler still points at:** `*.vercel.app`
+   names can be taken by anyone, and whoever answers there receives `CRON_SECRET`. If it was done in the
+   wrong order, change `CRON_SECRET` on Vercel (and redeploy) and in the scheduler.
 2. Remove `SITE_NOINDEX`, then redeploy.
 3. Do the one-time setup in `docs/runbook.md`: Sentry, backups, uptime monitor, R2 buckets and CORS.
-4. Add the client's keys: R2, Resend, the WhatsApp Cloud API with approved templates
-   (`docs/whatsapp-templates.md`), and `SUMMARY_WHATSAPP_TO`.
+4. Add the client's keys: R2 and Resend, and the shop's WhatsApp number at `/admin/settings` (the chat
+   button needs no API). Optional, later: the WhatsApp Cloud API with approved templates
+   (`docs/whatsapp-templates.md`) and `SUMMARY_WHATSAPP_TO`.
 5. Do not run the seed on the production database. Delete the sample pieces from the dashboard, or
-   start production on a fresh Neon branch before the client adds real pieces.
+   start production on its own new Neon project before the client adds real pieces.
 6. Test on a real iPhone and a low-end Android phone.
