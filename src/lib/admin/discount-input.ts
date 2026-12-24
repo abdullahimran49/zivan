@@ -54,6 +54,7 @@ export function toPkDateTime(date: Date | null): string {
 /** What the form shows for a stored value: "15" for 1500 bps, "500" for Rs 500. */
 export function valueText(kind: DiscountKind, value: number): string {
   if (kind === "FREE_SHIPPING") return "";
+  if (kind === "BUNDLE" && value === 0) return ""; // an old percentage set: its price must be typed again
   const whole = Math.floor(value / 100);
   const frac = value % 100;
   return frac === 0 ? String(whole) : `${whole}.${String(frac).padStart(2, "0").replace(/0$/, "")}`;

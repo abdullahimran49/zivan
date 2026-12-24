@@ -215,7 +215,8 @@ export function offerText(d: Pick<DiscountRule, "kind" | "value" | "minQuantity"
     case "FIXED_AMOUNT":
       return `${formatPKR(d.value)} off`;
     case "BUNDLE":
-      return `Any ${d.minQuantity ?? 2} for ${formatPKR(d.value)}`;
+      // 0: saved as a percentage before set prices were rupees; staff must type the price again.
+      return d.value > 0 ? `Any ${d.minQuantity ?? 2} for ${formatPKR(d.value)}` : `Any ${d.minQuantity ?? 2}, price needed`;
     case "FREE_SHIPPING":
       return "Free delivery";
   }

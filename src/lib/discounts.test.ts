@@ -177,6 +177,7 @@ describe("words", () => {
     expect(offerText({ kind: "PERCENT", value: 15_00, minQuantity: null })).toBe("15% off");
     expect(offerText({ kind: "FIXED_AMOUNT", value: 500_00, minQuantity: null })).toBe("Rs 500 off");
     expect(offerText({ kind: "BUNDLE", value: 5_000_00, minQuantity: 3 })).toBe("Any 3 for Rs 5,000");
+    expect(offerText({ kind: "BUNDLE", value: 0, minQuantity: 3 })).toBe("Any 3, price needed");
     expect(offerText({ kind: "FREE_SHIPPING", value: 0, minQuantity: null })).toBe("Free delivery");
     expect(offerText({ kind: "PERCENT", value: 20_00, minQuantity: null, maxDiscountMinor: 5_000_00 })).toBe("20% off, up to Rs 5,000");
   });
@@ -245,6 +246,8 @@ describe("discountInputSchema", () => {
   it("needs a set size for set prices only", () => {
     expect(problems({ kind: "BUNDLE" }).minQuantity).toBeDefined();
     expect(problems({ kind: "BUNDLE", minQuantity: 3 })).toEqual({});
+    // An old percentage set, cleared by migration, cannot be saved until its price is typed.
+    expect(problems({ kind: "BUNDLE", minQuantity: 3, value: 0 }).value).toBeDefined();
     expect(problems({ minQuantity: 3 }).minQuantity).toBeDefined();
   });
 

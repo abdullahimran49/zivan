@@ -610,7 +610,7 @@ model Discount {
   collection       Collection?          @relation(fields: [collectionId], references: [id], onDelete: Restrict)
   collectionId     String?
   minSubtotalMinor Int?
-  /// PERCENT and BUNDLE: the most it takes off an order, in paisa (a 20% code capped at Rs 5,000). Null = no cap.
+  /// PERCENT: the most it takes off an order, in paisa (a 20% code capped at Rs 5,000). Null = no cap.
   maxDiscountMinor Int?
   /// BUNDLE: how many covered pieces must be in the bag.
   minQuantity      Int?
