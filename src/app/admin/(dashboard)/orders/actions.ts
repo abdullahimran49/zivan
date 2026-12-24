@@ -6,7 +6,7 @@ import { CATALOG_TAG } from "@/lib/catalog";
 import { isOrderAction, statusLabels, steps } from "@/lib/admin/order-flow";
 import { addOrderNote, logMissedCall, moveOrder, OrderError, recordAdvance, refundAdvance, setCodBlocked, waiveAdvance } from "@/lib/admin/orders";
 import { requireStaff } from "@/lib/staff/session";
-import { deliverMessage, resendMessage } from "@/lib/whatsapp/messages";
+import { deliverSoon, resendMessage } from "@/lib/whatsapp/messages";
 
 export type OrderActionResult = { error?: string; done?: string };
 
@@ -36,8 +36,8 @@ export async function moveOrderAction(orderId: string, action: string, form: For
     });
     // Cancelled or returned pieces are for sale again: the shop's listings catch up now.
     if (stockChanged) updateTag(CATALOG_TAG);
-    // Courier and tracking number to the customer on WhatsApp (the cron job retries it).
-    if (action === "book") after(() => deliverMessage(orderId, "SHIPPED"));
+    // Courier and tracking number to the customer on WhatsApp (tried again within seconds, then by the cron job).
+    if (action === "book") after(() => deliverSoon(orderId, "SHIPPED"));
     return `Moved to "${statusLabels[steps[action].to]}".`;
   });
 }

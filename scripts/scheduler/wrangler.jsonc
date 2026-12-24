@@ -1,0 +1,14 @@
+{
+  // The shop's scheduler (worker.ts). Deploy: npm run scheduler:deploy. Setup: docs/deploy.md.
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "zivan-scheduler",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-01",
+  // Only the timer starts it: no public address.
+  "workers_dev": false,
+  "preview_urls": false,
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "observability": { "enabled": true },
+  // The shop's address. Change it when the shop moves to its own domain.
+  "vars": { "SITE_URL": "https://zivan-demo.vercel.app" }
+}

@@ -1,0 +1,10 @@
+{
+  "publish-scheduled": "*/30 * * * *",
+  "whatsapp": "*/30 * * * *",
+  "release-holds": "*/30 * * * *",
+  "abandoned-checkouts": "*/30 * * * *",
+  "orders": "0 * * * *",
+  "check-limits": "0 4 * * *",
+  "daily-summary": "0 16 * * *",
+  "prune-events": "30 22 * * *"
+}

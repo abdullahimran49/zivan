@@ -67,6 +67,25 @@ export async function deliverMessage(orderId: string, kind: MessageKind) {
   return "FAILED" as const;
 }
 
+/** Waits between the first tries. One of MAX_ATTEMPTS is left for the cron job, for a longer outage. */
+const QUICK_RETRY_MS = [4_000, 20_000];
+
+/**
+ * For the send that follows the response: tries again within seconds when WhatsApp fails in a way that
+ * can pass, so the customer does not wait for the cron job (every 30 minutes).
+ */
+export async function deliverSoon(orderId: string, kind: MessageKind, waits: readonly number[] = QUICK_RETRY_MS) {
+  let status = await deliverMessage(orderId, kind);
+  for (const wait of waits) {
+    if (status !== "FAILED") break;
+    const row = await db.whatsAppMessage.findUnique({ where: { orderId_kind: { orderId, kind } }, select: { attempts: true } });
+    if (!row || row.attempts >= MAX_ATTEMPTS) break; // failed for good
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    status = await deliverMessage(orderId, kind);
+  }
+  return status;
+}
+
 /** For the cron job: sends messages left queued, and retries failures that can pass. Returns how many were sent. */
 export async function sendPendingMessages(now = new Date()) {
   const due = await db.whatsAppMessage.findMany({

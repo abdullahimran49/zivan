@@ -8,14 +8,14 @@ developer added as an admin.
 
 | What | Where | Watched by |
 | --- | --- | --- |
-| Shop, dashboard, API | Vercel (Pro) | Uptime monitor; Sentry error alerts |
-| Database | Neon Postgres | `/api/health`; Neon's own status page |
+| Shop, dashboard, API | Vercel | Uptime monitor; Sentry error alerts |
+| Database | Neon Postgres | The scheduled jobs (they fail within 30 minutes); Neon's own status page |
 | Product photos, refund receipts | Cloudflare R2 (`R2_BUCKET`, `R2_PRIVATE_BUCKET`) | |
-| Scheduled jobs (6) | Vercel Cron, listed in `vercel.json` | Sentry cron monitors (one per job) |
+| Scheduled jobs (8) | Cloudflare Worker `zivan-scheduler`, times in `scripts/scheduler/schedule.json` | The Worker's log; Sentry cron monitors (its free plan includes one) |
 | Nightly database backup | GitHub Actions, `.github/workflows/backup.yml` | Sentry monitor `database-backup`; GitHub emails on failure |
 | Monthly restore test | GitHub Actions, `.github/workflows/restore-test.yml` | Sentry monitor `backup-restore-test` |
 | Emails | Resend | Daily summary arrives at 9 pm |
-| WhatsApp messages | Meta WhatsApp Cloud API, retried every 10 minutes | Orders list shows unsent messages |
+| WhatsApp messages | Meta WhatsApp Cloud API, retried every 30 minutes | Orders list shows unsent messages |
 
 The scheduled jobs are all safe to run twice. Each checks the state of what it changes, and the
 daily summary email is sent with an idempotency key.
@@ -81,12 +81,14 @@ Without it, photos still work but adding a video says the upload did not finish.
 
 ### 4. Uptime monitor
 
-Use any uptime service on the client's account (for example Better Stack or UptimeRobot), with
-the shortest interval the plan allows, ideally every minute:
+Use any uptime service on the client's account (for example UptimeRobot, whose free plan allows
+business use):
 
-- `https://<domain>/`
-- `https://<domain>/checkout`
-- `https://<domain>/api/health`: answers 200 only when the site can reach its database, and 503 when it cannot.
+- `https://<domain>/api/health` every 5 minutes: answers 200 when the site's server is running. It does not touch the database, on purpose: that would keep the free database awake and use up its month.
+- `https://<domain>/` once an hour. Pages can read the database, so do not check them more often.
+
+A database that is down does not show here. The scheduled jobs fail within 30 minutes: Sentry reports
+the error, and the scheduler's log in Cloudflare names the jobs.
 
 Send alerts to the owner's phone and the developer's email.
 
@@ -99,9 +101,9 @@ Send alerts to the owner's phone and the developer's email.
 ## When the site is down
 
 1. **Check the uptime monitor** to see which page fails.
-   - `/api/health` answering 503 means the database cannot be reached: go to step 2.
-   - Every page failing means the deployment itself: go to step 3.
-2. **Database.** Check [Neon's status page](https://neonstatus.com) and the project's dashboard. If the database was changed by mistake, see *Restoring the database* below.
+   - Pages open but checkout, search or the dashboard fail: probably the database. Go to step 2.
+   - Every page and `/api/health` failing means the deployment itself: go to step 3. If Vercel says the project is paused, it passed a free-plan limit or was stopped for commercial use: upgrade to Pro.
+2. **Database.** First open the project in Neon: on the free plan the database stops when the month's compute hours or transfer run out, and upgrading to Launch brings it back. Then check [Neon's status page](https://neonstatus.com). If the database was changed by mistake, see *Restoring the database* below.
 3. **Deployment.** In Vercel → Deployments, find the last deployment that worked and use **Instant Rollback**. This takes seconds and does not touch the database. Then look at the failed deployment's build log, and at Sentry for the error.
 4. **One feature broken** (for example, checkout errors). Sentry shows the error with the page and the time. When a shopper sends the reference code their error page showed, search Sentry for `digest:<code>`.
 5. **Let shoppers know.** While it is being fixed, post on the shop's WhatsApp and Instagram. Orders already placed are safe in the database.
@@ -141,5 +143,5 @@ the WhatsApp messages and courier bookings from that time.
 - The restore test passed. If it failed, Sentry and GitHub raise the alert. Fix it the same week.
 - No unresolved Sentry issues older than a week.
 - Every scheduled-job monitor in Sentry is green.
-- Neon, Vercel, R2 and Resend usage is within plan. Check each billing page.
+- Neon, Vercel, R2 and Resend usage is within plan. Check each billing page (on the free plans, look at Vercel **weekly**; the `check-limits` job emails before Neon or R2 run out).
 - Staff list: everyone who has left is deactivated, and every account has 2FA.

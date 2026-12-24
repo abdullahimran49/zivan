@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 
 /**
- * True when a request carries Vercel Cron's bearer token (CRON_SECRET). Both sides are hashed
+ * True when a request carries the scheduler's bearer token (CRON_SECRET). Both sides are hashed
  * before the constant-time compare, so neither the content nor the length of the secret leaks
  * through timing. With no secret configured every request is refused.
  */

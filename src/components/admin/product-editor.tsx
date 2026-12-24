@@ -6,7 +6,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { saveProductAction, type ProductFormState } from "@/app/admin/(dashboard)/products/actions";
 import { MAX_VARIANTS, gramsValue, rupeesValue } from "@/lib/admin/product-input";
 import { sizesFrom } from "@/lib/admin/sizes";
-import { formatPkDateTime, pkDateTimeInput } from "@/lib/admin/schedule";
+import { formatPkDateTime, pkDateTimeInput, SCHEDULE_RULES } from "@/lib/admin/schedule";
 import { formatPKR } from "@/lib/money";
 import { Checkbox, Notice, SelectField, TextArea, TextField, buttonClass } from "./form";
 
@@ -372,12 +372,14 @@ export function ProductEditor({
             {product.status === "SCHEDULED" && product.publishAt ? (
               <p className="mt-1 text-sm text-ink">Goes live on its own on {formatPkDateTime(new Date(product.publishAt))} (Pakistan time).</p>
             ) : (
-              <p className="mt-1 text-sm text-stone">Choose when this piece should go live. It appears on the shop on its own at that time.</p>
+              <p className="mt-1 text-sm text-stone">Choose when this piece should go live. It appears on the shop on its own at that time. Times are on the hour or half hour, such as 10:00 or 10:30.</p>
             )}
             <TextField
               label="Go live on (Pakistan time)"
               name="publishAt"
               type="datetime-local"
+              min="2026-01-01T00:00"
+              step={SCHEDULE_RULES.stepMs / 1000}
               defaultValue={product.publishAt ? pkDateTimeInput(new Date(product.publishAt)) : ""}
               error={err("publishAt")}
               className="mt-4 max-w-xs"

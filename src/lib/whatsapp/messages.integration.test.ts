@@ -2,13 +2,13 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { moveOrder } from "../admin/orders";
 import { db } from "../db";
 import { placeCodOrder, priceLines, totalsFor } from "../orders";
 import { getStoreSettings } from "../settings";
 import type { Staff } from "../staff/session";
-import { applyReply, applyStatuses, deliverMessage, MAX_ATTEMPTS, resendMessage, sendPendingMessages } from "./messages";
+import { applyReply, applyStatuses, deliverMessage, deliverSoon, MAX_ATTEMPTS, resendMessage, sendPendingMessages } from "./messages";
 import { CANCEL_BUTTON, CONFIRM_BUTTON } from "./templates";
 
 /**
@@ -85,6 +85,45 @@ describe("sending", () => {
     const sent = await sentTo(digits(o.phone));
     expect(sent).toHaveLength(1);
     expect(sent[0].template.components[0].parameters.map((p) => p.text)).toEqual(["Hina", `ZV-${o.number}`, expect.stringContaining("Piece"), "Rs 2,100", "Karachi"]);
+  });
+
+  describe("when WhatsApp fails", () => {
+    /** Real sending, with Meta's answers in this order. */
+    function meta(...answers: Response[]) {
+      vi.stubEnv("WHATSAPP_OUTBOX_DIR", "");
+      vi.stubEnv("WHATSAPP_TOKEN", "test");
+      vi.stubEnv("WHATSAPP_PHONE_NUMBER_ID", "1");
+      const calls = vi.fn(async () => answers.shift() ?? new Response("{}", { status: 503 }));
+      vi.stubGlobal("fetch", calls);
+      return calls;
+    }
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    });
+
+    it("tries again within seconds, so the customer does not wait for the cron job", async () => {
+      const o = await order();
+      const calls = meta(new Response("{}", { status: 503 }), Response.json({ messages: [{ id: `wamid.${run}-retry` }] }));
+      expect(await deliverSoon(o.id, "CONFIRM", [1, 1])).toBe("SENT");
+      expect(calls).toHaveBeenCalledTimes(2);
+      expect(await message(o.id, "CONFIRM")).toMatchObject({ status: "SENT", attempts: 2, error: null });
+    });
+
+    it("leaves the last try for the cron job in a longer outage", async () => {
+      const o = await order();
+      const calls = meta();
+      expect(await deliverSoon(o.id, "CONFIRM", [1, 1])).toBe("FAILED");
+      expect(calls).toHaveBeenCalledTimes(3);
+      expect((await message(o.id, "CONFIRM")).attempts).toBe(MAX_ATTEMPTS - 1);
+    });
+
+    it("does not repeat a failure that cannot pass", async () => {
+      const o = await order();
+      const calls = meta(Response.json({ error: { code: 131026, message: "Not on WhatsApp" } }, { status: 400 }));
+      expect(await deliverSoon(o.id, "CONFIRM", [1, 1])).toBe("FAILED");
+      expect(calls).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("sends from two places at once only once", async () => {

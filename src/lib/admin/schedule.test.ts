@@ -24,7 +24,14 @@ describe("scheduled publishing times", () => {
     const now = new Date("2026-12-13T10:00:00Z");
     expect(scheduleError(null, now)).toMatch(/Choose the date/);
     expect(scheduleError(new Date("2026-12-13T10:03:00Z"), now)).toMatch(/5 minutes/);
-    expect(scheduleError(new Date("2026-12-13T10:06:00Z"), now)).toBeNull();
+    expect(scheduleError(new Date("2026-12-13T10:30:00Z"), now)).toBeNull();
     expect(scheduleError(new Date("2027-12-14T10:00:00Z"), now)).toMatch(/within the next year/);
+  });
+
+  it("offers only the times the scheduler runs, so a piece is never late", () => {
+    const now = new Date("2026-12-13T10:00:00Z");
+    expect(scheduleError(parsePkDateTime("2026-12-20T18:00"), now)).toBeNull();
+    expect(scheduleError(parsePkDateTime("2026-12-20T18:30"), now)).toBeNull();
+    expect(scheduleError(parsePkDateTime("2026-12-20T18:10"), now)).toMatch(/hour or half hour/);
   });
 });
