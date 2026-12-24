@@ -49,8 +49,9 @@ const SENT_FOR_MS = 36 * 3_600_000;
 
 /**
  * Emails today's summary to every active Owner who has finished 2FA setup, one message each (no
- * Owner sees another's address). Each Owner is claimed for the day, so a retried run reaches only
- * the Owners who were missed (SMTP has no idempotency key to rely on).
+ * Owner sees another's address). Each Owner is claimed for the day, so a later run reaches only
+ * the Owners who were missed (SMTP has no idempotency key to rely on). One still being sent by another
+ * run counts as failed: that run may have died, and the job runs again half an hour later.
  */
 export async function sendDailySummary(now = new Date()) {
   const owners = await db.staffUser.findMany({ where: { role: "OWNER", isActive: true, twoFactorEnabled: true }, select: { id: true, email: true } });
@@ -64,7 +65,7 @@ export async function sendDailySummary(now = new Date()) {
     results.push(await sendOnce("summary:email", `${data.day}:${owner.id}`, SENT_FOR_MS, () => sendEmail({ to: owner.email, ...email, idempotencyKey: `daily-summary/${data.day}/${owner.id}` })));
   }
   const tally = (r: (typeof results)[number]) => results.filter((x) => x === r).length;
-  return { recipients: owners.length, sent: tally("sent"), skipped: tally("skipped") + tally("already"), failed: tally("failed"), whatsapp };
+  return { recipients: owners.length, sent: tally("sent"), skipped: tally("skipped") + tally("already"), failed: tally("failed") + tally("busy"), whatsapp };
 }
 
 /**
@@ -86,7 +87,7 @@ async function sendSummaryOnWhatsApp(data: DailySummary, phones: string[]) {
       console.error("Daily summary on WhatsApp failed", result.error);
       return "failed";
     });
-    tally[outcome === "already" ? "skipped" : outcome]++;
+    tally[outcome === "already" ? "skipped" : outcome === "busy" ? "failed" : outcome]++;
   }
   return tally;
 }

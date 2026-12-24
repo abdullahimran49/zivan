@@ -14,7 +14,7 @@ developer added as an admin.
 | Scheduled jobs (8) | Cloudflare Worker `zivan-scheduler`, times in `scripts/scheduler/schedule.json` | The Worker's log; Sentry cron monitors (its free plan includes one) |
 | Nightly database backup | GitHub Actions, `.github/workflows/backup.yml` | Sentry monitor `database-backup`; GitHub emails on failure |
 | Monthly restore test | GitHub Actions, `.github/workflows/restore-test.yml` | Sentry monitor `backup-restore-test` |
-| Emails | Resend | Daily summary arrives at 9 pm |
+| Emails | Resend | Daily summary arrives at 9 pm (9:30 if the first run failed) |
 | WhatsApp messages | Meta WhatsApp Cloud API, retried every 30 minutes | Orders list shows unsent messages |
 
 The scheduled jobs are all safe to run twice. Each checks the state of what it changes, and the

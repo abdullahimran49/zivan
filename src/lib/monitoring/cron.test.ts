@@ -10,6 +10,7 @@ describe("scheduled jobs", () => {
 
   it("frequent jobs alert after two misses, daily jobs after one", () => {
     expect(monitorConfig("*/5 * * * *")).toMatchObject({ failureIssueThreshold: 2, checkinMargin: 5, timezone: "UTC" });
+    expect(monitorConfig("*/30 16 * * *")).toMatchObject({ failureIssueThreshold: 1, checkinMargin: 15 });
     expect(monitorConfig("0 16 * * *")).toMatchObject({ failureIssueThreshold: 1, checkinMargin: 15 });
   });
 

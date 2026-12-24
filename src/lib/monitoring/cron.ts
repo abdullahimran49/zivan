@@ -11,7 +11,8 @@ export const CRON_SCHEDULES: Record<string, string> = schedule;
  * that run every few minutes alert after two misses in a row, so one slow run does not page anyone.
  */
 export function monitorConfig(schedule: string) {
-  const frequent = schedule.startsWith("*/");
+  // Every hour of the day, not only within one (a daily job that runs twice, "*/30 16 * * *").
+  const frequent = /^\*\/\d+ \* /.test(schedule);
   return {
     schedule: { type: "crontab" as const, value: schedule },
     timezone: "UTC",

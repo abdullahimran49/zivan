@@ -49,6 +49,41 @@ describe("daily summary by email", () => {
   });
 });
 
+describe("daily summary after a run that died", () => {
+  it("the later run sends what the dead one had claimed, and nobody gets it twice", async () => {
+    vi.stubEnv("SUMMARY_WHATSAPP_TO", "");
+    const tag = Math.random().toString(36).slice(2, 8);
+    const emails = [`summary-c-${tag}@zivan.test`, `summary-d-${tag}@zivan.test`];
+    for (const email of emails) await db.staffUser.create({ data: { email, name: "Summary Owner", role: "OWNER", twoFactorEnabled: true } });
+    try {
+      const owner = await db.staffUser.findUniqueOrThrow({ where: { email: emails[1] } });
+      const delivered: string[] = [];
+      let dies = true;
+      vi.mocked(sendEmail).mockImplementation(async (mail: Email) => {
+        if (mail.to === emails[1] && dies) return new Promise<never>(() => {}); // the server stops here
+        delivered.push(mail.to);
+        return "sent";
+      });
+      const claim = { key: `summary:email:2021-05-04:${owner.id}` };
+      void sendDailySummary(now);
+      await vi.waitFor(async () => expect(await db.rateLimit.count({ where: claim })).toBe(1));
+      dies = false;
+
+      // The scheduler's second try, straight away: not a silent success.
+      expect((await sendDailySummary(now)).failed).toBe(1);
+      // Half an hour later the claim has ended.
+      await db.rateLimit.update({ where: claim, data: { expiresAt: new Date(Date.now() - 1000) } });
+      const later = new Date(now.getTime() + 30 * 60_000);
+      expect((await sendDailySummary(later)).failed).toBe(0);
+      expect((await sendDailySummary(later)).sent).toBe(0);
+      expect(delivered.filter((to) => emails.includes(to)).sort()).toEqual(emails);
+    } finally {
+      vi.mocked(sendEmail).mockReset().mockResolvedValue("skipped");
+      await db.staffUser.deleteMany({ where: { email: { in: emails } } });
+    }
+  });
+});
+
 describe("daily summary on WhatsApp", () => {
   it("sends the daily_summary template once a day to each Owner number, and never twice", async () => {
     const a = phone();

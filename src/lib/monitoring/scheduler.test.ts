@@ -13,6 +13,9 @@ describe("scheduler: what is due", () => {
     expect(dueJobs(at("16:00"))).toEqual([...HALF_HOURLY, "orders", "daily-summary"]);
     expect(dueJobs(at("04:00"))).toEqual([...HALF_HOURLY, "orders", "check-limits"]);
     expect(dueJobs(at("09:05"))).toEqual([]);
+    // The daily messages run again half an hour later, for a run that died mid-send.
+    expect(dueJobs(at("16:30"))).toEqual([...HALF_HOURLY, "daily-summary"]);
+    expect(dueJobs(at("04:30"))).toEqual([...HALF_HOURLY, "check-limits"]);
     expect(dueJobs(at("22:30"))).toEqual([...HALF_HOURLY, "prune-events"]);
   });
 

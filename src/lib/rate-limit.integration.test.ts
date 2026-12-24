@@ -31,13 +31,35 @@ describe("sending once", () => {
   });
 
   it("sends once when several runs ask at the same moment", async () => {
+    // The send finishes only once the other four have their answer, however slow the database is.
+    let answered = 0;
+    let finish = () => {};
+    const others = new Promise<void>((resolve) => (finish = resolve));
     const send = vi.fn(async () => {
-      await new Promise((r) => setTimeout(r, 50));
+      await others;
       return "sent" as const;
     });
-    const results = await Promise.all(Array.from({ length: 5 }, () => sendOnce(bucket, "race", DAY, send)));
+    const results = await Promise.all(
+      Array.from({ length: 5 }, async () => {
+        const result = await sendOnce(bucket, "race", DAY, send);
+        if (++answered === 4) finish();
+        return result;
+      }),
+    );
     expect(send).toHaveBeenCalledTimes(1);
-    expect(results.filter((r) => r === "sent")).toHaveLength(1);
+    // "busy", not "already": at that moment nobody knows whether it will be sent.
+    expect(results.sort()).toEqual(["busy", "busy", "busy", "busy", "sent"]);
+    expect(await sendOnce(bucket, "race", DAY, send)).toBe("already");
+  });
+
+  it("sends what a run that died had claimed, once its claim has ended", async () => {
+    const id = `${bucket}:dead`;
+    void sendOnce(bucket, "dead", DAY, () => new Promise<never>(() => {})); // never finishes
+    await vi.waitFor(async () => expect(await db.rateLimit.count({ where: { key: id } })).toBe(1));
+    expect(await sendOnce(bucket, "dead", DAY, async () => "sent")).toBe("busy");
+    await db.rateLimit.update({ where: { key: id }, data: { expiresAt: new Date(Date.now() - 1000) } }); // ten minutes later
+    expect(await sendOnce(bucket, "dead", DAY, async () => "sent")).toBe("sent");
+    expect(await sendOnce(bucket, "dead", DAY, async () => "sent")).toBe("already");
   });
 });
 

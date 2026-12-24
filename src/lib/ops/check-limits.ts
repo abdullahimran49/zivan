@@ -54,7 +54,7 @@ export async function checkLimits(now = new Date()) {
   const warnings = limitWarnings(readings, neon?.period ?? null, now);
 
   const to = process.env.LIMITS_ALERT_EMAIL;
-  let email: "sent" | "skipped" | "failed" | "already" | "none" = "none";
+  let email: "sent" | "skipped" | "failed" | "already" | "busy" | "none" = "none";
   if (warnings.length > 0) {
     // Also in the logs, for a site with no alert address.
     console.warn(`limits: ${warnings.map((w) => w.text).join(" | ")}`);

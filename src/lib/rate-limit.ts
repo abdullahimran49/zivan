@@ -34,21 +34,27 @@ export async function takeLimits(...checks: [bucket: string, key: string, limit:
 
 /** Longer than any single send takes. A run that dies in the middle of one can be repeated after this. */
 const SENDING_MS = 10 * 60_000;
+/** Marks a claim whose send worked. Far above any count of hits, which only add to it. */
+const SENT = 1_000_000;
 
 /**
  * Sends something at most once per `keepMs`, however often and from however many runs it is asked.
  * The key is claimed first, so two runs at once never both send; it is kept only when the send
- * worked, so one that failed (or was skipped) can be tried again straight away. "already": sent
- * before, or being sent right now. Keys must never hold personal data (see takeLimit).
+ * worked, so one that failed (or was skipped) can be tried again straight away. "already": it was
+ * sent before. "busy": another run claimed it and has not finished, or died before it could; treat it
+ * as not sent, and ask again after SENDING_MS. Keys must never hold personal data (see takeLimit).
  */
 export async function sendOnce(bucket: string, key: string, keepMs: number, send: () => Promise<"sent" | "skipped" | "failed">) {
-  if (!(await takeLimit(bucket, key, { limit: 1, windowMs: SENDING_MS }))) return "already" as const;
   const id = rowId(bucket, key);
+  if (!(await takeLimit(bucket, key, { limit: 1, windowMs: SENDING_MS }))) {
+    const row = await db.rateLimit.findUnique({ where: { key: id }, select: { count: true } });
+    return row && row.count >= SENT ? ("already" as const) : ("busy" as const);
+  }
   let result: "sent" | "skipped" | "failed" = "failed";
   try {
     result = await send();
   } finally {
-    if (result === "sent") await db.rateLimit.updateMany({ where: { key: id }, data: { expiresAt: new Date(Date.now() + keepMs) } });
+    if (result === "sent") await db.rateLimit.updateMany({ where: { key: id }, data: { count: SENT, expiresAt: new Date(Date.now() + keepMs) } });
     else await db.rateLimit.deleteMany({ where: { key: id } });
   }
   return result;
