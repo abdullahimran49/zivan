@@ -1,4 +1,5 @@
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 import { E2E_WHATSAPP_SECRET, E2E_WHATSAPP_VERIFY_TOKEN } from "./e2e/whatsapp-keys";
@@ -9,16 +10,29 @@ const PORT = Number(process.env.E2E_PORT) || 3100;
 /** A private (10.x) address that changes every time the config loads. */
 const testAddress = () => `10.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}.${1 + Math.floor(Math.random() * 254)}`;
 
+// The shop's number (made up), so the WhatsApp buttons show. The shopping assistant answers from a
+// fixed script, so its tests need no model or key.
+const pageEnv = { CONTACT_WHATSAPP: "0300 0000000", ASSISTANT_PROVIDER: "script" };
+
+/** The settings that end up in prerendered pages, as a hash (never the values). */
+const buildKey = (() => {
+  const env: Record<string, string | undefined> = { ...process.env, ...pageEnv };
+  const shapes = /^(NEXT_PUBLIC_|CONTACT_|ASSISTANT_|VERCEL|SITE_NOINDEX$|DATABASE_URL$)/;
+  const values = Object.keys(env).filter((name) => shapes.test(name)).sort().map((name) => [name, env[name]]);
+  return createHash("sha256").update(JSON.stringify(values)).digest("hex");
+})();
+
 /**
  * Whether the production build in .next is newer than everything it is built from, so a local
  * re-run that only changed tests can skip the 2-3 minute build. Any change to the site's code,
- * styles, public files, schema, config, packages or env files means a fresh build, and
- * E2E_REBUILD=1 forces one. CI always builds in its own step.
+ * styles, public files, schema, config, packages or env files means a fresh build, and so does one made
+ * with other settings (or by hand): prerendered pages would not match the server. E2E_REBUILD=1 forces one. CI always builds in its own step.
  */
 function buildIsCurrent(): boolean {
   if (process.env.E2E_REBUILD === "1") return false;
   const buildId = ".next/BUILD_ID";
-  if (!existsSync(buildId)) return false;
+  const stamp = ".next/e2e-build-key"; // written after the build by e2e/stamp-build.mjs
+  if (!existsSync(buildId) || !existsSync(stamp) || readFileSync(stamp, "utf8") !== buildKey || statSync(stamp).mtimeMs < statSync(buildId).mtimeMs) return false;
   const builtAt = statSync(buildId).mtimeMs;
   const newer = (path: string): boolean => {
     if (!existsSync(path)) return false;
@@ -30,7 +44,7 @@ function buildIsCurrent(): boolean {
   return !inputs.some(newer);
 }
 
-const localServer = buildIsCurrent() ? `npm run start -- -p ${PORT}` : `npm run build && npm run start -- -p ${PORT}`;
+const localServer = buildIsCurrent() ? `npm run start -- -p ${PORT}` : `npm run build && node e2e/stamp-build.mjs && npm run start -- -p ${PORT}`;
 if (!process.env.CI && process.env.TEST_WORKER_INDEX === undefined) console.log(localServer.startsWith("npm run build") ? "[e2e] Building the site first." : "[e2e] The build is current: skipping it (E2E_REBUILD=1 to force).");
 
 /**
@@ -79,10 +93,8 @@ export default defineConfig({
       WHATSAPP_OUTBOX_DIR: ".e2e-whatsapp",
       WHATSAPP_APP_SECRET: E2E_WHATSAPP_SECRET,
       WHATSAPP_VERIFY_TOKEN: E2E_WHATSAPP_VERIFY_TOKEN,
-      // The shop's number (made up), so the WhatsApp buttons show.
-      CONTACT_WHATSAPP: "0300 0000000",
-      // The shopping assistant answers from a fixed script, so its tests need no model or key.
-      ASSISTANT_PROVIDER: "script",
+      ...pageEnv,
+      E2E_BUILD_KEY: buildKey,
     },
   },
 });

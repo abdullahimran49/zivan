@@ -123,6 +123,23 @@ describe("daily summary on WhatsApp", () => {
     vi.stubEnv("WHATSAPP_PHONE_NUMBER_ID", "");
   });
 
+  it("without ORDER_LINK_SECRET, stores no part of a number and tells two alike numbers apart", async () => {
+    const day = new Date("2021-05-06T16:00:00Z");
+    const stored = { key: { startsWith: "summary:whatsapp:2021-05-06:" } };
+    const secret = process.env.ORDER_LINK_SECRET;
+    vi.stubEnv("ORDER_LINK_SECRET", "");
+    vi.stubEnv("SUMMARY_WHATSAPP_TO", "0300 1117788, 0301 2227788"); // the same last four digits
+    try {
+      expect((await sendDailySummary(day)).whatsapp).toMatchObject({ sent: 2, skipped: 0 });
+      const keys = (await db.rateLimit.findMany({ where: stored })).map((r) => r.key);
+      expect(keys).toHaveLength(2);
+      expect(keys.join()).not.toContain("7788");
+    } finally {
+      vi.stubEnv("ORDER_LINK_SECRET", secret ?? "");
+      await db.rateLimit.deleteMany({ where: stored });
+    }
+  });
+
   it("sends nothing on WhatsApp without numbers", async () => {
     vi.stubEnv("SUMMARY_WHATSAPP_TO", "");
     expect((await sendDailySummary(now)).whatsapp).toMatchObject({ recipients: 0, sent: 0 });

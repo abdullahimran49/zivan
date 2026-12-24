@@ -15,8 +15,8 @@
     "staff:owner": "tsx scripts/staff-owner.ts",
     "assistant:eval": "tsx scripts/assistant-eval.ts",
     "postinstall": "prisma generate",
-    "scheduler:deploy": "npx --yes wrangler@4 deploy --config scripts/scheduler/wrangler.jsonc",
-    "scheduler:secret": "npx --yes wrangler@4 secret put CRON_SECRET --config scripts/scheduler/wrangler.jsonc"
+    "scheduler:deploy": "npx --yes wrangler@4.177.0 deploy --config scripts/scheduler/wrangler.jsonc",
+    "scheduler:secret": "npx --yes wrangler@4.177.0 secret put CRON_SECRET --config scripts/scheduler/wrangler.jsonc"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1190.0",

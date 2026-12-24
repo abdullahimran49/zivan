@@ -1,8 +1,9 @@
 # Deploying ZIVAN
 
 How to put the shop on Vercel, first as a demo for the client (sample pieces, no client accounts
-yet), then for launch. Day-to-day operations and the one-time setup of Sentry, backups and the
-uptime monitor are in `docs/runbook.md`.
+yet), then for launch. The ordered launch checklist, in plain words, is
+`docs/go-live.md`. Day-to-day operations and the one-time setup of Sentry, backups and the uptime
+monitor are in `docs/runbook.md`.
 
 ## Demo deployment
 
@@ -19,7 +20,8 @@ uptime monitor are in `docs/runbook.md`.
 ### 2. Database
 
 1. In the project, open Storage, add **Neon** from the Marketplace and connect it to Production
-   and Preview. Turn on preview branches.
+   and Preview. For the real shop, use a separate Neon project connected to Production only
+   (see "Staying on the free plans").
 2. The integration sets `DATABASE_URL` (pooled, used by the site) and `DATABASE_URL_UNPOOLED`
    (direct, used by `prisma migrate deploy` at build time). Both are needed, and nothing else
    has to be set for the database.
@@ -127,10 +129,14 @@ scheduled job runs. In the Cloudflare account that holds the photo buckets:
 
 1. Add the client's domain in Vercel and set `NEXT_PUBLIC_SITE_URL` to it (for example `https://zivan.pk`).
    Set `SITE_URL` in `scripts/scheduler/wrangler.jsonc` to the same address and deploy the scheduler again.
+   **Do this before renaming or deleting a Vercel project the scheduler still points at:** `*.vercel.app`
+   names can be taken by anyone, and whoever answers there receives `CRON_SECRET`. If it was done in the
+   wrong order, change `CRON_SECRET` on Vercel (and redeploy) and in the scheduler.
 2. Remove `SITE_NOINDEX`, then redeploy.
 3. Do the one-time setup in `docs/runbook.md`: Sentry, backups, uptime monitor, R2 buckets and CORS.
-4. Add the client's keys: R2, Resend, the WhatsApp Cloud API with approved templates
-   (`docs/whatsapp-templates.md`), and `SUMMARY_WHATSAPP_TO`.
+4. Add the client's keys: R2 and Resend, and the shop's WhatsApp number at `/admin/settings` (the chat
+   button needs no API). Optional, later: the WhatsApp Cloud API with approved templates
+   (`docs/whatsapp-templates.md`) and `SUMMARY_WHATSAPP_TO`.
 5. Do not run the seed on the production database. Delete the sample pieces from the dashboard, or
-   start production on a fresh Neon branch before the client adds real pieces.
+   start production on its own new Neon project before the client adds real pieces.
 6. Test on a real iPhone and a low-end Android phone.
