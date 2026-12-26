@@ -8,6 +8,7 @@ import { can } from "@/lib/staff/roles";
 import type { Staff } from "@/lib/staff/session";
 import { canBulk, endMarkdownVariant, markdownVariant, parseQuickEdit, type BulkOutcome, type BulkRequest } from "./bulk-edit";
 import { addPiecesIn, CollectionError } from "./collections";
+import { clampPage } from "./paging";
 import { scheduleError } from "./schedule";
 import { MAX_STOCK, nextSku, skuPrefix, slugify, type ProductInput } from "./product-input";
 
@@ -82,6 +83,9 @@ export function skuClash(error: unknown) {
  */
 export async function writeProduct(tx: Prisma.TransactionClient, staff: Staff, productId: string | null, input: ProductInput, intent: Intent, updatedAtWas: string | null, publishAt: Date | null = null) {
   const seeCost = can(staff.role, "catalog.cost");
+  // Locked first: two saves at once would both pass the check below, and an Uploader's save could put back
+  // to draft a piece that went live a moment before.
+  if (productId) await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${productId} FOR UPDATE`;
   const before = productId ? await tx.product.findUnique({ where: { id: productId }, include: snapshotInclude }) : null;
   if (productId && !before) throw new ProductSaveError("This piece no longer exists.");
   if (before && updatedAtWas && before.updatedAt.toISOString() !== updatedAtWas) {
@@ -216,22 +220,20 @@ export async function listProducts(filter: AdminProductFilter) {
     ...(filter.stock === "low" ? { variants: { some: { stock: { lte: LOW_STOCK } } } } : filter.stock === "out" ? { variants: { every: { stock: 0 } } } : {}),
     ...(q ? { OR: [{ name: { contains: q, mode: "insensitive" } }, { variants: { some: { sku: { contains: q, mode: "insensitive" } } } }] } : {}),
   };
-  const page = Math.max(1, Math.min(filter.page ?? 1, 1000));
-  const [total, rows] = await Promise.all([
-    db.product.count({ where }),
-    db.product.findMany({
-      where,
-      orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
-      skip: (page - 1) * PAGE_SIZE,
-      take: PAGE_SIZE,
-      include: {
-        category: { select: { name: true } },
-        variants: { select: { id: true, sku: true, size: true, colour: true, stock: true, reserved: true, priceMinor: true, compareAtMinor: true }, orderBy: { sortOrder: "asc" } },
-        media: { select: { key: true, alt: true }, orderBy: { sortOrder: "asc" }, take: 1 },
-      },
-    }),
-  ]);
-  return { total, page, pages: Math.max(1, Math.ceil(total / PAGE_SIZE)), rows };
+  const total = await db.product.count({ where });
+  const { page, pages } = clampPage(filter.page ?? 1, total, PAGE_SIZE);
+  const rows = await db.product.findMany({
+    where,
+    orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+    skip: (page - 1) * PAGE_SIZE,
+    take: PAGE_SIZE,
+    include: {
+      category: { select: { name: true } },
+      variants: { select: { id: true, sku: true, size: true, colour: true, stock: true, reserved: true, priceMinor: true, compareAtMinor: true }, orderBy: { sortOrder: "asc" } },
+      media: { select: { key: true, alt: true }, orderBy: { sortOrder: "asc" }, take: 1 },
+    },
+  });
+  return { total, page, pages, rows };
 }
 
 export function getProductForEdit(id: string) {

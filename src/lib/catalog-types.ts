@@ -3,6 +3,7 @@
  * queries live in `catalog.ts` (server only).
  */
 import { rupees } from "./money";
+import type { OptionName } from "./options";
 
 export type Line = "silver" | "fashion";
 
@@ -21,16 +22,21 @@ export type CatalogProduct = {
   /** Category slug, e.g. "rings". */
   category: string;
   material: string;
+  /** What the piece costs; the cheapest option that can be bought when `priceFrom` is set. */
   priceMinor: number;
   compareAtMinor?: number;
+  /** Set when options cost different amounts: the price shown is where they start ("From Rs …"). */
+  priceFrom?: true;
   badge?: Badge;
   shape: JewelShape;
   /** Units available to buy now (stock minus checkout holds), across all variants. 0 means sold out. */
   stock: number;
   /** Purchasable variants in display order. A piece with one size has one variant with no label. */
-  variants: { id: string; sku: string; label: string | null; stock: number }[];
-  /** Ring sizes or lengths with their stock, when the piece comes in more than one. */
-  sizes?: { label: string; stock: number }[];
+  variants: { id: string; sku: string; label: string | null; stock: number; priceMinor?: number }[];
+  /** What a shopper chooses between, when the piece comes in more than one (src/lib/options.ts). `id` is the variant's. */
+  sizes?: { id: string; label: string; full: string; stock: number; priceMinor: number }[];
+  /** What that choice is called: "Ring size", "Colour"… */
+  optionName?: OptionName;
   /** Silver weight in milligrams, shown on Silver pieces. */
   weightMg?: number;
   description: string;

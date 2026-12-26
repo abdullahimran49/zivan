@@ -12,7 +12,7 @@ import { productHref, type CatalogProduct } from "@/lib/catalog-types";
 import { formatPKR } from "@/lib/money";
 
 type Props = {
-  product: Pick<CatalogProduct, "id" | "slug" | "name" | "line" | "category" | "shape" | "priceMinor" | "stock" | "sizes" | "variants" | "photos">;
+  product: Pick<CatalogProduct, "id" | "slug" | "name" | "line" | "category" | "shape" | "priceMinor" | "stock" | "sizes" | "optionName" | "priceFrom" | "variants" | "photos">;
   /**
    * WhatsApp chat links to the shop with this piece's name and address typed in: to order it, and
    * (when sold out) to ask for it back. Null until the shop's number is saved.
@@ -28,6 +28,7 @@ type Props = {
 export function PurchasePanel({ product, whatsapp }: Props) {
   const router = useRouter();
   const { name, priceMinor, stock, sizes } = product;
+  // The option chosen, by its variant's id.
   const [size, setSize] = useState<string | null>(null);
   const [error, setError] = useState(false);
   const [status, setStatus] = useState("");
@@ -35,7 +36,11 @@ export function PurchasePanel({ product, whatsapp }: Props) {
   const mainButton = useRef<HTMLButtonElement>(null);
 
   const soldOut = stock === 0;
-  const chosen = sizes?.find((s) => s.label === size);
+  const chosen = sizes?.find((s) => s.id === size);
+  const choice = product.optionName ?? "Size";
+  const price = chosen?.priceMinor ?? priceMinor;
+  // Until a size is chosen, options at different prices show where they start.
+  const from = Boolean(product.priceFrom) && !chosen;
   const left = chosen ? chosen.stock : stock;
 
   useEffect(() => {
@@ -70,7 +75,7 @@ export function PurchasePanel({ product, whatsapp }: Props) {
       return null;
     }
     setError(false);
-    const variant = sizes ? product.variants.find((v) => v.label === size) : product.variants.find((v) => v.stock > 0);
+    const variant = sizes ? product.variants.find((v) => v.id === size) : product.variants.find((v) => v.stock > 0);
     if (!variant) return null;
 
     let added = false;
@@ -92,8 +97,8 @@ export function PurchasePanel({ product, whatsapp }: Props) {
             href: productHref(product),
             line: product.line,
             shape: product.shape,
-            variantLabel: sizes && variant.label ? `Size ${variant.label}` : null,
-            priceMinor,
+            variantLabel: chosen?.full ?? null,
+            priceMinor: variant.priceMinor ?? priceMinor,
             photo: product.photos?.[0]?.key,
           },
         },
@@ -115,7 +120,7 @@ export function PurchasePanel({ product, whatsapp }: Props) {
   const add = () => {
     // Added: the slide-out bag opens with the piece at its top (and says so, once). Otherwise the
     // status line below says why nothing changed.
-    if (putInBag() === "added") openBagDrawer(`${name}${size ? `, size ${size},` : ""}`);
+    if (putInBag() === "added") openBagDrawer(`${name}${chosen ? `, ${chosen.full.toLowerCase()},` : ""}`);
   };
 
   /** Into the bag (unless it is already there) and straight to checkout, with the rest of the bag. */
@@ -127,18 +132,18 @@ export function PurchasePanel({ product, whatsapp }: Props) {
     <div className="mt-8 space-y-6">
       {sizes && (
         <fieldset aria-describedby={error ? "size-error" : undefined} className="relative">
-          <legend className="label mb-3 text-ink">Ring size{size && <span className="text-stone">: {size}</span>}</legend>
-          <Link href="/size-guide" className="absolute right-0 top-0 text-xs text-stone underline underline-offset-4 hover:text-ink">Size guide</Link>
+          <legend className="label mb-3 text-ink">{choice}{chosen && <span className="text-stone">: {chosen.label}</span>}</legend>
+          {choice !== "Colour" && <Link href="/size-guide" className="absolute right-0 top-0 text-xs text-stone underline underline-offset-4 hover:text-ink">Size guide</Link>}
           <div id="size-options" tabIndex={-1} className="flex flex-wrap gap-2 focus:outline-none">
             {sizes.map((s) => {
               const out = s.stock === 0;
               return (
                 <label
-                  key={s.label}
+                  key={s.id}
                   className={`relative flex h-12 min-w-12 items-center justify-center border px-3 text-sm transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink ${
                     out
                       ? "cursor-not-allowed border-line text-stone line-through"
-                      : size === s.label
+                      : size === s.id
                         ? "cursor-pointer border-ink bg-ink text-paper"
                         : "cursor-pointer border-line text-ink hover:border-ink"
                   }`}
@@ -146,12 +151,12 @@ export function PurchasePanel({ product, whatsapp }: Props) {
                   <input
                     type="radio"
                     name="ring-size"
-                    value={s.label}
+                    value={s.id}
                     disabled={out}
-                    checked={size === s.label}
+                    checked={size === s.id}
                     aria-label={out ? `${s.label}, sold out` : s.label}
                     onChange={() => {
-                      setSize(s.label);
+                      setSize(s.id);
                       setError(false);
                     }}
                     className="sr-only"
@@ -162,13 +167,19 @@ export function PurchasePanel({ product, whatsapp }: Props) {
             })}
           </div>
           {error && (
-            <p id="size-error" className="mt-3 text-sm text-alert">Choose a ring size to continue.</p>
+            <p id="size-error" className="mt-3 text-sm text-alert">Choose a {choice.toLowerCase()} to continue.</p>
           )}
         </fieldset>
       )}
 
       {!soldOut && left > 0 && left <= 3 && (
-        <p className="text-sm text-alert">Only {left} left{chosen ? ` in size ${chosen.label}` : ""}</p>
+        <p className="text-sm text-alert">Only {left} left{chosen ? ` in ${chosen.full.toLowerCase()}` : ""}</p>
+      )}
+
+      {product.priceFrom && (
+        <p role="status" className="text-sm text-ink">
+          {chosen ? `${chosen.full}: ${formatPKR(chosen.priceMinor)}` : `The price depends on the ${choice.toLowerCase()} you choose.`}
+        </p>
       )}
 
       <div className="flex gap-3">
@@ -233,7 +244,7 @@ export function PurchasePanel({ product, whatsapp }: Props) {
           <div className="flex items-center gap-4">
             <div className="min-w-0 flex-1">
               <p className="truncate font-display text-base text-ink">{name}</p>
-              <p className="text-xs text-stone">{formatPKR(priceMinor)}</p>
+              <p className="text-xs text-stone">{from && "From "}{formatPKR(price)}</p>
             </div>
             <button type="button" onClick={add} tabIndex={showBar ? 0 : -1} className="label min-h-12 bg-ink px-6 text-paper">
               Add to bag

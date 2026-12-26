@@ -248,6 +248,7 @@ export function SearchPanel({ onClose, assistant = false }: { onClose: () => voi
                   </p>
                   <p className="truncate font-display text-lg text-ink">{p.name}</p>
                   <p className="text-sm text-ink">
+                    {p.priceFrom && "From "}
                     {formatPKR(p.priceMinor)}
                     {p.stock === 0 && <span className="ml-2 text-stone">Sold out</span>}
                   </p>

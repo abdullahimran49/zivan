@@ -321,6 +321,7 @@ function Reply({ text }: { text: string }) {
 
 function PieceCard({ card }: { card: AssistantCard }) {
   const sized = card.variants.length > 1;
+  const choice = (card.optionName ?? "Size").toLowerCase();
   const id = useId();
   const [size, setSize] = useState("");
   const [note, setNote] = useState<"added" | "pick" | "max" | null>(null);
@@ -337,7 +338,7 @@ function PieceCard({ card }: { card: AssistantCard }) {
         {
           variantId: variant.id,
           quantity: 1,
-          snapshot: { productId: card.id, name: card.name, href, line: card.line, shape: card.shape, variantLabel: sized && variant.label ? `Size ${variant.label}` : null, priceMinor: card.priceMinor, photo: card.photo?.key },
+          snapshot: { productId: card.id, name: card.name, href, line: card.line, shape: card.shape, variantLabel: sized ? (variant.full ?? (variant.label ? `Size ${variant.label}` : null)) : null, priceMinor: variant.priceMinor ?? card.priceMinor, photo: card.photo?.key },
         },
         variant.stock,
       );
@@ -363,6 +364,7 @@ function PieceCard({ card }: { card: AssistantCard }) {
       </Link>
       <p className="mt-0.5 line-clamp-1 text-xs text-stone">{card.material}</p>
       <p className="mt-1 text-sm text-ink">
+        {card.priceFrom && "From "}
         {formatPKR(card.priceMinor)}
         {card.compareAtMinor && card.compareAtMinor > card.priceMinor && (
           <s className="ml-2 text-stone">
@@ -378,7 +380,7 @@ function PieceCard({ card }: { card: AssistantCard }) {
           {sized && (
             <>
               <label htmlFor={`${id}-size`} className="sr-only">
-                Size for {card.name}
+                {card.optionName ?? "Size"} for {card.name}
               </label>
               <select
                 id={`${id}-size`}
@@ -389,10 +391,11 @@ function PieceCard({ card }: { card: AssistantCard }) {
                 }}
                 className="h-11 w-full border border-line bg-paper px-2 text-sm text-ink focus:border-ink"
               >
-                <option value="">Choose size</option>
+                <option value="">Choose {choice}</option>
                 {card.variants.map((v) => (
                   <option key={v.id} value={v.id} disabled={v.stock === 0}>
                     {v.label}
+                    {card.priceFrom && v.priceMinor ? ` · ${formatPKR(v.priceMinor)}` : ""}
                     {v.stock === 0 ? " (sold out)" : ""}
                   </option>
                 ))}
@@ -411,7 +414,7 @@ function PieceCard({ card }: { card: AssistantCard }) {
                 </Link>
               </>
             )}
-            {note === "pick" && <span className="text-alert">Choose a size first.</span>}
+            {note === "pick" && <span className="text-alert">Choose a {choice} first.</span>}
             {note === "max" && "You have the most we can sell of this in your bag."}
           </p>
         </div>

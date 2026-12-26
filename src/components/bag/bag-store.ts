@@ -13,21 +13,25 @@ const KEY = "zivan-bag";
 const CART_KEY = "zivan-cart-id";
 const CHANGE = "zivan-bag-change";
 
+/** Values storage refused (full, or blocked). They win over storage, which may still hold the old ones. */
 const memory = new Map<string, string>();
 
 function getItem(key: string): string | null {
+  const kept = memory.get(key);
+  if (kept !== undefined) return kept;
   try {
     return window.localStorage.getItem(key);
   } catch {
-    return memory.get(key) ?? null;
+    return null;
   }
 }
 
 function setItem(key: string, value: string) {
   try {
     window.localStorage.setItem(key, value);
+    memory.delete(key);
   } catch {
-    memory.set(key, value); // blocked or full
+    memory.set(key, value);
   }
 }
 

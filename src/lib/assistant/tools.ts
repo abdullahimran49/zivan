@@ -119,9 +119,11 @@ export function toCard(p: CatalogProduct): AssistantCard {
     material: materialLine(p.facets) || p.material,
     priceMinor: p.priceMinor,
     compareAtMinor: p.compareAtMinor,
+    priceFrom: p.priceFrom,
     stock: p.stock,
     photo: photo ? { key: photo.key, alt: photo.alt } : undefined,
-    variants: p.variants.map((v) => ({ id: v.id, label: v.label, stock: v.stock })),
+    variants: p.sizes ?? p.variants.map(({ id, label, stock, priceMinor }) => ({ id, label, stock, priceMinor })),
+    optionName: p.optionName === "Ring size" ? "Size" : p.optionName,
   };
 }
 
@@ -134,11 +136,11 @@ function brief(p: CatalogProduct) {
     name: p.name,
     line: lines[p.line].name,
     category: p.category,
-    price: formatPKR(p.priceMinor),
+    price: `${p.priceFrom ? "from " : ""}${formatPKR(p.priceMinor)}`,
     ...(p.compareAtMinor ? { was: formatPKR(p.compareAtMinor) } : {}),
     stock: stockText(p.stock),
     material: materialLine(p.facets) || p.material,
-    ...(p.sizes ? { sizes: p.sizes.map((s) => (s.stock > 0 ? s.label : `${s.label} (sold out)`)) } : {}),
+    ...(p.sizes ? { [p.optionName === "Colour" ? "colours" : "sizes"]: p.sizes.map((s) => `${s.label}${p.priceFrom ? `, ${formatPKR(s.priceMinor)}` : ""}${s.stock > 0 ? "" : " (sold out)"}`) } : {}),
     link: productHref(p),
   };
 }
@@ -217,11 +219,12 @@ async function delivery(args: Record<string, unknown>): Promise<ToolResult> {
   const settings = await getStoreSettings();
   const d = shopperDelivery(settings.delivery);
   const city = str(args.city, 60);
-  const free = d.freeOverMinor > 0 ? `free on orders of ${formatPKR(d.freeOverMinor)} or more` : "no free-delivery threshold";
+  const free = d.freeOverMinor > 0 ? `free on orders of ${formatPKR(d.freeOverMinor)} or more` : "every order is delivered free";
+  const feeText = (minor: number) => (d.freeOverMinor === 0 ? "free" : formatPKR(minor)); // 0: every order ships free
   const payment = "Cash on delivery: the shopper pays the courier when the parcel arrives.";
-  if (!city) return result({ fee: formatPKR(d.standardFeeMinor), working_days: daysText(d.standardDays), free_delivery: free, payment, note: "Some cities have their own fee and days; ask for the city.", page: "/shipping" });
+  if (!city) return result({ fee: feeText(d.standardFeeMinor), working_days: daysText(d.standardDays), free_delivery: free, payment, note: "Some cities have their own fee and days; ask for the city.", page: "/shipping" });
   // The city's fee before the free-delivery size (not an empty bag's, which is nothing).
-  return result({ city, fee: formatPKR(cityFee(city, d)), working_days: daysText(daysFor(city, d)), free_delivery: free, payment, city_has_own_rate: zoneFor(city, d) !== null, page: "/shipping" });
+  return result({ city, fee: feeText(cityFee(city, d)), working_days: daysText(daysFor(city, d)), free_delivery: free, payment, city_has_own_rate: zoneFor(city, d) !== null, page: "/shipping" });
 }
 
 /** A page's blocks as plain text with live numbers filled in. */

@@ -6,6 +6,8 @@ import { HomeView } from "@/components/home/home-view";
 import { PreviewPublish } from "@/components/admin/preview-publish";
 import { readHomeDraftForPreview } from "@/lib/admin/homepage";
 import { homeRows } from "@/lib/home-content";
+import { getStoreSettings } from "@/lib/settings";
+import { daysRange, daysText } from "@/lib/store-settings";
 import { can } from "@/lib/staff/roles";
 import { getStaff } from "@/lib/staff/session";
 
@@ -50,7 +52,7 @@ async function Preview() {
           </div>
         </div>
       </div>
-      <HomeView content={draft} rows={await homeRows(draft)} />
+      <HomeView content={draft} rows={await homeRows(draft)} deliveryDays={daysText(daysRange((await getStoreSettings()).delivery))} />
     </>
   );
 }

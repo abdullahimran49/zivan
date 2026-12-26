@@ -8,6 +8,7 @@ import { advanceFor, scoreOrder } from "./risk";
 import { getCodRules, getStoreSettings } from "./settings";
 import { discountsFor } from "./discount-offers";
 import { discountedTotals, type ShopperDiscount } from "./discounts";
+import { optionTexts } from "./options";
 import { codAllowed, deliveryFeeFor, type DeliverySettings } from "./store-settings";
 import { queueMessage } from "./whatsapp/queue";
 
@@ -65,11 +66,17 @@ export async function priceLines(lines: LineInput[], cartId?: string, tx: Tx | t
     ? await tx.stockReservation.groupBy({ by: ["variantId"], where: { cartId, expiresAt: { gt: new Date() } }, _sum: { quantity: true } })
     : [];
   const ownHeld = new Map(held.map((h) => [h.variantId, h._sum.quantity ?? 0]));
-  const sizedProducts = new Set(
-    (await tx.variant.groupBy({ by: ["productId"], where: { productId: { in: variants.map((v) => v.productId) }, size: { not: null } }, _count: { _all: true } }))
-      .filter((g) => g._count._all > 1)
-      .map((g) => g.productId),
-  );
+  // What tells an option apart depends on the piece's other options ("Size 8", "Gold").
+  const siblings = await tx.variant.findMany({
+    where: { productId: { in: variants.map((v) => v.productId) } },
+    orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+    select: { id: true, productId: true, size: true, colour: true },
+  });
+  const optionLabels = new Map<string, string | null>();
+  for (const productId of new Set(siblings.map((s) => s.productId))) {
+    const own = siblings.filter((s) => s.productId === productId);
+    optionTexts(own).forEach((text, i) => optionLabels.set(own[i].id, text?.full ?? null));
+  }
 
   return lines.flatMap((l) => {
     const v = variants.find((x) => x.id === l.variantId);
@@ -85,7 +92,7 @@ export async function priceLines(lines: LineInput[], cartId?: string, tx: Tx | t
         line,
         category: v.product.category.slug,
         shape: shapeFor(v.product.category.slug),
-        variantLabel: sizedProducts.has(v.productId) && v.size ? `Size ${v.size}` : null,
+        variantLabel: optionLabels.get(v.id) ?? null,
         priceMinor: v.priceMinor,
         quantity: l.quantity,
         available: Math.max(0, v.stock - v.reserved + (ownHeld.get(v.id) ?? 0)),
