@@ -37,6 +37,7 @@ export function ProductCard({ product }: { product: CatalogProduct }) {
           <p className="text-xs text-stone">{product.material}</p>
           <p className="pt-1 text-sm text-ink">
             {product.compareAtMinor && <span className="sr-only">Sale price </span>}
+            {product.priceFrom && "From "}
             {formatPKR(product.priceMinor)}
             {product.compareAtMinor && (
               <>

@@ -52,6 +52,8 @@ export function CheckoutView({ reminders = false }: { reminders?: boolean }) {
         setSaved(details);
         // The fee follows the city: use the saved one unless a city was already typed.
         if (details?.city) setCity((typed) => typed || details.city);
+        // The reminder box works from these, and filling a box in code does not count as typing in it.
+        if (details) setContact((c) => ({ name: c.name || details.name, phone: c.phone || details.phone }));
       })
       .catch(() => {});
     return () => controller.abort();

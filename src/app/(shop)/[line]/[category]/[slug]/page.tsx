@@ -24,7 +24,7 @@ export async function generateMetadata({ params }: PageProps<"/[line]/[category]
   return {
     // The editor's search title and description when staff set them.
     title: p.seoTitle ?? p.name,
-    description: p.seoDescription ?? `${p.description} ${p.material}. ${formatPKR(p.priceMinor)}, cash on delivery across Pakistan.`,
+    description: p.seoDescription ?? `${p.description} ${p.material}. ${p.priceFrom ? "From " : ""}${formatPKR(p.priceMinor)}, cash on delivery across Pakistan.`,
     alternates: { canonical: productHref(p) },
     ...(p.photos?.length ? { openGraph: { images: p.photos.slice(0, 2).map((ph) => ({ url: photoUrl(ph.key, 1600), alt: ph.alt })) } } : {}),
   };
@@ -94,9 +94,15 @@ function ProductJsonLd({ product }: { product: CatalogProduct }) {
       ? { image: product.photos.slice(0, 4).map((ph) => photoUrl(ph.key, 1600)) }
       : {}),
     offers: {
-      "@type": "Offer",
       priceCurrency: "PKR",
-      price: (product.priceMinor / 100).toFixed(0),
+      ...(product.priceFrom && product.sizes
+        ? {
+            "@type": "AggregateOffer",
+            lowPrice: (product.priceMinor / 100).toFixed(0),
+            highPrice: (Math.max(...product.sizes.map((s) => s.priceMinor)) / 100).toFixed(0),
+            offerCount: product.sizes.length,
+          }
+        : { "@type": "Offer", price: (product.priceMinor / 100).toFixed(0) }),
       availability: product.stock > 0 ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
     },
     ...(product.rating && product.reviewCount

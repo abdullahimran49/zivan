@@ -16,10 +16,14 @@ export type AssistantCard = {
   material: string;
   priceMinor: number;
   compareAtMinor?: number;
+  /** Options cost different amounts: the price is where they start. */
+  priceFrom?: true;
   stock: number;
   photo?: { key: string; alt: string };
-  /** Purchasable variants; more than one means the shopper picks a size before adding. */
-  variants: { id: string; label: string | null; stock: number }[];
+  /** Purchasable variants; more than one means the shopper picks one before adding. */
+  variants: { id: string; label: string | null; full?: string; stock: number; priceMinor?: number }[];
+  /** What they pick: "Size", "Colour"… */
+  optionName?: string;
 };
 
 /** Buttons the assistant may show under an answer. Links are fixed by the server. */

@@ -1,5 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
+import { clampPage } from "@/lib/admin/paging";
 import { db } from "@/lib/db";
 import { deliveredAt } from "@/lib/exchanges/exchanges";
 import { removePhotoFiles } from "@/lib/media/photos";
@@ -121,33 +122,32 @@ export async function listReviews(query: ReviewQuery) {
     rating: query.rating,
     ...(query.photos ? { NOT: { photoKeys: { isEmpty: true } } } : {}),
   };
-  const [total, rows] = await Promise.all([
-    db.review.count({ where }),
-    db.review.findMany({
-      where,
-      // Waiting reviews oldest first (first come, first answered); the rest newest first.
-      orderBy: [{ createdAt: query.queue === "waiting" ? "asc" : "desc" }, { id: "asc" }],
-      skip: (query.page - 1) * REVIEWS_PAGE_SIZE,
-      take: REVIEWS_PAGE_SIZE,
-      select: {
-        id: true,
-        rating: true,
-        title: true,
-        body: true,
-        photoKeys: true,
-        status: true,
-        reply: true,
-        repliedAt: true,
-        moderatedAt: true,
-        createdAt: true,
-        updatedAt: true,
-        product: { select: { id: true, name: true } },
-        customer: { select: { id: true, name: true, erasedAt: true } },
-        order: { select: { id: true, number: true } },
-      },
-    }),
-  ]);
-  return { rows, total, page: query.page, pages: Math.max(1, Math.ceil(total / REVIEWS_PAGE_SIZE)) };
+  const total = await db.review.count({ where });
+  const { page, pages } = clampPage(query.page, total, REVIEWS_PAGE_SIZE);
+  const rows = await db.review.findMany({
+    where,
+    // Waiting reviews oldest first (first come, first answered); the rest newest first.
+    orderBy: [{ createdAt: query.queue === "waiting" ? "asc" : "desc" }, { id: "asc" }],
+    skip: (page - 1) * REVIEWS_PAGE_SIZE,
+    take: REVIEWS_PAGE_SIZE,
+    select: {
+      id: true,
+      rating: true,
+      title: true,
+      body: true,
+      photoKeys: true,
+      status: true,
+      reply: true,
+      repliedAt: true,
+      moderatedAt: true,
+      createdAt: true,
+      updatedAt: true,
+      product: { select: { id: true, name: true } },
+      customer: { select: { id: true, name: true, erasedAt: true } },
+      order: { select: { id: true, number: true } },
+    },
+  });
+  return { rows, total, page, pages };
 }
 
 export async function reviewCounts() {

@@ -196,6 +196,8 @@ export type SearchDoc = {
   description: string;
   priceMinor: number;
   compareAtMinor?: number;
+  /** Options cost different amounts: the price is where they start. */
+  priceFrom?: true;
   stock: number;
   photo?: { key: string; alt: string };
   /** Merchandised order, lowest first: the tie-break. */

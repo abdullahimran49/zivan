@@ -28,3 +28,9 @@ export function pageLinks(page: number, pages: number, around: number = PAGING.a
   });
   return links;
 }
+
+/** The page to show and how many there are: one past the end (an old link, a typed address) shows the last, never an empty list. */
+export function clampPage(page: number, total: number, size: number) {
+  const pages = Math.max(1, Math.ceil(total / size));
+  return { page: Math.min(Math.max(1, Number.isFinite(page) ? Math.trunc(page) : 1), pages), pages };
+}

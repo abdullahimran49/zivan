@@ -1,6 +1,6 @@
 import type { Line, ProductFacets } from "./catalog-types";
 import { formatPKR } from "./money";
-import { daysText, feesSentence, type ShopperDelivery } from "./store-settings";
+import { daysRange, daysText, feesSentence, type ShopperDelivery } from "./store-settings";
 
 /**
  * What a product page may say about a piece, from what staff saved for it and the shop's delivery
@@ -37,9 +37,8 @@ export const careText = (line: Line, facts: Pick<ProductFacts, "careNotes">) =>
 
 /** Delivery times and fees in words, from the live settings: zones included. */
 export function deliverySentence(delivery: ShopperDelivery) {
-  const all = [delivery.standardDays, ...delivery.zones.map((z) => z.days)];
-  const range = { min: Math.min(...all.map((d) => d.min)), max: Math.max(...all.map((d) => d.max)) };
-  const varies = all.some((d) => d.min !== range.min || d.max !== range.max);
+  const range = daysRange(delivery);
+  const varies = [delivery.standardDays, ...delivery.zones.map((z) => z.days)].some((d) => d.min !== range.min || d.max !== range.max);
   const time = `Delivered in ${daysText(range)} working ${range.max === 1 ? "day" : "days"} across Pakistan${varies ? ", depending on your city" : ""}.`;
   if (delivery.freeOverMinor === 0) return `${time} Delivery is free.`;
   return `${time} Delivery costs ${feesSentence(delivery)}. Orders of ${formatPKR(delivery.freeOverMinor)} or more are delivered free.`;

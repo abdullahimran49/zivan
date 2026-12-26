@@ -50,9 +50,10 @@ export async function receiveExchangeAction(id: string, form: FormData): Promise
   if (!ID.test(id)) return { error: "Unknown request." };
   const restock = form.getAll("restock").filter((v): v is string => typeof v === "string" && ID.test(v)).slice(0, 50);
   return attempt(async () => {
-    const { restocked } = await receiveExchange(staff, id, { restock, note: str(form.get("note")) });
+    const { restocked, closed } = await receiveExchange(staff, id, { restock, note: str(form.get("note")) });
     if (restocked) updateTag(CATALOG_TAG);
-    return restocked ? "Received. Sellable pieces are back in stock." : "Received. Nothing went back into stock.";
+    const stock = restocked ? "Received. Sellable pieces are back in stock." : "Received. Nothing went back into stock.";
+    return closed ? `${stock} The delivery fee is as much as the pieces were worth, so there is nothing to refund and the request is closed.` : stock;
   });
 }
 

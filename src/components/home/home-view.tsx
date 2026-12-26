@@ -11,13 +11,15 @@ import { HeroVideo } from "./hero-video";
 import type { CatalogProduct } from "@/lib/catalog-types";
 import type { HomeContent } from "@/lib/homepage";
 import { categories, lines } from "@/lib/catalog-types";
+import { EXCHANGE_RULES } from "@/lib/exchanges/rules";
 import { giftEditsIn } from "@/lib/gifts";
 
-const trust = [
+/** `days`: delivery time across Pakistan, from the live delivery settings ("2 to 5"). */
+const trust = (days: string) => [
   { icon: Gem, title: "Certified 925 silver", text: "Stamped and carded" },
   { icon: Wallet, title: "Cash on delivery", text: "Across Pakistan" },
-  { icon: Truck, title: "2–5 day delivery", text: "Tracked to your door" },
-  { icon: RefreshCcw, title: "Easy exchanges", text: "Within 7 days" },
+  { icon: Truck, title: `${days} day delivery`, text: "Tracked to your door" },
+  { icon: RefreshCcw, title: "Easy exchanges", text: `Within ${EXCHANGE_RULES.windowDays} days` },
 ];
 
 const occasions = [...giftEditsIn("occasion"), ...giftEditsIn("recipient")];
@@ -29,12 +31,12 @@ export type HomeRowData = { eyebrow: string; title: string; href: string; items:
  * preview). Featured rows: the first sits under the line tiles, the rest under the categories.
  * A row whose collection has nothing live in it is left out.
  */
-export function HomeView({ content, rows }: { content: HomeContent; rows: HomeRowData[] }) {
+export function HomeView({ content, rows, deliveryDays }: { content: HomeContent; rows: HomeRowData[]; deliveryDays: string }) {
   const [first, ...others] = rows;
   return (
     <>
       <Hero hero={content.hero} />
-      <TrustStrip />
+      <TrustStrip days={deliveryDays} />
       <LineTiles photos={content.lines} />
       {first && <ProductRow {...first} />}
       <CategoryTiles />
@@ -90,11 +92,11 @@ function Hero({ hero }: { hero: HomeContent["hero"] }) {
   );
 }
 
-function TrustStrip() {
+function TrustStrip({ days }: { days: string }) {
   return (
     <section aria-label="Why ZIVAN" className="border-b border-line">
       <ul className="mx-auto grid max-w-[1440px] grid-cols-2 gap-y-6 px-4 py-7 md:grid-cols-4 md:px-10">
-        {trust.map(({ icon: Icon, title, text }) => (
+        {trust(days).map(({ icon: Icon, title, text }) => (
           <li key={title} className="flex items-center gap-3 px-2 md:justify-center">
             <Icon className="h-5 w-5 shrink-0 text-gold" strokeWidth={1.25} aria-hidden />
             <div>

@@ -195,6 +195,32 @@ describe("settling", () => {
     expect((await db.exchange.findUniqueOrThrow({ where: { id } })).status).toBe("COMPLETED");
   });
 
+  it("values a replacement at its full price when it comes back too", async () => {
+    const o = await delivered(1);
+    const same = await piece(100_000, 3);
+    const first = (await requestExchange(o.id, ask(o.itemId, 1), { kind: "customer" })) as { id: string };
+    await approveExchange(owner, first.id, { shopPaysDelivery: true, courier: "postex", trackingNumber: "RP-7001" });
+    await receiveExchange(owner, first.id, { restock: [], note: "" });
+    const sent = await sendReplacement(owner, first.id, [{ sku: same.sku, quantity: 1 }]);
+    expect(sent.customerPays).toBe(0);
+    for (const step of ["pack", "book", "ship", "deliver"] as const) {
+      await moveOrder(owner, sent.orderId, step, step === "book" ? { courier: "postex", trackingNumber: `T-${randomBytes(3).toString("hex")}` } : {});
+    }
+    const item = await db.orderItem.findFirstOrThrow({ where: { orderId: sent.orderId } });
+    const again = (await requestExchange(sent.orderId, ask(item.id, 1, { reasonCode: "FAULTY", reason: "Clasp broke", isRefund: true }), { kind: "customer" })) as { id: string };
+    expect((await db.exchange.findUniqueOrThrow({ where: { id: again.id } })).creditMinor).toBe(100_000);
+  });
+
+  it("closes a refund that the delivery fee uses up, so the order is not stuck", async () => {
+    const o = await delivered(2);
+    const r = (await requestExchange(o.id, ask(o.itemId, 1, { reasonCode: "CHANGED_MIND", isRefund: true }), { kind: "customer" })) as { id: string };
+    await approveExchange(owner, r.id, { shopPaysDelivery: false, courier: "postex", trackingNumber: "RP-7002" });
+    await db.exchange.update({ where: { id: r.id }, data: { creditMinor: fee } }); // a piece worth no more than the fee
+    expect(await receiveExchange(owner, r.id, { restock: [], note: "" })).toEqual({ restocked: false, closed: true });
+    expect(await db.exchange.findUniqueOrThrow({ where: { id: r.id } })).toMatchObject({ status: "COMPLETED", refundMinor: null, closedAt: expect.any(Date) });
+    expect((await requestExchange(o.id, ask(o.itemId, 1), { kind: "customer" })).ok).toBe(true);
+  });
+
   it("changes nothing when a replacement is out of stock or unknown", async () => {
     const o = await delivered(1);
     const scarce = await piece(100_000, 1);

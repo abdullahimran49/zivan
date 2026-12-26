@@ -1,6 +1,7 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { courierOptions } from "@/lib/admin/order-flow";
+import { clampPage } from "@/lib/admin/paging";
 import { db } from "@/lib/db";
 import { priceLines } from "@/lib/orders";
 import { getStoreSettings } from "@/lib/settings";
@@ -63,6 +64,7 @@ export async function requestExchange(orderId: string, input: RequestInput, who:
         status: true,
         subtotalMinor: true,
         discountMinor: true,
+        replacementFor: { select: { id: true } },
         items: { select: { id: true, quantity: true, unitPriceMinor: true } },
         exchanges: { select: { status: true, items: { select: { orderItemId: true, quantity: true } } } },
       },
@@ -78,7 +80,12 @@ export async function requestExchange(orderId: string, input: RequestInput, who:
     if (!parsed.ok) return { ok: false, errors: parsed.errors };
     const { items, reasonCode, reason, isRefund, wanted } = parsed.value;
     const byId = new Map(order.items.map((i) => [i.id, i]));
-    const creditMinor = creditFor(items.map((i) => ({ unitPriceMinor: byId.get(i.orderItemId)!.unitPriceMinor, quantity: i.quantity })), order);
+    const creditMinor = creditFor(items.map((i) => ({ unitPriceMinor: byId.get(i.orderItemId)!.unitPriceMinor, quantity: i.quantity })), {
+      subtotalMinor: order.subtotalMinor,
+      // On a replacement, the "discount" is the credit of the pieces sent back: the customer paid that
+      // money on the first order, so the replacement is worth its full price.
+      discountMinor: order.replacementFor ? 0 : order.discountMinor,
+    });
 
     const exchange = await tx.exchange.create({
       data: {
@@ -145,6 +152,8 @@ export async function rejectExchange(staff: Staff, id: string, reason: string) {
 /**
  * The piece is back and checked. Items marked sellable go back in stock (sizes deleted since are
  * skipped); faulty ones stay out. Returns whether stock changed, so the catalog can be refreshed.
+ * A refund that comes to nothing (the delivery fee is as much as the pieces) is closed here: there is
+ * no payment to log, and left open it would block any other request on the order.
  */
 export async function receiveExchange(staff: Staff, id: string, input: { restock: string[]; note: string }) {
   return db.$transaction(async (tx) => {
@@ -160,10 +169,12 @@ export async function receiveExchange(staff: Staff, id: string, input: { restock
         restocked += item.quantity;
       }
     }
-    const data = { status: "RECEIVED" as const, receivedAt: new Date(), inspectionNote: input.note.trim().slice(0, 500) || null };
+    const now = new Date();
+    const closed = e.isRefund && settlement(e).refund === 0;
+    const data = { status: closed ? ("COMPLETED" as const) : ("RECEIVED" as const), receivedAt: now, ...(closed ? { closedAt: now } : {}), inspectionNote: input.note.trim().slice(0, 500) || null };
     await tx.exchange.update({ where: { id }, data });
     await audit(tx, { staffId: staff.id, action: "exchange.receive", entity: "Exchange", entityId: id, before: { status: e.status }, after: { ...data, restockedUnits: restocked } });
-    return { restocked: restocked > 0 };
+    return { restocked: restocked > 0, ...(closed ? { closed } : {}) };
   }, TX);
 }
 
@@ -285,27 +296,25 @@ export async function exchangeCounts() {
 export async function listExchanges(queue: ExchangeQueue, page = 1) {
   const statuses = [...exchangeQueues[queue].statuses];
   const take = 30;
-  const current = Math.max(1, Math.min(page, 1000));
-  const [total, rows] = await Promise.all([
-    db.exchange.count({ where: { status: { in: statuses } } }),
-    db.exchange.findMany({
-      where: { status: { in: statuses } },
-      orderBy: [{ createdAt: queue === "done" || queue === "rejected" ? "desc" : "asc" }, { id: "asc" }],
-      skip: (current - 1) * take,
-      take,
-      select: {
-        id: true,
-        status: true,
-        isRefund: true,
-        reasonCode: true,
-        creditMinor: true,
-        createdAt: true,
-        order: { select: { number: true, shipName: true, shipCity: true } },
-        items: { select: { quantity: true, orderItem: { select: { name: true } } } },
-      },
-    }),
-  ]);
-  return { total, rows, page: current, pages: Math.max(1, Math.ceil(total / take)) };
+  const total = await db.exchange.count({ where: { status: { in: statuses } } });
+  const { page: current, pages } = clampPage(page, total, take);
+  const rows = await db.exchange.findMany({
+    where: { status: { in: statuses } },
+    orderBy: [{ createdAt: queue === "done" || queue === "rejected" ? "desc" : "asc" }, { id: "asc" }],
+    skip: (current - 1) * take,
+    take,
+    select: {
+      id: true,
+      status: true,
+      isRefund: true,
+      reasonCode: true,
+      creditMinor: true,
+      createdAt: true,
+      order: { select: { number: true, shipName: true, shipCity: true } },
+      items: { select: { quantity: true, orderItem: { select: { name: true } } } },
+    },
+  });
+  return { total, rows, page: current, pages };
 }
 
 /** One request with everything staff need to decide and settle it. */

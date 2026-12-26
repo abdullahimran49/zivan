@@ -144,6 +144,12 @@ export function deliveryFeeFor(subtotalMinor: number, city: string | null | unde
 /** "2 to 5", or "3" when both ends match. */
 export const daysText = (d: { min: number; max: number }) => (d.min === d.max ? String(d.min) : `${d.min} to ${d.max}`);
 
+/** The shortest and longest delivery time across every city, for pages that do not know the shopper's. */
+export function daysRange(delivery: { zones: Pick<DeliveryZone, "days">[]; standardDays: { min: number; max: number } }) {
+  const all = [delivery.standardDays, ...delivery.zones.map((z) => z.days)];
+  return { min: Math.min(...all.map((d) => d.min)), max: Math.max(...all.map((d) => d.max)) };
+}
+
 /** A city's delivery fee before any free-delivery size: what a courier pickup for an exchange costs. */
 export const cityFee = (city: string | null | undefined, delivery: { zones: ZoneLike[]; standardFeeMinor: number }) => zoneFor(city, delivery)?.feeMinor ?? delivery.standardFeeMinor;
 

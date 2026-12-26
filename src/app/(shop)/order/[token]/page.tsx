@@ -15,6 +15,7 @@ import { addressHidden, ORDER_PRIVACY, shownPhone } from "@/lib/order-privacy";
 import { getOrderForShopper, verifyOrderToken } from "@/lib/orders";
 import { reviewablesForShopper } from "@/lib/reviews/reviews";
 import { getCodRules, getStoreSettings } from "@/lib/settings";
+import { daysFor, daysText } from "@/lib/store-settings";
 import { ratingText, REVIEW_RULES } from "@/lib/reviews/rules";
 import { orderCode } from "@/lib/pakistan";
 
@@ -67,6 +68,7 @@ async function OrderDetails({ params, searchParams }: Pick<PageProps<"/order/[to
   const first = order.shipName.split(" ")[0];
   // The link never expires and may be forwarded: long after the order is finished it shows only the city.
   const hideAddress = addressHidden({ status: order.status, createdAt: order.createdAt, deliveredAt: shipment?.deliveredAt });
+  const days = daysText(daysFor(order.shipCity, (await getStoreSettings()).delivery));
   const closed = order.status === "CANCELLED" || order.status === "RETURNED_TO_ORIGIN";
   // The advance (if any) is part of the total, paid before dispatch; the rider collects the rest.
   const cash = order.totalMinor - order.advanceMinor;
@@ -85,7 +87,7 @@ async function OrderDetails({ params, searchParams }: Pick<PageProps<"/order/[to
         <p className="mx-auto mt-4 max-w-md text-sm leading-relaxed text-stone">
           {order.status === "NEW" && (
             <>
-              We will call or message {shownPhone(order)} to confirm your order, then send it out. Delivery takes 2–5 working days. Pay the rider {formatPKR(cash)} in cash when it arrives.
+              We will call or message {shownPhone(order)} to confirm your order, then send it out. Delivery takes {days} working days. Pay the rider {formatPKR(cash)} in cash when it arrives.
             </>
           )}
           {(order.status === "CONFIRMED" || order.status === "PACKED") && <>Your order is confirmed and being packed. Pay the rider {formatPKR(cash)} in cash when it arrives.</>}
@@ -293,6 +295,9 @@ async function Exchanges({ orderId, token }: { orderId: string; token: string })
               {e.status === "REJECTED" && e.rejectReason && <p className="mt-1 text-stone">{e.rejectReason}</p>}
               {e.status === "COMPLETED" && e.refundMinor && e.refundedAt && (
                 <p className="mt-1 text-stone">Refunded {formatPKR(e.refundMinor)} on {longDate.format(e.refundedAt)}.</p>
+              )}
+              {e.status === "COMPLETED" && e.isRefund && !e.refundMinor && (
+                <p className="mt-1 text-stone">The delivery fee was as much as the pieces were worth, so there was nothing to refund.</p>
               )}
               {e.replacementOrder && <p className="mt-1 text-stone">Your replacement is order {orderCode(e.replacementOrder.number)}.</p>}
             </li>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pageLinks } from "./paging";
+import { clampPage, pageLinks } from "./paging";
 
 describe("pageLinks", () => {
   it("has nothing to link for an empty or single-page list", () => {
@@ -21,5 +21,14 @@ describe("pageLinks", () => {
   it("keeps a page out of range on the list", () => {
     expect(pageLinks(99, 5)).toEqual([1, "gap", 4, 5]);
     expect(pageLinks(0, 5)).toEqual([1, 2, "gap", 5]);
+  });
+});
+
+describe("clampPage", () => {
+  it("shows the last page for one past the end, and the first for nonsense", () => {
+    expect(clampPage(2, 60, 25)).toEqual({ page: 2, pages: 3 });
+    expect(clampPage(99, 60, 25)).toEqual({ page: 3, pages: 3 });
+    expect(clampPage(Number.NaN, 60, 25)).toEqual({ page: 1, pages: 3 });
+    expect(clampPage(5, 0, 25)).toEqual({ page: 1, pages: 1 });
   });
 });

@@ -18,6 +18,7 @@ import {
   type CatalogReview,
   type Line,
 } from "./catalog-types";
+import { optionName, optionTexts, shownOption } from "./options";
 import { productFacts } from "./product-facts";
 import { priceBandOf, type MenuCollection } from "./menu";
 import { isCollectionSlug, matchesRule, MAX_PIECES, MENU_LIMIT, parseRule, type CollectionRule } from "./collections";
@@ -73,12 +74,14 @@ function toCatalogProduct(row: ProductRow, rating?: RatingRow): CatalogProduct {
     weightMg: v.weightMg,
     isDefault: v.isDefault,
   }));
-  const main = variants.find((v) => v.isDefault) ?? variants[0];
+  // Sizes can cost different amounts (silver priced by weight does): the price shown is then where they start.
+  const { option: main, from } = shownOption(variants);
   const stock = variants.reduce((total, v) => total + v.stock, 0);
   // A collection deleted while this is read can come back as null (Prisma loads the link and the
   // collection in separate queries): skip it rather than fail the page.
   const collections = new Set(row.collections.flatMap((c) => ((c.collection as { slug: string } | null)?.slug ? [c.collection.slug] : [])));
-  const sized = variants.filter((v) => v.label);
+  const texts = optionTexts(row.variants);
+  const options = variants.flatMap((v, i) => (texts[i] ? [{ id: v.id, label: texts[i].short, full: texts[i].full, stock: v.stock, priceMinor: v.priceMinor }] : []));
 
   return {
     id: row.id,
@@ -89,11 +92,12 @@ function toCatalogProduct(row: ProductRow, rating?: RatingRow): CatalogProduct {
     material: materialLine(row),
     priceMinor: main?.priceMinor ?? 0,
     compareAtMinor: main?.compareAtMinor && main.compareAtMinor > main.priceMinor ? main.compareAtMinor : undefined,
+    ...(from ? { priceFrom: true as const } : {}),
     badge: badgeFor({ isNew: collections.has("new-in"), isBestseller: collections.has("bestsellers"), stock }),
     shape: shapeFor(row.category.slug),
     stock,
-    variants: variants.map(({ id, sku, label, stock }) => ({ id, sku, label, stock })),
-    sizes: sized.length > 1 ? sized.map((v) => ({ label: v.label!, stock: v.stock })) : undefined,
+    variants: variants.map(({ id, sku, label, stock, priceMinor }) => ({ id, sku, label, stock, priceMinor })),
+    ...(options.length ? { sizes: options, optionName: optionName(row.variants, row.category.slug === "rings") } : {}),
     weightMg: row.line === "SILVER" ? (main?.weightMg ?? undefined) : undefined,
     description: row.description,
     ...(row.seoTitle?.trim() ? { seoTitle: row.seoTitle.trim() } : {}),
@@ -400,6 +404,7 @@ function searchDoc({ product: p, categoryName }: Awaited<ReturnType<typeof liveP
     description: p.description,
     priceMinor: p.priceMinor,
     compareAtMinor: p.compareAtMinor,
+    priceFrom: p.priceFrom,
     stock: p.stock,
     photo: photo ? { key: photo.key, alt: photo.alt } : undefined,
     rank,
@@ -425,7 +430,7 @@ export async function suggestProducts(query: string): Promise<{ items: SearchSug
   cacheTag(CATALOG_TAG);
   cacheLife("hours");
   const { results, total } = searchIndex(buildIndex((await liveProducts()).map(searchDoc)), query, { limit: SUGGEST_LIMIT, asYouType: true });
-  return { items: results.map(({ slug, line, category, name, categoryName, material, priceMinor, compareAtMinor, stock, photo }) => ({ slug, line, category, name, categoryName, material, priceMinor, compareAtMinor, stock, photo })), total };
+  return { items: results.map(({ slug, line, category, name, categoryName, material, priceMinor, compareAtMinor, priceFrom, stock, photo }) => ({ slug, line, category, name, categoryName, material, priceMinor, compareAtMinor, priceFrom, stock, photo })), total };
 }
 
 /** Suggested searches that each find at least one live piece. */

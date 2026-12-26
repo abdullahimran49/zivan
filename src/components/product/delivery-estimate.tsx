@@ -86,7 +86,7 @@ export function DeliveryEstimate({ priceMinor, delivery }: { priceMinor: number;
             <span className="text-ink">{windowText(arrivalWindow(now, standard.days))}</span> once your order is confirmed.
           </>
         ) : (
-          <>Enter your city to see the delivery fee and when it arrives. Free delivery on orders of {formatPKR(delivery.freeOverMinor)} or more.</>
+          <>Enter your city to see the delivery fee and when it arrives. {delivery.freeOverMinor === 0 ? "Delivery is free on every order." : `Free delivery on orders of ${formatPKR(delivery.freeOverMinor)} or more.`}</>
         )}
       </p>
     </div>

@@ -73,6 +73,27 @@ async function expectedTotal(lines: { variantId: string; quantity: number }[]) {
 
 const variantRow = (id: string) => db.variant.findUniqueOrThrow({ where: { id }, select: { stock: true, reserved: true } });
 
+describe("pieces in several options", () => {
+  it("prices and names each option as itself: size, colour, or both", async () => {
+    const make = async (options: { size?: string; colour?: string; priceMinor: number }[]) => {
+      const slug = `it-${run}-${randomBytes(3).toString("hex")}`;
+      const p = await db.product.create({
+        data: {
+          line: "FASHION", categoryId, slug, name: slug, status: "LIVE",
+          variants: { create: options.map((o, i) => ({ ...o, sku: `${slug}-${i}`.toUpperCase(), stock: 5, sortOrder: i, isDefault: i === 0 })) },
+        },
+        include: { variants: { orderBy: { sortOrder: "asc" } } },
+      });
+      created.products.push(p.id);
+      return (await priceLines(p.variants.map((v) => ({ variantId: v.id, quantity: 1 })))).map((l) => [l.variantLabel, l.priceMinor]);
+    };
+    expect(await make([{ size: "7", priceMinor: 100_000 }, { size: "8", priceMinor: 120_000 }])).toEqual([["Size 7", 100_000], ["Size 8", 120_000]]);
+    expect(await make([{ colour: "Gold", priceMinor: 100_000 }, { colour: "Silver", priceMinor: 90_000 }])).toEqual([["Gold", 100_000], ["Silver", 90_000]]);
+    expect(await make([{ size: "7", colour: "Gold", priceMinor: 100_000 }, { size: "7", colour: "Silver", priceMinor: 100_000 }])).toEqual([["Size 7, Gold", 100_000], ["Size 7, Silver", 100_000]]);
+    expect(await make([{ size: "7", colour: "Gold", priceMinor: 100_000 }])).toEqual([[null, 100_000]]);
+  });
+});
+
 describe("placing orders", () => {
   it("sells the last piece to exactly one of two shoppers who order at the same moment", async () => {
     const v = await piece(1);

@@ -77,6 +77,7 @@ export function ProductDetail({ product, category, together = [], look, related,
 
             <p className="mt-6 text-xl text-ink">
               {product.compareAtMinor && <span className="sr-only">Sale price </span>}
+              {product.priceFrom && "From "}
               {formatPKR(product.priceMinor)}
               {product.compareAtMinor && (
                 <>
@@ -118,7 +119,7 @@ export function ProductDetail({ product, category, together = [], look, related,
                   {product.material && <Fact term="Material">{product.material}</Fact>}
                   {facts.purity && <Fact term="Purity">{facts.purity}</Fact>}
                   {facts.dimensions && <Fact term="Dimensions">{facts.dimensions}</Fact>}
-                  {product.weightMg && <Fact term="Silver weight">{(product.weightMg / 1000).toFixed(1)} g</Fact>}
+                  {product.weightMg && <Fact term="Silver weight">{product.priceFrom && "From "}{(product.weightMg / 1000).toFixed(1)} g</Fact>}
                   <Fact term="Category">{category.name}</Fact>
                   {facts.inTheBox && <Fact term="In the box">{facts.inTheBox}</Fact>}
                 </dl>

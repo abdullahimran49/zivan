@@ -67,6 +67,7 @@ export default async function ExchangePage({ params }: PageProps<"/admin/exchang
               {replacementValue !== undefined && <Row label="Replacement" value={formatPKR(replacementValue)} />}
               {settled && e.status !== "REQUESTED" && settled.customerPays > 0 && <Row label="Customer pays on delivery" value={formatPKR(settled.customerPays)} strong />}
               {settled && e.status !== "REQUESTED" && settled.refund > 0 && <Row label="To refund" value={formatPKR(settled.refund)} strong />}
+              {e.isRefund && e.status === "COMPLETED" && e.refundMinor === null && <Row label="Refund" value="Nothing owed" strong />}
               {e.refundMinor !== null && <Row label="Refunded" value={formatPKR(e.refundMinor)} strong />}
             </dl>
             {e.refundMinor !== null && (
